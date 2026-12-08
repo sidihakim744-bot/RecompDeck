@@ -1,21 +1,10 @@
 # RecompDeck
 
-<p align="center"><b>RecompDeck</b> by <b>REX MACHINE</b> · recompiled and decompiled PC games, in one place.</p>
+<p align="center"><b>RecompDeck</b> · by <b>REX MACHINE</b> · recompiled and decompiled PC games, in one place.</p>
 
 RecompDeck finds, installs, updates and plays PC recomps: native PC versions of console games,
 made by their developers from the original game. You bring your own copy of the game, and the
 launcher sets it up.
-
-## Screenshots
-
-<p align="center">
-  <img src="docs/images/recompdeck-catalog.png" alt="The Catalog" width="49%">
-  <img src="docs/images/recompdeck-library.png" alt="The Library" width="49%">
-</p>
-<p align="center">
-  <img src="docs/images/recompdeck-download-sources.png" alt="Download sources" width="49%">
-  <img src="docs/images/recompdeck-appearance.png" alt="Appearance" width="49%">
-</p>
 
 ## What it does
 
@@ -24,13 +13,13 @@ launcher sets it up.
 - **Install and update in one click,** straight from the developer's own GitHub release. Every
   download is checked against GitHub's checksum.
 - **Download sources (yours):** add your own game lists (Hydra's JSON format, by link or from a
-  file), and their games join the Catalog. RecompDeck downloads them, unpacks them and puts them
-  in your Library like any other game.
+  file on your PC), and their games join the Catalog. RecompDeck downloads them, unpacks them
+  and puts them in your Library like any other game.
 - **Recomp matching:** a downloaded game is checked against each recomp's manifest (a known
   dump's CRC32 and size, the file or id it checks) and offered in three levels: verified,
   metadata (you confirm) or manual. Nothing is matched silently.
 - **Library:** every game in one place, with its setup, saves, mods, screenshots and play time.
-- **TV and phone layouts:** Big Picture mode for a controller, and a phone layout for Android.
+- **Big Picture mode and a phone layout:** a controller-first TV layout, and an Android one.
 
 ## Download sources: the player supplies them
 
@@ -55,21 +44,25 @@ A source is a JSON list in Hydra's shape:
 ]
 ```
 
-Any site is accepted: the ones the launcher knows are read for their file, and any other link is
-tried as a direct one. Sites only a debrid service can read (1fichier, Mega, torrents) work
-through the optional debrid service (Real-Debrid, AllDebrid), whose key goes where the launcher
-keeps its other secrets.
+Any site is accepted: the ones the launcher knows are read for their file (PixelDrain,
+MediaFire, Gofile), and any other link is tried as a direct one. When a site fails, the next
+copy of the same game is tried by itself: another site of the same download, another download
+of the same game, then the same game in another of your sources. You press Download once.
+
+Sites only a debrid service can read (1fichier, Mega, torrents) work through the optional
+debrid service (Real-Debrid, AllDebrid): its key goes where the launcher keeps its other
+secrets (the system's credential store when there is one), never in the settings file or a log.
 
 More in [docs/DOWNLOAD-SOURCES.md](docs/DOWNLOAD-SOURCES.md).
 
 ## Build it
 
 ```sh
-cargo build                # the launcher (src-tauri)
-cargo test                 # its tests
+cargo build        # the launcher (src-tauri)
+cargo test         # its tests
 ```
 
-The UI is plain HTML/CSS/JS in `ui/`. Releases are built with Tauri (`cargo tauri build`), for
+The UI is plain HTML/CSS/JS in `ui/`. Releases are built with Tauri (`cargo tauri build`) for
 Windows, macOS, Linux and Android.
 
 ## Docs

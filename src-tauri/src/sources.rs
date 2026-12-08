@@ -159,33 +159,49 @@ fn str_of(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-/// The games of one source list. Reads Hydra's shape (an array, or {"games": [...]}),
-/// and skips entries with no name or no link at all.
+/// One download entry, with only the links the launcher can try. None: no link.
+fn download_of(d: &Value) -> Option<Download> {
+    let uris: Vec<String> = d.get("uris").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).filter(|u| u.starts_with("http") || u.starts_with("magnet:")).collect();
+    if uris.is_empty() {
+        return None;
+    }
+    Some(Download {
+        title: str_of(d, "title"),
+        file_size: d.get("fileSize").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default(),
+        uris,
+        upload_date: str_of(d, "uploadDate"),
+    })
+}
+
+/// The downloads of one game entry.
+fn downloads_of(item: &Value) -> Vec<Download> {
+    item.get("downloads").and_then(Value::as_array).into_iter().flatten().filter_map(download_of).collect()
+}
+
+fn game(url: &str, name: &str, downloads: Vec<Download>) -> Option<Game> {
+    if name.trim().is_empty() || downloads.is_empty() {
+        return None;
+    }
+    Some(Game { id: game_id(url, name), name: name.to_string(), source: String::new(), color: String::new(), source_url: url.to_string(), downloads })
+}
+
+/// The games of one source list. Reads Hydra's shapes: an array of games, {"games": [...]},
+/// or one pack ({"name", "downloads"} where each download is a game, titled with its name -
+/// what Hydra's own source files are). Entries with no name or no link are skipped.
 pub fn parse(url: &str, data: &Value) -> Vec<Game> {
-    let list = data.as_array().cloned().or_else(|| data.get("games").and_then(Value::as_array).cloned()).unwrap_or_default();
     let mut out = vec![];
-    for item in &list {
-        let name = str_of(item, "name");
-        if name.trim().is_empty() {
-            continue;
-        }
-        let mut downloads = vec![];
-        for d in item.get("downloads").and_then(Value::as_array).cloned().unwrap_or_default() {
-            let uris: Vec<String> = d.get("uris").and_then(Value::as_array).cloned().unwrap_or_default().iter().filter_map(Value::as_str).map(str::to_string).filter(|u| u.starts_with("http") || u.starts_with("magnet:")).collect();
-            if uris.is_empty() {
-                continue;
+    // A pack: one game per download, named by its title.
+    if let Some(downloads) = data.get("downloads").and_then(Value::as_array) {
+        for d in downloads {
+            if let Some(dl) = download_of(d) {
+                out.extend(game(url, &str_of(d, "title"), vec![dl]));
             }
-            downloads.push(Download {
-                title: str_of(&d, "title"),
-                file_size: d.get("fileSize").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default(),
-                uris,
-                upload_date: str_of(&d, "uploadDate"),
-            });
         }
-        if downloads.is_empty() {
-            continue;
-        }
-        out.push(Game { id: game_id(url, &name), name, source: String::new(), color: String::new(), source_url: url.to_string(), downloads });
+        return out;
+    }
+    let list = data.as_array().cloned().or_else(|| data.get("games").and_then(Value::as_array).cloned()).unwrap_or_default();
+    for item in &list {
+        out.extend(game(url, &str_of(item, "name"), downloads_of(item)));
     }
     out
 }
@@ -702,6 +718,21 @@ mod tests {
     fn parse_reads_a_games_object_too() {
         let games = parse("https://example.com/list.json", &json!({"games": list()}));
         assert_eq!(games.len(), 1);
+    }
+
+    #[test]
+    fn parse_reads_a_hydra_pack() {
+        // Hydra's own files: one object, a name, and one download per game.
+        let pack = json!({"name": "Some Pack 01/03", "downloads": [
+            {"title": "Game One", "fileSize": "2 GB", "uris": ["https://gofile.io/d/a", "https://mega.nz/file/b"]},
+            {"title": "Game Two", "uris": ["https://pixeldrain.com/u/c"]},
+            {"title": "No Links", "uris": []}
+        ]});
+        let games = parse("https://example.com/pack.json", &pack);
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].name, "Game One");
+        assert_eq!(games[0].downloads[0].uris.len(), 2);
+        assert_eq!(games[1].name, "Game Two");
     }
 
     #[test]
