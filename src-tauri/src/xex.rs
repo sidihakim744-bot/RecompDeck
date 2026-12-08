@@ -358,7 +358,7 @@ struct Cached {
     error: Option<String>,
 }
 
-const CACHE: &str = "recomplauncher-achievements.json";
+const CACHE: &str = "recompdeck-achievements.json";
 
 /// The table for a game, from its cache next to the install when default.xex hasn't changed,
 /// else read and cached. None when there's no default.xex or no table in it.

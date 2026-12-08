@@ -1,7 +1,7 @@
 # Flatpak / Flathub
 
-App ID: `com.recomplauncher.RecompLauncher` (Flathub verifies it through recomplauncher.com).
-The Tauri identifier stays `com.recomplauncher.app`, so other platforms keep their data folders.
+App ID: `com.recompdeck.RecompDeck` (Flathub verifies it through recomplauncher.com).
+The Tauri identifier stays `com.recompdeck.app`, so other platforms keep their data folders.
 
 ## Build locally
 
@@ -11,15 +11,15 @@ flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop
 curl -O https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
 python3 flatpak-cargo-generator.py src-tauri/Cargo.lock -o packaging/flatpak/cargo-sources.json
 cd packaging/flatpak
-flatpak-builder --user --install --force-clean build com.recomplauncher.RecompLauncher.yml
-flatpak run com.recomplauncher.RecompLauncher
+flatpak-builder --user --install --force-clean build com.recompdeck.RecompDeck.yml
+flatpak run com.recompdeck.RecompDeck
 ```
 
 (For a local build, swap the manifest's `git` source for `type: dir, path: ../..`, as the
 Flatpak workflow does. In the flathub/flathub repo, shared-modules is a git submodule.)
 
-Lint before submitting: `flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest com.recomplauncher.RecompLauncher.yml`
-and `... appstream com.recomplauncher.RecompLauncher.metainfo.xml`.
+Lint before submitting: `flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest com.recompdeck.RecompDeck.yml`
+and `... appstream com.recompdeck.RecompDeck.metainfo.xml`.
 
 ## In the sandbox
 
@@ -35,10 +35,10 @@ and `... appstream com.recomplauncher.RecompLauncher.metainfo.xml`.
 - A recomp that ships only a `.flatpak` file needs the PC's own flatpak, which the sandbox may not
   reach (Flathub flags `--talk-name=org.freedesktop.Flatpak`, so the manifest leaves it out). The
   launcher says so and shows the command that turns it on for the player:
-  `flatpak override --user --talk-name=org.freedesktop.Flatpak com.recomplauncher.RecompLauncher`.
+  `flatpak override --user --talk-name=org.freedesktop.Flatpak com.recompdeck.RecompDeck`.
 - Games install to `~/Games/Recomp Library` by default, or to another drive (`/run/media`, `/media`,
   `/mnt`): the manifest grants those. Saves and settings live under
-  `~/.var/app/com.recomplauncher.RecompLauncher/`.
+  `~/.var/app/com.recompdeck.RecompDeck/`.
 - Every file or folder pick opens the system's picker (the portal), in TV mode too: the
   launcher's own browser sees only the granted folders. A pick elsewhere comes back as a
   `/run/user/…/doc/…` path, fine for ROMs. An install folder there is slower, so an info box
@@ -48,11 +48,11 @@ and `... appstream com.recomplauncher.RecompLauncher.metainfo.xml`.
   picked, read directly with no picker.
 
 - Settings → Start with your PC asks the Background portal (`autostart.rs`), which needs no
-  permission in the manifest. The portal writes `~/.config/autostart/com.recomplauncher.RecompLauncher.desktop`
+  permission in the manifest. The portal writes `~/.config/autostart/com.recompdeck.RecompDeck.desktop`
   itself (the desktop may ask the player first; Plasma doesn't) with `flatpak run ... --background`,
   and Plasma's Autostart page lists it, with a plain icon because the portal's file names none.
   The sandbox can't read that file, so the launcher keeps the player's choice in its settings.
-- Steam and desktop shortcuts start `flatpak run com.recomplauncher.RecompLauncher`. The sandbox
+- Steam and desktop shortcuts start `flatpak run com.recompdeck.RecompDeck`. The sandbox
   can't see Steam's process, so Steam counts as open while its command pipe has a reader
   (`~/.steam/steam.pipe`, or Flathub Steam's under `~/.var/app/com.valvesoftware.Steam`).
 

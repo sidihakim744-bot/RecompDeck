@@ -752,7 +752,7 @@ fn cloud_id_for(id: &str, android: bool) -> String {
 /// Android without All files access: the game's save folders can't be read, so nothing is copied,
 /// restored or compared (an unreadable folder must never look like one with no save in it). A fixed
 /// text, so the window can translate it.
-pub const FILES_ACCESS: &str = "Allow All files access for RecompLauncher so it can reach this game's saves.";
+pub const FILES_ACCESS: &str = "Allow All files access for RecompDeck so it can reach this game's saves.";
 
 /// Checked before anything reads or writes a game's save folders. Only folders in shared storage
 /// need All files access; a game's save door (door.rs) doesn't.
@@ -776,8 +776,8 @@ async fn reach(spots: &[Spot], g: &Installed) -> Res<()> {
 }
 
 /// The save folders a profile names are the developer's only when the profile came with the
-/// game's own release. One RecompLauncher keeps for the game (in the catalog, or built into the
-/// launcher) is ours, and the Saves tab says so: "Set by RecompLauncher".
+/// game's own release. One RecompDeck keeps for the game (in the catalog, or built into the
+/// launcher) is ours, and the Saves tab says so: "Set by RecompDeck".
 fn named_spots(profile_saves: Vec<String>, from_cat: Vec<String>, g: &Installed) -> Vec<Spot> {
     let developers = crate::profile::release_profile(&g.path).is_some();
     if developers || profile_saves.is_empty() {
@@ -1797,7 +1797,7 @@ pub async fn saves_info(app: AppHandle, id: String) -> Res<Value> {
     }))
 }
 
-/// Whether the Saves tab offers Change on the folder its developer or RecompLauncher named, and
+/// Whether the Saves tab offers Change on the folder its developer or RecompDeck named, and
 /// that folder (still shown while the player's own is used). Null when it doesn't.
 fn override_info(st: &App, id: &str, g: &Installed) -> Value {
     if own_saves(st, id).is_some() {
@@ -2214,7 +2214,7 @@ pub fn saves_set_place(st: State<'_, App>, id: String, path: Option<String>) -> 
     Ok(g)
 }
 
-/// The player's folder in place of the one its developer or RecompLauncher named (a
+/// The player's folder in place of the one its developer or RecompDeck named (a
 /// recomplauncher.json that still names an old folder), or None to use the named one again. Only
 /// for a game set up without Easy Setup, whose saves are in one named folder (saves::can_override).
 #[tauri::command(async)]
@@ -3134,7 +3134,7 @@ mod status_tests {
     }
 
     #[test]
-    fn save_folders_from_a_profile_we_keep_are_recomplaunchers() {
+    fn save_folders_from_a_profile_we_keep_are_recompdecks() {
         let g = Installed { path: tmp("our-profile"), ..Default::default() };
         assert_eq!(named_spots(vec!["{install}/save".into()], vec![], &g)[0].from, "catalog");
     }

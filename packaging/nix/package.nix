@@ -20,7 +20,7 @@ let
   cargoToml = lib.importTOML ../../src-tauri/Cargo.toml;
 in
 rustPlatform.buildRustPackage {
-  pname = "recomplauncher-unwrapped";
+  pname = "recompdeck-unwrapped";
   inherit (cargoToml.package) version;
 
   src = lib.fileset.toSource {
@@ -73,12 +73,12 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     # The crate is also a cdylib (for mobile targets); nothing loads it on the desktop.
     rm -r $out/lib
-    install -Dm644 src-tauri/linux/recomplauncher.desktop $out/share/applications/recomplauncher.desktop
-    install -Dm644 src-tauri/icons/32x32.png $out/share/icons/hicolor/32x32/apps/recomplauncher.png
-    install -Dm644 src-tauri/icons/128x128.png $out/share/icons/hicolor/128x128/apps/recomplauncher.png
-    install -Dm644 src-tauri/icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/recomplauncher.png
-    install -Dm644 src-tauri/icons/icon.png $out/share/icons/hicolor/512x512/apps/recomplauncher.png
-    install -Dm644 src-tauri/icons/icon.svg $out/share/icons/hicolor/scalable/apps/recomplauncher.svg
+    install -Dm644 src-tauri/linux/recompdeck.desktop $out/share/applications/recompdeck.desktop
+    install -Dm644 src-tauri/icons/32x32.png $out/share/icons/hicolor/32x32/apps/recompdeck.png
+    install -Dm644 src-tauri/icons/128x128.png $out/share/icons/hicolor/128x128/apps/recompdeck.png
+    install -Dm644 src-tauri/icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/recompdeck.png
+    install -Dm644 src-tauri/icons/icon.png $out/share/icons/hicolor/512x512/apps/recompdeck.png
+    install -Dm644 src-tauri/icons/icon.svg $out/share/icons/hicolor/scalable/apps/recompdeck.svg
   '';
 
   # Loaded with dlopen, so not in the binary's own list: the tray icon's library, and libudev for
@@ -90,14 +90,14 @@ rustPlatform.buildRustPackage {
         libayatana-appindicator
         udev
       ]
-    } $out/bin/.recomplauncher-wrapped
+    } $out/bin/.recompdeck-wrapped
   '';
 
   meta = {
     description = "Find, install, update and play recompiled and decompiled PC games";
     homepage = "https://recomplauncher.com";
     license = lib.licenses.gpl3Plus;
-    mainProgram = "recomplauncher";
+    mainProgram = "recompdeck";
     platforms = [ "x86_64-linux" ];
   };
 }

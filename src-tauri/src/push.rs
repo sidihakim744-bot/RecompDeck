@@ -3,7 +3,7 @@
 //! and the launcher keeps listening to it while it runs. A message there only says "look now":
 //!
 //! - "launcher": the launcher reads version.json again and, if
-//!   there's a newer RecompLauncher, says so the same way as its own checks.
+//!   there's a newer RecompDeck, says so the same way as its own checks.
 //! - "game <id>" (or JSON {"type":"game","id":...}): a recomp put out a release; launchers that
 //!   have it installed look at its releases again and show the update.
 //! - "catalog": the list changed; it's read again and the window shows the new one.
@@ -117,7 +117,7 @@ async fn act(app: AppHandle, p: Push) {
                 let ver = v.get("version").and_then(Value::as_str).unwrap_or("").to_string();
                 let hidden = app.get_webview_window("main").map(|w| !w.is_visible().unwrap_or(true)).unwrap_or(true);
                 if hidden {
-                    crate::ingame::notify(&app, &format!("RecompLauncher {ver} is out"), "Open RecompLauncher to update.");
+                    crate::ingame::notify(&app, &format!("RecompDeck {ver} is out"), "Open RecompDeck to update.");
                 }
                 let _ = app.emit("launcher-update", v);
             }

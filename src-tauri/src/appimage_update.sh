@@ -27,7 +27,7 @@ tries=0
 while kill -0 "$parent" 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 60 ]; then
-        note "RecompLauncher didn't close within a minute, so the update was left unapplied"
+        note "RecompDeck didn't close within a minute, so the update was left unapplied"
         cleanup
         exit 1
     fi

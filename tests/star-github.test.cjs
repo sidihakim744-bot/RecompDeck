@@ -181,7 +181,7 @@ test('Big Picture\'s Star on GitHub sheet goes through the same starOpen, and th
   assert.equal(opened, 2);
 });
 
-// "How Are You Enjoying RecompLauncher?" answered I Like It: what its second step says.
+// "How Are You Enjoying RecompDeck?" answered I Like It: what its second step says.
 function enjoyAfterUp(ui) {
   const start = app.indexOf('async function enjoyAsk(why) {');
   const end = app.indexOf('// The launcher open a good while without a game ending');

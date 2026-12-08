@@ -42,8 +42,8 @@ impl Fixture {
         gone.wait().unwrap();
         let mut command = Command::new("/bin/sh");
         if mac {
-            let app = dir.join("RecompLauncher.app");
-            let old = dir.join(".RecompLauncher-old.app");
+            let app = dir.join("RecompDeck.app");
+            let old = dir.join(".RecompDeck-old.app");
             fs::create_dir(&app).unwrap();
             fs::create_dir(&old).unwrap();
             fs::write(app.join("which"), "new").unwrap();
@@ -70,7 +70,7 @@ impl Fixture {
 
     fn old_is_restored(&self) -> bool {
         if self.mac {
-            return fs::read_to_string(self.dir.join("RecompLauncher.app/which")).unwrap() == "old";
+            return fs::read_to_string(self.dir.join("RecompDeck.app/which")).unwrap() == "old";
         }
         fs::read_to_string(self.dir.join("Launcher.AppImage")).unwrap().contains("# old")
     }
@@ -88,7 +88,7 @@ fn startup_then_crash_keeps_the_failure_record() {
             "newer" => fs::write(dir.join("update-pending.json"), NEWER).unwrap(),
             "blocked" => std::os::unix::fs::symlink(dir.join("missing/record"), dir.join("update-pending.json")).unwrap(),
             "missing-backup" => {
-                let old = dir.join(".RecompLauncher-old.app");
+                let old = dir.join(".RecompDeck-old.app");
                 if old.is_dir() { fs::remove_dir_all(old).unwrap(); }
                 else { fs::remove_file(dir.join("work/previous.AppImage")).unwrap(); }
             }

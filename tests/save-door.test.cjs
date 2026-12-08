@@ -7,8 +7,8 @@ const path = require('node:path');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const door = read('docs/android/RecompSaveDoor.java');
-const doors = read('src-tauri/gen/android/app/src/main/java/com/recomplauncher/app/SaveDoors.kt');
-const plugin = read('src-tauri/gen/android/app/src/main/java/com/recomplauncher/app/ApkPlugin.kt');
+const doors = read('src-tauri/gen/android/app/src/main/java/com/recompdeck/app/SaveDoors.kt');
+const plugin = read('src-tauri/gen/android/app/src/main/java/com/recompdeck/app/ApkPlugin.kt');
 const gradle = read('src-tauri/gen/android/app/build.gradle.kts');
 const android = read('src-tauri/src/android.rs');
 const cloud = read('src-tauri/src/cloud.rs');
@@ -16,9 +16,9 @@ const saves = read('src-tauri/src/saves.rs');
 const guide = read('docs/DEVELOPERS.md');
 
 test('the door opens only for the launcher, by its package name and certificate', () => {
-  assert.match(door, /private static final String LAUNCHER = "com\.recomplauncher\.app";/);
+  assert.match(door, /private static final String LAUNCHER = "com\.recompdeck\.app";/);
   assert.match(door, /LAUNCHER_CERT = "[0-9a-f]{64}";/);
-  assert.match(gradle, /applicationId = "com\.recomplauncher\.app"/);
+  assert.match(gradle, /applicationId = "com\.recompdeck\.app"/);
   for (const m of ['call', 'openFile', 'query', 'insert', 'update']) {
     const body = door.match(new RegExp(`public [^\\n]* ${m}\\([^)]*\\)[^{]*\\{([^]*?)\\n    \\}`))[1];
     assert.match(body, /mustBeLauncher\(\);/, m);
@@ -32,8 +32,8 @@ test('both sides use the same address and commands', () => {
     assert.match(door, new RegExp(`case "${m}":`), m);
     assert.match(doors, new RegExp(`"${m}"`), m);
   }
-  assert.match(door, /PLACES = "recomplauncher\.saves"/);
-  assert.match(guide, /android:name="recomplauncher\.saves"/);
+  assert.match(door, /PLACES = "recompdeck\.saves"/);
+  assert.match(guide, /android:name="recompdeck\.saves"/);
 });
 
 test('the door only writes temporary files, which the launcher then moves into place', () => {

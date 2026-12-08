@@ -627,7 +627,7 @@ pub async fn run_report(app: AppHandle, id: String, verdict: String, note: Optio
     if let Some(d) = crate::shortcuts::handheld_name(&pc.cpu) {
         form.fields.push(("device", d.into()));
     }
-    let boundary = format!("----RecompLauncher{}", (0..12).map(|_| format!("{:02x}", rand_byte())).collect::<String>());
+    let boundary = format!("----RecompDeck{}", (0..12).map(|_| format!("{:02x}", rand_byte())).collect::<String>());
     let url = pc_api();
     let mut req = st
         .http
@@ -656,7 +656,7 @@ pub fn sign_in_needed(code: u16, v: &Value) -> Option<Error> {
     if !v.get("needSignIn").and_then(Value::as_bool).unwrap_or(false) && !(code == 401 && v.get("needSignIn").is_some()) {
         return None;
     }
-    let text = ["error", "message"].iter().find_map(|k| v.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())).unwrap_or("Sign in to your RecompLauncher account to send a report. Your name isn't shown with it.");
+    let text = ["error", "message"].iter().find_map(|k| v.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())).unwrap_or("Sign in to your RecompDeck account to send a report. Your name isn't shown with it.");
     Some(Error::Msg(format!("NEED_SIGNIN|{text}")))
 }
 
@@ -802,9 +802,9 @@ pub async fn recomp_request(app: AppHandle, url: String, note: Option<String>) -
 mod tests {
     #[test]
     fn a_report_signed_out_asks_to_sign_in_with_the_sites_words() {
-        let v = serde_json::json!({ "ok": false, "needSignIn": true, "error": "Sign in to your RecompLauncher account to send a report. Your name isn't shown with it." });
+        let v = serde_json::json!({ "ok": false, "needSignIn": true, "error": "Sign in to your RecompDeck account to send a report. Your name isn't shown with it." });
         let Some(crate::Error::Msg(m)) = super::sign_in_needed(401, &v) else { panic!("no sign-in") };
-        assert_eq!(m, "NEED_SIGNIN|Sign in to your RecompLauncher account to send a report. Your name isn't shown with it.");
+        assert_eq!(m, "NEED_SIGNIN|Sign in to your RecompDeck account to send a report. Your name isn't shown with it.");
         assert!(super::sign_in_needed(400, &serde_json::json!({ "error": "Too short." })).is_none());
         assert!(super::sign_in_needed(200, &serde_json::json!({ "ok": true })).is_none());
     }

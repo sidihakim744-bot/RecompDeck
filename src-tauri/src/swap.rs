@@ -19,7 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The launcher's own folder in a game's folder while an update is under way. Looking through the
 /// game's folder (for its program, its setup, the player's files) leaves it out.
-pub const FOLDER: &str = ".recomplauncher-game-update";
+pub const FOLDER: &str = ".recompdeck-game-update";
 const MARKER: &str = "update.json";
 const OLD: &str = "old";
 

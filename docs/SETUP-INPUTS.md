@@ -11,7 +11,7 @@ windows the artwork sits above. Preparation starts only from Set Up, once every 
 selected. Desktop and Big Picture draw the same steps (`ui/setup-steps.js`).
 
 Named inputs are the one way to ask for files. **The top-level `game` field is deprecated** (still
-read until RecompLauncher 1.0, as the input `game`); **the input named `game` is the new way.** The
+read until RecompDeck 1.0, as the input `game`); **the input named `game` is the new way.** The
 player's copy is shown as the big box, and everything else is a row under it. Pass each one with
 `{input:id}`. Names refer to input IDs, not shared-resource names.
 
@@ -389,7 +389,7 @@ recomp asks for it once; the player provides nothing:
   its own managed copy. A file the game's release ships itself is never replaced.
 - Easy Setup shows it on the Extras step ("Downloaded from NVIDIA"), with a switch the player can
   turn off per game. A failed download never stops setup: the game plays without DLSS.
-- First in RecompLauncher 0.90 Beta 37. From that version, an **optional** input with a shared
+- First in RecompDeck 0.90 Beta 37. From that version, an **optional** input with a shared
   type or role the launcher doesn't know is skipped (its `{input:...}` arguments left out) instead
   of failing, so future shared types don't break launchers. A required one still fails.
 
@@ -412,7 +412,7 @@ or deleted. Keep source files available after setup if a project reads them at r
 Switch keys are picks of that game like any other file. The Wii U common key is the one shared
 key: a new one is used by each game at its next setup (picking it never sets another game up
 again), and it lives under the launcher's private `shared-keys/wiiu.common-key/` directory. It is
-not an account credential and does not use the RecompLauncher account token slot. Replacing it is
+not an account credential and does not use the RecompDeck account token slot. Replacing it is
 blocked while any game/setup is running. Remove Shared Keys explains its cross-project effect
 and removes the managed master plus identifiable managed delivery copies. User originals stay.
 Switch keys a launcher before 2026-12-02 copied into `shared-keys/switch.prod-keys/` and

@@ -1,4 +1,4 @@
-package com.recomplauncher.app
+package com.recompdeck.app
 
 import android.content.Context
 import android.database.Cursor
@@ -16,7 +16,7 @@ import java.io.FileNotFoundException
 
 // Easy Setup: the player's own copies of their games, as the launcher found them in shared storage
 // (src-tauri/src/phone_copies.rs), in Android's file picker. A game that asks for its file (Ship of
-// Harkinian asking for a ROM, say) shows RecompLauncher in the picker's menu, and the player's copy
+// Harkinian asking for a ROM, say) shows RecompDeck in the picker's menu, and the player's copy
 // is in it. Only the files the launcher found are listed and can be opened, read-only, straight
 // from where they are. Only Android's own picker can ask (MANAGE_DOCUMENTS); a game gets the one
 // file the player picked.
@@ -75,7 +75,7 @@ class CopiesProvider : DocumentsProvider() {
   private fun addTop(cur: MatrixCursor) {
     cur.newRow()
       .add(Document.COLUMN_DOCUMENT_ID, TOP)
-      .add(Document.COLUMN_DISPLAY_NAME, "RecompLauncher")
+      .add(Document.COLUMN_DISPLAY_NAME, "RecompDeck")
       .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
       .add(Document.COLUMN_FLAGS, 0)
   }
@@ -91,14 +91,14 @@ class CopiesProvider : DocumentsProvider() {
       .add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
   }
 
-  // One root while there's a copy to offer, none before: no empty RecompLauncher in the picker.
+  // One root while there's a copy to offer, none before: no empty RecompDeck in the picker.
   override fun queryRoots(projection: Array<out String>?): Cursor {
     val cur = MatrixCursor(projection ?: ROOT_COLS)
     if (list().isEmpty()) return cur
     cur.newRow()
       .add(Root.COLUMN_ROOT_ID, ROOT)
       .add(Root.COLUMN_DOCUMENT_ID, TOP)
-      .add(Root.COLUMN_TITLE, "RecompLauncher")
+      .add(Root.COLUMN_TITLE, "RecompDeck")
       .add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY or Root.FLAG_SUPPORTS_IS_CHILD)
       .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
     return cur

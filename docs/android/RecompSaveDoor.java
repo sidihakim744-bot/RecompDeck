@@ -1,19 +1,19 @@
 /*
- * RecompLauncher save door, version 1.
+ * RecompDeck save door, version 1.
  *
  * Android keeps an app's own folders (its internal storage and Android/data) away from every other
- * app, so RecompLauncher can't back up saves kept there. This file opens a small door to the save
- * folders you name, for RecompLauncher only: every request is checked against RecompLauncher's
+ * app, so RecompDeck can't back up saves kept there. This file opens a small door to the save
+ * folders you name, for RecompDeck only: every request is checked against RecompDeck's
  * package name and signing certificate, and anything else gets nothing. Players then get cloud saves
  * (and phone + PC saves, if you want) without setting anything up.
  *
- * Copy this file into your app unchanged, at src/main/java/com/recomplauncher/savedoor/, and add the
+ * Copy this file into your app unchanged, at src/main/java/com/recompdeck/savedoor/, and add the
  * <provider> from docs/DEVELOPERS.md ("Save door") to your AndroidManifest.xml. Nothing else in your
  * app changes. It needs no permission and no library.
  *
  * https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md
  */
-package com.recomplauncher.savedoor;
+package com.recompdeck.savedoor;
 
 import android.content.ComponentName;
 import android.content.ContentProvider;
@@ -39,11 +39,11 @@ import java.util.List;
 public final class RecompSaveDoor extends ContentProvider {
     public static final int VERSION = 1;
 
-    private static final String LAUNCHER = "com.recomplauncher.app";
-    // SHA-256 of the certificate RecompLauncher's releases are signed with.
+    private static final String LAUNCHER = "com.recompdeck.app";
+    // SHA-256 of the certificate RecompDeck's releases are signed with.
     private static final String LAUNCHER_CERT = "d8da33070e8d7a714ec7fc5af25bec00656410276c8b9b9d7d13e7996cace3c5";
     // The <meta-data> under the <provider> that names the save folders.
-    private static final String PLACES = "recomplauncher.saves";
+    private static final String PLACES = "recompdeck.saves";
     // A save folder is never this big; a list past it is refused rather than cut short, so a
     // backup is never missing files without anyone knowing.
     private static final int MOST_FILES = 4000;
@@ -57,7 +57,7 @@ public final class RecompSaveDoor extends ContentProvider {
 
     // ---------- who may ask ----------
 
-    // Only RecompLauncher, signed with its own key. Android vouches for the calling package's name
+    // Only RecompDeck, signed with its own key. Android vouches for the calling package's name
     // (it's checked against the caller's user id), and the certificate is checked here.
     private boolean fromLauncher() {
         String caller;
@@ -89,7 +89,7 @@ public final class RecompSaveDoor extends ContentProvider {
 
     private void mustBeLauncher() {
         if (!fromLauncher()) {
-            throw new SecurityException("Only RecompLauncher can open this door.");
+            throw new SecurityException("Only RecompDeck can open this door.");
         }
     }
 

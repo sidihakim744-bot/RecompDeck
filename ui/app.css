@@ -246,6 +246,7 @@ body.isl-on main::after{content:'';display:block;height:84px}
 .qp:hover{filter:brightness(1.08)}
 .qp.add{background:rgba(11,18,32,.82);color:var(--cyan);border:1.5px solid rgba(52,242,232,.6);backdrop-filter:blur(6px)}
 .badge.tl.lib{color:var(--cyan)}
+.badge.tl.src{color:var(--cyan);border:1px dashed rgba(52,242,232,.45);max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---------- home ---------- */
 /* The banner follows the window's width, but also never takes more than half its height: on a
@@ -956,7 +957,7 @@ body.oled .topbar.solid{background:rgba(0,0,0,.82)}
 .found-card .acts .prog{min-width:200px}
 .news small.based{font-size:12.5px;gap:6px}
 .side.auto #collapse{display:none}
-/* A new RecompLauncher: one pill in the title bar, on every page, apart from the games' updates */
+/* A new RecompDeck: one pill in the title bar, on every page, apart from the games' updates */
 .upd-pill{height:26px;padding:0 12px 0 10px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font:800 12px Figtree,sans-serif;color:#021216;background:var(--cyan);transition:filter .15s}
 .upd-pill:hover{filter:brightness(1.1)}
 .upd-pill svg{flex:none}
@@ -1705,7 +1706,7 @@ button.dl-notes:hover{background:var(--fill2);color:var(--ink)}
 .dl-n{font:600 15px Figtree,sans-serif;color:var(--dim);margin-left:9px;letter-spacing:0}
 /* The download that's moving: its art, its progress and its speed, side by side */
 .dl-phase{color:var(--dim);font-size:12px;font-weight:600}
-/* RecompLauncher's own update, first thing on the page */
+/* RecompDeck's own update, first thing on the page */
 .dl-row .mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .dl-row .mid b{font-size:14.5px}
 .dl-row .mid span{color:var(--dim);font-size:12.5px}
@@ -3182,7 +3183,7 @@ body.light .svh-row{--ok:#127a45}
 .svh-cur{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:var(--ok)}
 /* The cloud save Play brings in by itself: said where Restore would be, in the cyan of a sync. */
 .svh-next{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:var(--cyan)}
-/* A save folder its developer or RecompLauncher set: said in green, with a shield. */
+/* A save folder its developer or RecompDeck set: said in green, with a shield. */
 .set-row .k .svp-set{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#3ee08f}
 body.light .set-row .k .svp-set{color:#127a45}
 .svp-set svg{flex:none}
@@ -3190,7 +3191,7 @@ body.light .set-row .k .svp-set{color:#127a45}
 .svh-row .acts{display:flex;align-items:center;gap:8px}
 .svh-del{color:var(--muted)}
 .svh-del:hover{color:var(--bad)}
-/* One RecompLauncher set is the launcher's cyan, so it reads apart from the developer's green. */
+/* One RecompDeck set is the launcher's cyan, so it reads apart from the developer's green. */
 .set-row .k .svp-set.ours{color:var(--cyan)}
 /* The named folder while the player's own is used instead: greyed, it's not where saves go now. */
 .set-row.svp-unused .k{opacity:.6}

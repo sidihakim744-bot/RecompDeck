@@ -153,7 +153,7 @@ pub struct Installed {
     /// The ticks the player set for its setup step's options (prepare.options), by option id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub prepare_opts: BTreeMap<String, bool>,
-    /// Its last download came from the RecompLauncher backup (its project was down).
+    /// Its last download came from the RecompDeck backup (its project was down).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_backup: bool,
     /// A recomp that carries several games: each one's play time and setup (games.rs), by game id.
@@ -414,7 +414,7 @@ pub struct Settings {
     #[serde(default)]
     pub linux_graphics: String,
     /// Settings → Keep Steam in Sync: every installed game that's ready to play is in Steam, in a
-    /// RecompLauncher collection, and leaves it when uninstalled (steam_sync.rs).
+    /// RecompDeck collection, and leaves it when uninstalled (steam_sync.rs).
     #[serde(default)]
     pub steam_sync: bool,
     /// Settings → Auto-Install: once an Easy Setup game finishes downloading, its setup opens

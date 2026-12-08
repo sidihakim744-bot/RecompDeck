@@ -49,7 +49,7 @@ async function run(github, apps = [AKIBOT]) {
   global.fetch = async () => ({ ok: true, json: async () => ({ apps }) });
   const warnings = [];
   const core = { info() {}, warning: (w) => warnings.push(w) };
-  const context = { repo: { owner: 'elripalda', repo: 'RecompLauncher' }, eventName: 'issues', payload: { action: 'opened', issue: CRASH } };
+  const context = { repo: { owner: 'elripalda', repo: 'RecompDeck' }, eventName: 'issues', payload: { action: 'opened', issue: CRASH } };
   try {
     await triage({ github, context, core });
   } finally {
@@ -126,7 +126,7 @@ async function sweep(github, oldComment) {
   };
   const saved = global.fetch;
   global.fetch = async () => ({ ok: true, json: async () => ({ apps: [AKIBOT] }) });
-  const context = { repo: { owner: 'elripalda', repo: 'RecompLauncher' }, eventName: 'workflow_dispatch', payload: {} };
+  const context = { repo: { owner: 'elripalda', repo: 'RecompDeck' }, eventName: 'workflow_dispatch', payload: {} };
   try {
     await triage({ github, context, core: { info() {}, warning() {} } });
   } finally {

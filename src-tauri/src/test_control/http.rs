@@ -186,7 +186,7 @@ pub fn guard(req: &Request, port: u16, token: &str) -> Result<(), ApiError> {
     let auth = req.header("authorization").unwrap_or("");
     let given = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")).map(str::trim).unwrap_or("");
     if given.is_empty() || !same(given.as_bytes(), token.as_bytes()) {
-        return Err(ApiError::new(401, "unauthorized", "A valid bearer token is required: the one in RECOMPLAUNCHER_TEST_CONTROL."));
+        return Err(ApiError::new(401, "unauthorized", "A valid bearer token is required: the one in RECOMPDECK_TEST_CONTROL."));
     }
     if req.method == "POST" {
         let ct = req.header("content-type").unwrap_or("").to_ascii_lowercase();

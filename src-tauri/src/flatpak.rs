@@ -25,7 +25,7 @@ pub fn sandboxed() -> bool {
     cfg!(target_os = "linux") && (std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists())
 }
 
-/// GTK names the windows after the binary (`recomplauncher`), which matches no desktop file in
+/// GTK names the windows after the binary (`recompdeck`), which matches no desktop file in
 /// the Flatpak: X11 desktops and Wayland ones that don't ask Flatpak (Sway, Hyprland) then show a
 /// generic icon. Named after the Flatpak's ID, they match its desktop file everywhere.
 #[cfg(target_os = "linux")]

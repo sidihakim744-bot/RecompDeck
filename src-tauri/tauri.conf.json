@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "RecompLauncher",
+  "productName": "RecompDeck",
   "version": "0.95.0-beta.1",
-  "identifier": "com.recomplauncher.app",
+  "identifier": "com.recompdeck.app",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "RecompLauncher",
+        "title": "RecompDeck",
         "width": 1360,
         "height": 860,
         "minWidth": 560,
@@ -27,7 +27,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$PICTURE/RecompLauncher/**",
+          "$PICTURE/RecompDeck/**",
           "$APPDATA/covers/**"
         ]
       }
@@ -44,8 +44,8 @@
     "homepage": "https://recomplauncher.com",
     "category": "Game",
     "shortDescription": "Recompiled and decompiled PC games",
-    "longDescription": "RecompLauncher finds, installs, updates and starts recompiled and decompiled PC games, straight from each developer's own GitHub. No game files are included: every game needs your own copy.",
-    "copyright": "RecompLauncher is free software under the GPL-3.0. No game content is included.",
+    "longDescription": "RecompDeck finds, installs, updates and starts recompiled and decompiled PC games, straight from each developer's own GitHub. No game files are included: every game needs your own copy.",
+    "copyright": "RecompDeck is free software under the GPL-3.0. No game content is included.",
     "license": "GPL-3.0-or-later",
     "icon": [
       "icons/32x32.png",
@@ -72,7 +72,7 @@
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0"
         ],
-        "desktopTemplate": "linux/recomplauncher.desktop"
+        "desktopTemplate": "linux/recompdeck.desktop"
       },
       "appimage": {
         "bundleMediaFramework": false
@@ -83,7 +83,7 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "recomplauncher"
+          "recompdeck"
         ]
       }
     }

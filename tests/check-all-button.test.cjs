@@ -36,7 +36,7 @@ test('the button counts the game updates it found', async () => {
   assert.equal(shown(c.checkAllBtn()), '2 Updates Found');
 });
 
-test('a new RecompLauncher alone leaves the button at Up to Date', async () => {
+test('a new RecompDeck alone leaves the button at Up to Date', async () => {
   const c = page({ games: {} });
   await c.checkAll();
   assert.match(c.checkAllBtn(), /class="btn sm ok"/);

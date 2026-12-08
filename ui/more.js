@@ -1,5 +1,5 @@
 'use strict';
-// RecompLauncher's own updates (found while it runs, installed quietly, What's new after), games
+// RecompDeck's own updates (found while it runs, installed quietly, What's new after), games
 // sent from recomplauncher.com ("Get it on my PC"), betas of recomps, "How did it run?" after a
 // session, and usage and diagnostics. Uses app.js's helpers and state (S), and account.js's ask().
 
@@ -13,7 +13,7 @@ T.event.listen('launcher-update', ({ payload: v }) => { if (v && v.version) { S.
 T.event.listen('push', ({ payload: p }) => {
   if (p && p.type === 'game') checkUpdates();
 });
-// The download, then the install (no window of its own); RecompLauncher opens again after.
+// The download, then the install (no window of its own); RecompDeck opens again after.
 let updBox = null;
 T.event.listen('self-update', ({ payload: p }) => {
   // The update window (app.js) shows the download in its own button.
@@ -21,13 +21,13 @@ T.event.listen('self-update', ({ payload: p }) => {
   if (win) return p.failed ? updWinReset(win) : updWinProgress(win, p);
   if (p.failed) { if (updBox) updBox.remove(); updBox = null; return; }
   if (!updBox || !updBox.isConnected) {
-    updBox = modal(`<div class="upd"><h2>${esc(t('Updating RecompLauncher'))}</h2><div class="prog"><div class="track"><i style="width:0%"></i></div></div><p class="muted" data-st>${esc(t('Downloading…'))}</p></div>`, () => {}, t('Updating RecompLauncher'));
+    updBox = modal(`<div class="upd"><h2>${esc(t('Updating RecompDeck'))}</h2><div class="prog"><div class="track"><i style="width:0%"></i></div></div><p class="muted" data-st>${esc(t('Downloading…'))}</p></div>`, () => {}, t('Updating RecompDeck'));
     if (S.os === 'linux') updBox.dataset.busy = 'true';
   }
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
   const bar = $('.track i', updBox), st = $('[data-st]', updBox);
   if (bar) bar.style.width = (p.installing ? 100 : pct) + '%';
-  if (st) st.textContent = p.installing ? t('Installing. RecompLauncher opens again in a moment.') : p.total ? tf('{done} of {total}', { done: fmtB(p.done), total: fmtB(p.total) }) : t('Downloading…');
+  if (st) st.textContent = p.installing ? t('Installing. RecompDeck opens again in a moment.') : p.total ? tf('{done} of {total}', { done: fmtB(p.done), total: fmtB(p.total) }) : t('Downloading…');
 });
 // What's new: once, the first time a new version opens.
 async function whatsNew() {
@@ -45,7 +45,7 @@ async function whatsNew() {
   await saveUi({ seen_version: S.version });
   if (!v || v.version !== S.version || !v.notes) return;
   if (tvOn()) {
-    modal(`<div class="whatsnew"><h2>${esc(tf('What\'s new in RecompLauncher {version}', { version: verName(S.version) }))}</h2><div class="md">${md(v.notes, true)}</div>
+    modal(`<div class="whatsnew"><h2>${esc(tf('What\'s new in RecompDeck {version}', { version: verName(S.version) }))}</h2><div class="md">${md(v.notes, true)}</div>
       <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Got it'))}</button></div></div>`, () => {}, t('What\'s new'));
     return;
   }
@@ -200,7 +200,7 @@ window.moreAct = async (act, el) => {
 // ---------- How did it run? ----------
 // Reviews need an account (names never show with them). Signed out, a Sign In button instead of a
 // failure. The launcher's own words, not the site's: the site still calls them reports.
-const SIGNIN_TEXT = N_('Sign in to your RecompLauncher account to write a review. Your name isn\'t shown with it.');
+const SIGNIN_TEXT = N_('Sign in to your RecompDeck account to write a review. Your name isn\'t shown with it.');
 const signedIn = () => !!(S.account && S.account.signedIn);
 async function signInToReport() {
   const msg = t(SIGNIN_TEXT);

@@ -85,7 +85,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: recomplauncher-android-test
+          name: recompdeck-android-test
           path: src-tauri/gen/android/app/build/outputs/apk/**/*arm64*.apk
           retention-days: 7
           if-no-files-found: error

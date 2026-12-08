@@ -254,11 +254,11 @@ function achConsole(c) {
     // An Xbox 360 recomp whose disc the launcher hasn't found yet (it looks while the game runs):
     // the player can point to it.
     const disc = a.origin === 'x360' && !d.native_known && !list.length
-      ? `<div class="card"><p style="margin:0"><b>${esc(t('Show This Game\'s Achievements'))}</b></p><p class="muted" style="margin:6px 0 12px">${esc(A.discMsg[id] || t('Point RecompLauncher to your game files to show this game\'s achievements.'))}</p><div class="ach-acts"><button type="button" class="btn" data-ach="disc-file" data-id="${esc(id)}">${esc(t('Choose Disc Image'))}</button><button type="button" class="btn" data-ach="disc-folder" data-id="${esc(id)}">${esc(t('Choose Game Folder'))}</button></div></div>`
+      ? `<div class="card"><p style="margin:0"><b>${esc(t('Show This Game\'s Achievements'))}</b></p><p class="muted" style="margin:6px 0 12px">${esc(A.discMsg[id] || t('Point RecompDeck to your game files to show this game\'s achievements.'))}</p><div class="ach-acts"><button type="button" class="btn" data-ach="disc-file" data-id="${esc(id)}">${esc(t('Choose Disc Image'))}</button><button type="button" class="btn" data-ach="disc-folder" data-id="${esc(id)}">${esc(t('Choose Game Folder'))}</button></div></div>`
       : '';
     // Its unlock file wasn't found in a long session: the player can show the save folder.
     const folder = a.origin === 'x360' && d.missing_file
-      ? `<div class="card"><p style="margin:0">${esc(A.folderMsg[id] || t('RecompLauncher can\'t find this game\'s unlocks yet. If you\'ve unlocked something, show it the game\'s save folder.'))}</p><div class="ach-acts" style="margin-top:12px"><button type="button" class="btn" data-ach="unlock-folder" data-id="${esc(id)}">${esc(t('Show Me the Folder'))}</button></div></div>`
+      ? `<div class="card"><p style="margin:0">${esc(A.folderMsg[id] || t('RecompDeck can\'t find this game\'s unlocks yet. If you\'ve unlocked something, show it the game\'s save folder.'))}</p><div class="ach-acts" style="margin-top:12px"><button type="button" class="btn" data-ach="unlock-folder" data-id="${esc(id)}">${esc(t('Show Me the Folder'))}</button></div></div>`
       : '';
     return `<div class="stack">${head}${folder}${disc}${body}${d.dev || (typeof devOn === 'function' && devOn()) ? devTools(id, d) : ''}</div>`;
   };
@@ -379,7 +379,7 @@ What we collect:
 - Your username, and the achievements you unlock: the game, which achievement, and when.
 - Your play sessions: when a game starts and stops, its version, and whether a save was loaded. This is how Ranked tells real play from copied saves.
 - The achievement list read from your own copy of a game: names, descriptions and points only. Never your game files.
-- Your system (Windows, Linux, Mac or Steam Deck), your RecompLauncher version, and the reports you choose to send us.
+- Your system (Windows, Linux, Mac or Steam Deck), your RecompDeck version, and the reports you choose to send us.
 We use it only to run and improve Recomp Achievements and its anti-cheat. We don't sell it or share it.
 Your username, points, unlocks and Mastered games show on the leaderboards and the achievement pages.
 Play fair. Unlocks that look copied or cheated count as Casual, and players who abuse the system can be removed.
@@ -670,7 +670,7 @@ Your account's Terms and Privacy still apply.`;
     if (!rows.length) {
       return { sub, places, body: where
         ? empty(t('No Players Here Yet'), tf('Players show under {place} once they pick their country on their profile and unlock a Ranked achievement.', { place: where }), `<button type="button" class="btn sm" data-ach="in" data-v="">${esc(t('See Worldwide'))}</button>`)
-        : empty(t('No Players Yet'), t('Play a game that has achievements in RecompLauncher. Your Ranked unlocks put you on the board.'), `<button type="button" class="btn sm" data-ach="ptab" data-k="games">${esc(t('See the Games'))}</button>`) };
+        : empty(t('No Players Yet'), t('Play a game that has achievements in RecompDeck. Your Ranked unlocks put you on the board.'), `<button type="button" class="btn sm" data-ach="ptab" data-k="games">${esc(t('See the Games'))}</button>`) };
     }
 
     const val = (r) => fmtNum((score ? r.score : r.points) || 0);
@@ -920,9 +920,9 @@ Your account's Terms and Privacy still apply.`;
     // Their card as it is now (the one a link shows can be a few minutes behind).
     const src = webUrl(`/og/u/${name}.jpg?fresh=1&t=${Date.now()}`);
     const m = modal(`<h2>${esc(t('Share My Card'))}</h2><p>${esc(t('This is what people see when you share your link.'))}</p>
-      <div class="achp-share-pic"><img src="${esc(src)}" width="1200" height="630" alt="${esc(tf('{name} on RecompLauncher', { name: u.username }))}"></div>
+      <div class="achp-share-pic"><img src="${esc(src)}" width="1200" height="630" alt="${esc(tf('{name} on RecompDeck', { name: u.username }))}"></div>
       <div class="achp-share-url">${esc(url.replace(/^https:\/\//, ''))}</div>
-      ${shareRow(url, tf('{name} on RecompLauncher', { name: u.username }))}
+      ${shareRow(url, tf('{name} on RecompDeck', { name: u.username }))}
       <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Close'))}</button><button type="button" class="btn main" data-x="copy">${LINK}${esc(t('Copy Link'))}</button></div>`, async (x) => {
       if (x.dataset.x !== 'copy') return;
       try { await navigator.clipboard.writeText(url); toast(t('Copied.')); } catch (e) { toast(t('Couldn\'t copy.'), true); }
@@ -956,7 +956,7 @@ Your account's Terms and Privacy still apply.`;
     const wait = (ic, h, p, btn, cls = '') => `<section class="card achp-wait ${cls}"><span class="achp-ring">${ic}</span><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div>${btn}</section>`;
     const CLOCK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
     const PERSON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>';
-    const block = state === 'out' ? wait(PERSON, t('Sign In to Play'), t('Achievements are tied to your RecompLauncher account, so they follow you to every PC you play on.'), `<button type="button" class="btn main" data-act="acc-btn">${esc(t('Sign In'))}</button>`, 'cy')
+    const block = state === 'out' ? wait(PERSON, t('Sign In to Play'), t('Achievements are tied to your RecompDeck account, so they follow you to every PC you play on.'), `<button type="button" class="btn main" data-act="acc-btn">${esc(t('Sign In'))}</button>`, 'cy')
       : state === 'pending' ? wait(CLOCK, t('You\'re on the List'), (app.applied ? tf('Applied {date}.', { date: date(Number(app.applied) * 1000 || app.applied) }) + ' ' : '') + t('We approve testers in waves, and this page unlocks on its own once you\'re in. No need to apply again.'), `<button type="button" class="btn" data-act="url" data-url="${esc(discordUrl())}">${esc(t('Join the Discord'))}</button>`)
       : state === 'name' ? wait(PERSON, t('Pick a Username First'), t('Testers show on the leaderboards by their username. Pick one on your account page, then come back here to apply.'), `<button type="button" class="btn main" data-act="acc-btn">${esc(t('Go to Your Account'))}</button>`, 'cy')
       : state === 'closed' ? wait(CLOCK, t('Sign-Ups Are Closed'), t('Tester sign-ups are closed right now. Check back soon.'), `<button type="button" class="btn" data-act="url" data-url="${esc(discordUrl())}">${esc(t('Join the Discord'))}</button>`)

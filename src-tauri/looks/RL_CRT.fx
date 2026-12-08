@@ -1,11 +1,11 @@
-// RecompLauncher look: CRT.
+// RecompDeck look: CRT.
 // The picture as a tube TV drew it: the game's lines become glowing scanlines that widen when
 // they're bright, behind a phosphor mask, with a little bloom. The same file makes both the curved
 // living-room TV and the flat studio monitor; the launcher picks the settings.
 //
 // RL_LINES is how many lines the console sent to the TV (240 for most 64-bit era games, 480 for the
 // generation after). The launcher sets it from the game's console.
-// Part of RecompLauncher (GPL-3.0-or-later). https://recomplauncher.com
+// Part of RecompDeck (GPL-3.0-or-later). https://recomplauncher.com
 
 #include "RL.fxh"
 
@@ -249,7 +249,7 @@ float3 RL_CRTPassPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 
 technique RL_CRT <
-	ui_label = "RecompLauncher: CRT";
+	ui_label = "RecompDeck: CRT";
 	ui_tooltip = "The game as a tube TV drew it.";
 >
 {

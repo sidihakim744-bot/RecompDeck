@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Builds RecompLauncher inside a throwaway container, with the host checkout mounted read-only.
+# Builds RecompDeck inside a throwaway container, with the host checkout mounted read-only.
 #
 # What this gives you over `npm run build` on the host:
 #   * the build runs as a container with no access to your home directory, your SSH keys, your
@@ -50,7 +50,7 @@ command -v docker >/dev/null || { echo "docker is not installed" >&2; exit 1; }
 # ~/.docker, so the whole procedure works under a sandbox that only allows writes in the checkout.
 mkdir -p "$REPO/sandbox/.docker"
 export DOCKER_CONFIG="${DOCKER_CONFIG:-$REPO/sandbox/.docker}"
-[ -f "$REPO/src-tauri/Cargo.toml" ] || { echo "$REPO is not a RecompLauncher checkout" >&2; exit 1; }
+[ -f "$REPO/src-tauri/Cargo.toml" ] || { echo "$REPO is not a RecompDeck checkout" >&2; exit 1; }
 
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"

@@ -1,8 +1,8 @@
-// RecompLauncher look: Sharp.
+// RecompDeck look: Sharp.
 // Contrast-adaptive sharpening, after AMD's FidelityFX CAS: edges that are already strong get less,
 // so it brings out texture detail without halos. Good on games drawn at a higher resolution than the
 // console's own, where the picture can look soft.
-// Part of RecompLauncher (GPL-3.0-or-later). https://recomplauncher.com
+// Part of RecompDeck (GPL-3.0-or-later). https://recomplauncher.com
 
 #include "RL.fxh"
 
@@ -51,7 +51,7 @@ float3 RL_SharpPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 
 technique RL_Sharp <
-	ui_label = "RecompLauncher: Sharp";
+	ui_label = "RecompDeck: Sharp";
 	ui_tooltip = "Brings out texture detail without halos.";
 >
 {

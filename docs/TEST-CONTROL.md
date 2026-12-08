@@ -1,6 +1,6 @@
 # Test control
 
-Test control lets an AI agent (or a script) use RecompLauncher the way a tester would, so a new
+Test control lets an AI agent (or a script) use RecompDeck the way a tester would, so a new
 build can be checked before it ships: look at the window, press buttons, open pages, start
 installs, setups and games, press controller buttons, and read the logs. It's an
 [MCP](https://modelcontextprotocol.io) server built into the launcher.
@@ -9,25 +9,25 @@ It's off unless you turn it on yourself when you start the launcher. Players nev
 
 ## Turning it on
 
-1. Close RecompLauncher, including from the icon by the clock. A second copy only hands over to
+1. Close RecompDeck, including from the icon by the clock. A second copy only hands over to
    the one already running.
 2. Pick a password-like token, 16 characters or more, with no spaces.
-3. Start the launcher with `RECOMPLAUNCHER_TEST_CONTROL` set to that token.
+3. Start the launcher with `RECOMPDECK_TEST_CONTROL` set to that token.
 
 Windows (PowerShell):
 
 ```powershell
-$env:RECOMPLAUNCHER_TEST_CONTROL = [guid]::NewGuid().ToString('N')
-$env:RECOMPLAUNCHER_TEST_CONTROL   # note it down
-& "$env:LOCALAPPDATA\RecompLauncher\recomplauncher.exe"
+$env:RECOMPDECK_TEST_CONTROL = [guid]::NewGuid().ToString('N')
+$env:RECOMPDECK_TEST_CONTROL   # note it down
+& "$env:LOCALAPPDATA\RecompDeck\recompdeck.exe"
 ```
 
 Linux:
 
 ```sh
-export RECOMPLAUNCHER_TEST_CONTROL=$(openssl rand -hex 16)
-echo $RECOMPLAUNCHER_TEST_CONTROL
-recomplauncher   # or ./RecompLauncher.AppImage
+export RECOMPDECK_TEST_CONTROL=$(openssl rand -hex 16)
+echo $RECOMPDECK_TEST_CONTROL
+recompdeck   # or ./RecompDeck.AppImage
 ```
 
 The window shows a small yellow **Test control on** mark in the corner, and the launcher's trail
@@ -35,7 +35,7 @@ The window shows a small yellow **Test control on** mark in the corner, and the 
 If the token is too short or the port is taken, the trail says why and the launcher starts as
 usual, without test control.
 
-`RECOMPLAUNCHER_TEST_CONTROL_PORT` picks another port (1024 to 65535).
+`RECOMPDECK_TEST_CONTROL_PORT` picks another port (1024 to 65535).
 
 ## Connecting an agent
 
@@ -43,7 +43,7 @@ The server is at `http://127.0.0.1:47811/mcp` (MCP over HTTP), with the token se
 `Authorization: Bearer <token>`. In Claude Code:
 
 ```sh
-claude mcp add --transport http recomplauncher http://127.0.0.1:47811/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http recompdeck http://127.0.0.1:47811/mcp --header "Authorization: Bearer <token>"
 ```
 
 Other MCP clients take the same URL and header. The agent has to run on the same PC (or VM) as

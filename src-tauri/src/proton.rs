@@ -241,7 +241,7 @@ pub async fn install_ge(
             }
         }
         // Unpacked beside where it goes, then moved in whole: Steam never sees half a Proton.
-        let part = to2.join(".recomplauncher-part");
+        let part = to2.join(".recompdeck-part");
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part)?;
         let mut t = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(&file)?));

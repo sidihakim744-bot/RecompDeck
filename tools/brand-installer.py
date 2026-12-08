@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Puts RecompLauncher's own screens (src-tauri/installer/rl-ui.nsh) into the installer script Tauri
+"""Puts RecompDeck's own screens (src-tauri/installer/rl-ui.nsh) into the installer script Tauri
 wrote for this build, then builds the installer again with makensis.
 
   python3 tools/brand-installer.py [target dir]   (default: the windows-gnu release build)
 
 Tauri's own pages go: its welcome, the reinstall question, the folder page and the finish page give
-way to RecompLauncher's Install / Installing / Open screens. Everything that installs (files, the
+way to RecompDeck's Install / Installing / Open screens. Everything that installs (files, the
 uninstaller, WebView2, shortcuts, updates from the launcher) is still Tauri's."""
 import glob, json, os, re, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +37,7 @@ swap('Page custom PageReinstall PageLeaveReinstall\n', '')
 swap('!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive\n!insertmacro MUI_PAGE_DIRECTORY\n', '')
 # Installing: our look.
 swap('!insertmacro MUI_PAGE_INSTFILES\n', '!define MUI_PAGE_CUSTOMFUNCTION_SHOW RLInstShow\n!insertmacro MUI_PAGE_INSTFILES\n')
-# Finish -> Open RecompLauncher
+# Finish -> Open RecompDeck
 i = s.index('!define MUI_FINISHPAGE_NOAUTOCLOSE')
 j = s.index('!insertmacro MUI_PAGE_FINISH\n') + len('!insertmacro MUI_PAGE_FINISH\n')
 s = s[:i] + 'Page custom RLDone RLDoneLeave\n' + s[j:]
@@ -45,7 +45,7 @@ s = s[:i] + 'Page custom RLDone RLDoneLeave\n' + s[j:]
 swap('OutFile "${OUTFILE}"\n', 'OutFile "${OUTFILE}"\nAutoCloseWindow true\n')
 # What the Installing screen says, step by step.
 swap('Section WebView2\n', 'Section -RLStep1\n  !insertmacro RLSAY "Checking for WebView2"\nSectionEnd\n\nSection WebView2\n')
-swap('Section Install\n', 'Section -RLStep2\n  !insertmacro RLSAY "Copying RecompLauncher"\nSectionEnd\n\nSection Install\n')
+swap('Section Install\n', 'Section -RLStep2\n  !insertmacro RLSAY "Copying RecompDeck"\nSectionEnd\n\nSection Install\n')
 # WebView2's download (only on PCs that don't have it): without NSISdl's own progress controls,
 # which would show over the Installing screen.
 swap('        NSISdl::download "', '        NSISdl::download_quiet "')
@@ -68,7 +68,7 @@ out = os.path.join(nsis, 'installer-rl.nsi')
 open(out, 'w', encoding='utf-8-sig').write(s)
 conf = json.load(open(os.path.join(TAURI, 'tauri.conf.json')))
 ver = conf['version']
-exe = os.path.join(target, 'bundle', 'nsis', f'RecompLauncher_{ver}_x64-setup.exe')
+exe = os.path.join(target, 'bundle', 'nsis', f'RecompDeck_{ver}_x64-setup.exe')
 os.makedirs(os.path.dirname(exe), exist_ok=True)
 # A function, not a string, as the replacement: a Windows path's backslashes stay as they are.
 s2 = re.sub(r'!define OUTFILE "[^"]*"', lambda m: '!define OUTFILE "' + npath(exe) + '"', open(out, encoding='utf-8-sig').read())

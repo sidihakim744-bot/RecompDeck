@@ -1,4 +1,4 @@
-package com.recomplauncher.app
+package com.recompdeck.app
 
 import android.app.Activity
 import android.app.ActivityManager

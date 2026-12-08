@@ -6,7 +6,7 @@ When a game crashes, the launcher shows a crash screen with the game's log. Use 
 
 For anything else, **Settings → Report a Problem** sends a note with the launcher's log, and the game's if you pick one.
 
-To attach the logs yourself (on Discord, GitHub or anywhere else you ask for help), use **Settings → About → Troubleshoot → Export Logs**. It saves `RecompLauncher-logs-<date>.zip` on your desktop and shows it in its folder. Inside:
+To attach the logs yourself (on Discord, GitHub or anywhere else you ask for help), use **Settings → About → Troubleshoot → Export Logs**. It saves `RecompDeck-logs-<date>.zip` on your desktop and shows it in its folder. Inside:
 
 - `launcher-trail.log`: what the launcher did, newest at the end.
 - `launcher-and-pc.txt`: your launcher version, your PC's parts, your installed games and recent downloads.
@@ -18,9 +18,9 @@ If you need the files yourself, they're in the launcher's data folder:
 
 | System | Data folder |
 |---|---|
-| Windows | `%APPDATA%\com.recomplauncher.app` |
-| Linux | `~/.local/share/com.recomplauncher.app` |
-| Mac | `~/Library/Application Support/com.recomplauncher.app` |
+| Windows | `%APPDATA%\com.recompdeck.app` |
+| Linux | `~/.local/share/com.recompdeck.app` |
+| Mac | `~/Library/Application Support/com.recompdeck.app` |
 
 - `launcher-trail.log` is the launcher's own log.
 - `game-output\` has what each game printed while it ran, one file per game.
@@ -35,11 +35,11 @@ Windows shows this for newer apps. Click **More info**, then **Run anyway**. Eac
 
 Mac builds are ad-hoc signed, without an Apple Developer ID certificate or notarization. macOS may block the first launch because it cannot verify the developer or check the app for malicious software.
 
-If you downloaded RecompLauncher from the project's [Releases](https://github.com/elripalda/RecompLauncher/releases) and trust that copy:
+If you downloaded RecompDeck from the project's [Releases](https://github.com/elripalda/RecompLauncher/releases) and trust that copy:
 
-1. Open the DMG and drag **RecompLauncher.app** into **Applications**.
+1. Open the DMG and drag **RecompDeck.app** into **Applications**.
 2. Try opening the app from **Applications** once, then dismiss the warning.
-3. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** for RecompLauncher.
+3. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** for RecompDeck.
 4. Confirm with **Open** when prompted. macOS remembers this exception for the app.
 
 These steps follow [Apple's instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445). They apply to the developer/notarization warning; if macOS says the app is damaged or will damage your computer, stop and check the download instead. Leave Gatekeeper enabled.
@@ -55,8 +55,8 @@ The Windows launcher is code-signed, and every download comes from the developer
 
 If it shows a box instead of its window, the box says why:
 
-- **"RecompLauncher couldn't open its window, because Microsoft Edge WebView2 isn't installed on this PC."** Install the WebView2 Runtime from Microsoft (search for "WebView2 Runtime"), then open RecompLauncher again.
-- **"RecompLauncher couldn't start."** Report it on [GitHub](https://github.com/elripalda/RecompLauncher/issues) and attach `launcher-trail.log` from `%APPDATA%\com.recomplauncher.app`.
+- **"RecompDeck couldn't open its window, because Microsoft Edge WebView2 isn't installed on this PC."** Install the WebView2 Runtime from Microsoft (search for "WebView2 Runtime"), then open RecompDeck again.
+- **"RecompDeck couldn't start."** Report it on [GitHub](https://github.com/elripalda/RecompLauncher/issues) and attach `launcher-trail.log` from `%APPDATA%\com.recompdeck.app`.
 
 ## A game won't start
 
@@ -66,7 +66,7 @@ If it shows a box instead of its window, the box says why:
 4. Try **Reinstall** from the game's page. Your saves stay.
 5. Still stuck? Send the log from the crash screen, or ask in the [Discord](https://discord.gg/FUzqGM2cvf).
 
-If Play says **This release is an installer**, the recomp's download is only a setup program (an `.msi` or a setup `.exe`). RecompLauncher plays recomps that come as portable files and doesn't run installers. Run its setup yourself from **Open Its Folder** on the game's page, then choose the program it installed with **Set Game Executable** in the game's Manage tab. You can also ask the recomp's developer for a zip.
+If Play says **This release is an installer**, the recomp's download is only a setup program (an `.msi` or a setup `.exe`). RecompDeck plays recomps that come as portable files and doesn't run installers. Run its setup yourself from **Open Its Folder** on the game's page, then choose the program it installed with **Set Game Executable** in the game's Manage tab. You can also ask the recomp's developer for a zip.
 
 ## Windows recomps on Linux won't start
 

@@ -1,7 +1,7 @@
-; RecompLauncher's own installer screens, on top of Tauri's installer script (tools/brand-installer.py
+; RecompDeck's own installer screens, on top of Tauri's installer script (tools/brand-installer.py
 ; puts them in). One small window with no frame: Install (or Update, or Repair when it's the same
 ; version, with Uninstall under it) with where it goes, a progress bar while it installs, then Open
-; RecompLauncher. The pictures (bmp/*.bmp) carry the words and buttons; clear areas over the buttons
+; RecompDeck. The pictures (bmp/*.bmp) carry the words and buttons; clear areas over the buttons
 ; take the clicks. Five picture sets, one per Windows scale. The uninstaller's screens are in
 ; rl-un.nsh and share what's here.
 
@@ -198,13 +198,13 @@ Function RLShowPath
 FunctionEnd
 
 Function RLPick
-  nsDialogs::SelectFolderDialog "Where should RecompLauncher go?" "$INSTDIR"
+  nsDialogs::SelectFolderDialog "Where should RecompDeck go?" "$INSTDIR"
   Pop $0
   ${If} $0 == "error"
   ${OrIf} $0 == ""
     Return
   ${EndIf}
-  ; The folder they picked, with RecompLauncher's own folder in it.
+  ; The folder they picked, with RecompDeck's own folder in it.
   ${GetFileName} "$0" $1
   ${If} $1 == "${PRODUCTNAME}"
     StrCpy $INSTDIR "$0"
@@ -241,7 +241,7 @@ Function RLWelcome
   ${Else}
     ; An update or a repair goes where it already is; Uninstall is under it.
     !insertmacro RLTEXT $RLPathLbl 60 336 600 20 "Installed in $INSTDIR" A9B4C4 $RLFont 0
-    !insertmacro RLTEXT $0 260 360 200 22 "Uninstall RecompLauncher" 34F2E8 $RLFontB 1
+    !insertmacro RLTEXT $0 260 360 200 22 "Uninstall RecompDeck" 34F2E8 $RLFontB 1
     ${NSD_OnClick} $0 RLUninstall
   ${EndIf}
   nsDialogs::Show
@@ -384,7 +384,7 @@ FunctionEnd
 !macroend
 
 !insertmacro RLINSTSHOW "" rl-progress.bmp "Getting ready…"
-!insertmacro RLINSTSHOW "un." rl-unprogress.bmp "Removing RecompLauncher"
+!insertmacro RLINSTSHOW "un." rl-unprogress.bmp "Removing RecompDeck"
 !insertmacro RLINSTGONE ""
 !insertmacro RLINSTGONE "un."
 
@@ -406,7 +406,7 @@ FunctionEnd
 Function RLDone
   Call RLInstGone
   ${If} $PassiveMode = 1
-    ; An update from inside RecompLauncher (/P /R): Tauri's .onInstSuccess opens it again.
+    ; An update from inside RecompDeck (/P /R): Tauri's .onInstSuccess opens it again.
     Abort
   ${EndIf}
   ; Launchers have a desktop shortcut: made on a new install (an update keeps what's there).

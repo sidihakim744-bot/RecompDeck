@@ -56,7 +56,7 @@ fn settings_files_in(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         } else if ty.is_file() {
             let ext = p.extension().map(|x| x.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             let small = e.metadata().map(|m| m.len() <= SETTINGS_MAX).unwrap_or(false);
-            if small && SETTINGS_EXT.contains(&ext.as_str()) && !p.file_name().map(|n| n == "recomplauncher-achievements.json").unwrap_or(false) {
+            if small && SETTINGS_EXT.contains(&ext.as_str()) && !p.file_name().map(|n| n == "recompdeck-achievements.json").unwrap_or(false) {
                 out.push(p);
             }
         }

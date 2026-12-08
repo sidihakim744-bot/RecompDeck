@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Isolated build image for RecompLauncher.
+# Isolated build image for RecompDeck.
 #
 # Ubuntu 24.04 is the base the project's own Linux CI uses (.github/workflows/ci.yml), and the
 # dependency list below is that workflow's list plus what this sandbox itself needs. Nothing is

@@ -1,4 +1,4 @@
-# Building and running RecompLauncher with a boundary around it
+# Building and running RecompDeck with a boundary around it
 
 The Flatpak build already runs the launcher in a sandbox with a fixed list of what it may reach;
 this is the same idea for the builds that aren't Flatpak — a `.deb`, an AppImage, or your own
@@ -19,7 +19,7 @@ file.
 ## The isolated build
 
 ```sh
-cd RecompLauncher
+cd RecompDeck
 sandbox/build-in-container.sh              # fetch (network), then build offline -> sandbox/out/artifacts
 ```
 
@@ -75,7 +75,7 @@ build that cannot surprise you.
 | File | |
 |---|---|
 | `artifacts/*.deb`, `artifacts/*.AppImage` | the two Linux bundles |
-| `artifacts/recomplauncher` | the plain binary, the same one the runner starts |
+| `artifacts/recompdeck` | the plain binary, the same one the runner starts |
 | `artifacts/SHA256SUMS` | checksums and sizes of everything above |
 | `artifacts/build-info.txt` | the exact rustc, Node and CMake the image carried |
 | `artifacts/Cargo.lock`, `artifacts/package-lock.json` | the inputs the build actually used |
@@ -85,8 +85,8 @@ build that cannot surprise you.
 ## Running it safely
 
 ```sh
-cp sandbox/sandbox.json.example ~/.config/recomplauncher/sandbox.json
-$EDITOR ~/.config/recomplauncher/sandbox.json     # list the folders it may touch
+cp sandbox/sandbox.json.example ~/.config/recompdeck/sandbox.json
+$EDITOR ~/.config/recompdeck/sandbox.json     # list the folders it may touch
 sandbox/rl-sandbox --list                         # check what it will expose
 sandbox/rl-sandbox                                # run the launcher
 ```
@@ -97,8 +97,8 @@ sandbox/rl-sandbox                                # run the launcher
 * The home inside is a throwaway tmpfs. A write outside the listed paths succeeds and is gone when
   the launcher exits, so a desktop shortcut, a menu entry, a "Start with your PC" entry or a
   screenshot only lasts if its folder (`~/Desktop`, `~/.local/share/applications`,
-  `~/.config/autostart`, `~/Pictures/RecompLauncher`) is in `read_write`.
-* The launcher's own data folder (`~/.local/share/com.recomplauncher.app`, what `app_data_dir()`
+  `~/.config/autostart`, `~/Pictures/RecompDeck`) is in `read_write`.
+* The launcher's own data folder (`~/.local/share/com.recompdeck.app`, what `app_data_dir()`
   resolves to) is added automatically (`auto_dirs`), and a writable path is created if it is
   missing. The runner's config is deliberately not among them: a sandboxed launcher should not be
   able to rewrite the policy it runs under.
@@ -118,7 +118,7 @@ sandbox/rl-sandbox                                # run the launcher
   is true, which only makes sense once WebKit can nest again. `--list` shows which it is.
 * Anything after `--` runs in the same sandbox instead of the launcher, which is how you look
   around inside it: `sandbox/rl-sandbox -- /bin/sh`. Without `--`, the rest of the command line
-  goes to the launcher (a `recomplauncher://` link from a desktop file, say).
+  goes to the launcher (a `recompdeck://` link from a desktop file, say).
 
 Two things to know about actually starting it:
 

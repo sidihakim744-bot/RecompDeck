@@ -25,7 +25,7 @@ Every pull request is reviewed against these rules, the ones an AI agent writes 
 
 3. **No special cases for one game or one recomp.** The launcher runs every recomp the same way, and a table of game ids only grows and breaks quietly. No hard-coded lists of game ids or recomp names in the launcher, and no new per-game data in the catalog or on the website. Since "one road" (#666, #667), a game's setup comes only from the project's own `recomplauncher.json` in its release, and the project declares what it needs there ([docs/DEVELOPERS.md](docs/DEVELOPERS.md)). If many recomps need something the file can't say yet, open an issue first, so the standard changes for everyone.
 
-4. **Fixes for one recomp go in that recomp.** The recomp rises to the standard; the launcher doesn't bend for one of them. A wrong folder layout in its release, a broken AppImage entry point or an odd file name is fixed in the recomp's own project, or by asking its developer ([docs/ADD-SUPPORT.md](docs/ADD-SUPPORT.md) is how to bring a recomp up to the standard). The same goes for a recomp that breaks a rule: one that updates itself while `RECOMPLAUNCHER=1` is set breaks [the update rule](docs/DEVELOPERS.md#releases-that-install-cleanly), so the fix is in that recomp, not a launcher button to skip its versions (#414 and #673 were closed for this).
+4. **Fixes for one recomp go in that recomp.** The recomp rises to the standard; the launcher doesn't bend for one of them. A wrong folder layout in its release, a broken AppImage entry point or an odd file name is fixed in the recomp's own project, or by asking its developer ([docs/ADD-SUPPORT.md](docs/ADD-SUPPORT.md) is how to bring a recomp up to the standard). The same goes for a recomp that breaks a rule: one that updates itself while `RECOMPDECK=1` is set breaks [the update rule](docs/DEVELOPERS.md#releases-that-install-cleanly), so the fix is in that recomp, not a launcher button to skip its versions (#414 and #673 were closed for this).
 
 5. **No installers: portable files only.** A recomp ships a zip of portable files. If it needs to build something from the player's copy, it ships one program that does that and then runs the game (like Longshot or LostOdyssey), declared as `prepare` in its `recomplauncher.json` ([docs/DEVELOPERS.md](docs/DEVELOPERS.md#prepare-your-own-setup-step)). The launcher never runs a `.exe` or `.msi` setup, and a pull request that adds or extends installer handling won't be taken (#864 removed it).
 
@@ -72,7 +72,7 @@ If your change adds or changes something a developer can put in `recomplauncher.
 
 ## Things the launcher won't do
 
-RecompLauncher never downloads game files, BIOS files, firmware or keys. Pull requests that add that won't be merged. Players always bring their own copy of the game.
+RecompDeck never downloads game files, BIOS files, firmware or keys. Pull requests that add that won't be merged. Players always bring their own copy of the game.
 
 No installers: portable files only. The launcher never runs an `.msi` or a setup program a release comes with, and pull requests that add that won't be merged. A game built on the player's PC declares its build as `prepare` ([docs/DEVELOPERS.md](docs/DEVELOPERS.md#releases-that-install-cleanly)).
 

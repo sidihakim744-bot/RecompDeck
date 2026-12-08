@@ -1,4 +1,4 @@
-package com.recomplauncher.app
+package com.recompdeck.app
 
 import android.content.res.Configuration
 import android.graphics.Color

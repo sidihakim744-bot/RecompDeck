@@ -1,7 +1,7 @@
-// RecompLauncher look: Vivid.
+// RecompDeck look: Vivid.
 // Lifts dull colour more than colour that's already strong, deepens the blacks a touch and adds a
 // gentle S-curve. Skin and skies stay believable.
-// Part of RecompLauncher (GPL-3.0-or-later). https://recomplauncher.com
+// Part of RecompDeck (GPL-3.0-or-later). https://recomplauncher.com
 
 #include "RL.fxh"
 
@@ -41,7 +41,7 @@ float3 RL_VividPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 
 technique RL_Vivid <
-	ui_label = "RecompLauncher: Vivid";
+	ui_label = "RecompDeck: Vivid";
 	ui_tooltip = "Richer colour and a little more contrast.";
 >
 {

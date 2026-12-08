@@ -1,4 +1,4 @@
-//! Launcher profiles: what RecompLauncher needs to know to set a recomp up and change its settings
+//! Launcher profiles: what RecompDeck needs to know to set a recomp up and change its settings
 //! without the recomp's own launcher. Where the player's copy of the game goes, which program to
 //! start and how, where its settings file is, and which settings to offer.
 //!
@@ -1512,7 +1512,7 @@ pub fn env_name_shape(k: &str) -> bool {
 /// the ones Windows and Linux need to find programs.
 pub fn env_name_ok(k: &str) -> bool {
     env_name_shape(k)
-        && !k.to_ascii_uppercase().starts_with("RECOMPLAUNCHER")
+        && !k.to_ascii_uppercase().starts_with("RECOMPDECK")
         && !matches!(k.to_ascii_uppercase().as_str(), "PATH" | "PATHEXT" | "SYSTEMROOT" | "WINDIR" | "COMSPEC" | "LD_PRELOAD" | "LD_LIBRARY_PATH" | "HOME" | "USERPROFILE" | "APPDATA" | "LOCALAPPDATA" | "TEMP" | "TMP")
 }
 
@@ -1559,7 +1559,7 @@ pub fn app_data() -> Option<PathBuf> {
 }
 
 /// The one folder a game keeps everything it writes in (saves, settings, caches), inside its own
-/// folder: `{data}` in its recomplauncher.json, and RECOMPLAUNCHER_DATA when it starts. A name no
+/// folder: `{data}` in its recomplauncher.json, and RECOMPDECK_DATA when it starts. A name no
 /// game uses: releases ship a `data` folder of their own (TotK's does), and 11 catalog games
 /// already write or ship a top-level `userdata` (the same folder as `UserData` on Windows).
 pub const DATA_DIR: &str = "recompdata";
@@ -4236,11 +4236,11 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert!(check_copy(&need, &empty).unwrap_err().contains("empty"));
         // The launcher's screenshots: pictures only.
-        let shots = d.join("Pictures/RecompLauncher/Some Game");
+        let shots = d.join("Pictures/RecompDeck/Some Game");
         std::fs::create_dir_all(&shots).unwrap();
         std::fs::write(shots.join("shot 1.png"), b"png").unwrap();
-        std::fs::write(d.join("Pictures/RecompLauncher/desktop.ini"), b"[x]").unwrap();
-        assert!(check_copy(&need, &d.join("Pictures/RecompLauncher")).unwrap_err().contains("pictures"));
+        std::fs::write(d.join("Pictures/RecompDeck/desktop.ini"), b"[x]").unwrap();
+        assert!(check_copy(&need, &d.join("Pictures/RecompDeck")).unwrap_err().contains("pictures"));
         let game = d.join("game");
         std::fs::create_dir_all(game.join("us")).unwrap();
         std::fs::write(game.join("default.xex"), b"XEX2").unwrap();
@@ -4872,7 +4872,7 @@ mod tests {
 
     #[test]
     fn start_env_fills_in_and_keeps_out_what_it_must() {
-        let p: Profile = serde_json::from_str(r#"{"format":1,"start":{"program":["g.exe"],"env":{"SDL_GAMECONTROLLER_USE_BUTTON_LABELS":"0","GAME_DATA":"{install}/data","PATH":"x","RECOMPLAUNCHER_MODE":"y","1BAD":"z"}}}"#).unwrap();
+        let p: Profile = serde_json::from_str(r#"{"format":1,"start":{"program":["g.exe"],"env":{"SDL_GAMECONTROLLER_USE_BUTTON_LABELS":"0","GAME_DATA":"{install}/data","PATH":"x","RECOMPDECK_MODE":"y","1BAD":"z"}}}"#).unwrap();
         let e = p.env_vars(Path::new("/games/x"), None);
         assert!(e.contains(&("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".to_string(), "0".to_string())));
         assert!(e.iter().any(|(k, v)| k == "GAME_DATA" && v.ends_with("data") && v.contains("games")));
@@ -4889,7 +4889,7 @@ mod tests {
 
     #[test]
     fn prepare_env_fills_in_and_keeps_out_what_it_must() {
-        let p: Profile = serde_json::from_str(r#"{"format":1,"prepare":{"program":["b.exe"],"env":{"BUILD_CACHE":"{data}/cache","DISC":"{game}","TEMP":"x","RECOMPLAUNCHER_DATA":"y"}}}"#).unwrap();
+        let p: Profile = serde_json::from_str(r#"{"format":1,"prepare":{"program":["b.exe"],"env":{"BUILD_CACHE":"{data}/cache","DISC":"{game}","TEMP":"x","RECOMPDECK_DATA":"y"}}}"#).unwrap();
         let pr = p.prepare.unwrap();
         let e = pr.env_vars(Path::new("/games/x"), Some(Path::new("/isos/x.iso")));
         let get = |k: &str| e.iter().find(|(n, _)| n == k).map(|(_, v)| PathBuf::from(v));

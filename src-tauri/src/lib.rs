@@ -1,4 +1,4 @@
-//! RecompLauncher: discover, install and play PC recomps, in one window.
+//! RecompDeck: discover, install and play PC recomps, in one window.
 //!
 //! The window (ui/) asks for things through the commands at the bottom; long jobs (downloads,
 //! games running) report back through events: `install` with a Progress, `game` when one starts
@@ -19,6 +19,8 @@ pub mod art;
 pub mod assets;
 pub mod boot;
 pub mod catalog;
+mod matching;
+mod sources;
 pub mod cloud;
 pub mod devtools;
 pub mod display;
@@ -451,7 +453,7 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
     let cat = getting_ready(catalog::catalog(&st.http, &st.dir, false), &cancel).await?.data;
     let entry = catalog::app(&cat, id).ok_or_else(|| Error::Msg("This recomp isn't listed anymore.".into()))?.clone();
     let repo = str_of(&entry, "repo").to_string();
-    // Its project is down and the list says so: the release from the RecompLauncher backup (each
+    // Its project is down and the list says so: the release from the RecompDeck backup (each
     // file checked against its SHA-256). When the backup can't help, its own releases as usual.
     let backup_ok = catalog::backup_on(&entry);
     let mut from_backup = false;
@@ -469,7 +471,7 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
     };
     let rels: Vec<Release> = match from_bk {
         Some(r) => {
-            trail::note(format!("Install {id}: {} from the RecompLauncher backup", r.tag_name));
+            trail::note(format!("Install {id}: {} from the RecompDeck backup", r.tag_name));
             from_backup = true;
             vec![r]
         }
@@ -735,13 +737,13 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         }
         Ok(g) => g,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
-        // Its own download failed, and the list says the RecompLauncher backup has it: from there.
+        // Its own download failed, and the list says the RecompDeck backup has it: from there.
         Err(e) if backup_ok && !from_backup && !install::paused(id) => {
-            trail::note(format!("Install {id}: {} didn't download ({e}), trying the RecompLauncher backup", asset.name));
+            trail::note(format!("Install {id}: {} didn't download ({e}), trying the RecompDeck backup", asset.name));
             let bk = catalog::backup_release(&st.http, id, os).await.map_err(|_| e)?;
             let all = assets::all_for(&bk.assets, os, arch, pattern);
             let a = all.iter().copied().find(|a| a.name == asset.name).or_else(|| assets::most_like(&all, &asset.name)).or_else(|| assets::pick(&bk.assets, os, arch, pattern)).or_else(|| assets::pick(&bk.assets, os, arch, None)).cloned()
-                .ok_or_else(|| Error::Msg("The RecompLauncher backup has no file for this PC.".into()))?;
+                .ok_or_else(|| Error::Msg("The RecompDeck backup has no file for this PC.".into()))?;
             asset = a;
             tag_got = bk.tag_name.clone();
             from_backup = true;
@@ -750,7 +752,7 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         Err(e) => return Err(e),
     };
     if from_backup {
-        trail::note(format!("Install {id}: {} came from the RecompLauncher backup", asset.name));
+        trail::note(format!("Install {id}: {} came from the RecompDeck backup", asset.name));
     }
     drop(permit);
     // A pause that came just as the download finished: there's nothing left to pause, so the
@@ -2679,7 +2681,7 @@ async fn desktop_shortcut(st: State<'_, App>, id: String, menu: Option<bool>) ->
 
 /// The program Play starts for a game whose developer doesn't say what starts it: the one the
 /// launcher picked (or the player did), relative to the game's folder or, for a game an earlier
-/// launcher's installer support put somewhere else, absolute. RecompLauncher plays recomps that come
+/// launcher's installer support put somewhere else, absolute. RecompDeck plays recomps that come
 /// as portable files: a download that's only an installer or setup program is never run unless the
 /// player picked it themselves.
 pub(crate) fn own_program(g: &Installed) -> Res<PathBuf> {
@@ -2978,7 +2980,7 @@ async fn add_to_steam(st: State<'_, App>, id: String, restart: bool) -> Res<Stri
     Ok(format!("added:{n}"))
 }
 
-/// RecompLauncher itself in Steam, starting in Big Picture mode. Same Steam-is-open handling as a
+/// RecompDeck itself in Steam, starting in Big Picture mode. Same Steam-is-open handling as a
 /// game.
 #[tauri::command]
 async fn launcher_to_steam(st: State<'_, App>, restart: bool) -> Res<String> {
@@ -3744,7 +3746,7 @@ fn start_game_with_monitor_context(
         // time (with what it needs from Flathub), then started through Flatpak.
         "flatpak" if !cfg!(windows) => {
             if flatpak::host_flatpak_blocked() {
-                return Err(Error::Msg("This build comes as a Flatpak, and the RecompLauncher Flatpak is not allowed to install it. Allow it with: flatpak override --user --talk-name=org.freedesktop.Flatpak com.recomplauncher.RecompLauncher. Or switch to another build on the game page.".into()));
+                return Err(Error::Msg("This build comes as a Flatpak, and the RecompDeck Flatpak is not allowed to install it. Allow it with: flatpak override --user --talk-name=org.freedesktop.Flatpak com.recompdeck.RecompDeck. Or switch to another build on the game page.".into()));
             }
             if !flatpak::available() {
                 return Err(Error::Msg("This build comes as a Flatpak, and Flatpak isn't on this PC. Install Flatpak from your system's software center, or switch to another build on the game's page.".into()));
@@ -3789,10 +3791,10 @@ fn start_game_with_monitor_context(
     }
     // So a game can tell it was started from here, and from where: it can open full screen with
     // its controller menus in Big Picture mode, say. The game's own `start.env` comes after.
-    cmd.env("RECOMPLAUNCHER", "1")
-        .env("RECOMPLAUNCHER_VERSION", env!("CARGO_PKG_VERSION"))
-        .env("RECOMPLAUNCHER_MODE", if big_picture { "bigpicture" } else { "desktop" })
-        .env("RECOMPLAUNCHER_PAD", profile::pad_now());
+    cmd.env("RECOMPDECK", "1")
+        .env("RECOMPDECK_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("RECOMPDECK_MODE", if big_picture { "bigpicture" } else { "desktop" })
+        .env("RECOMPDECK_PAD", profile::pad_now());
     // The one folder a game writes everything to ({data}), for a game whose developer wrote it a
     // recomplauncher.json. Easy Setup skipped too: where its saves go mustn't change with how it
     // was set up.
@@ -3800,7 +3802,7 @@ fn start_game_with_monitor_context(
         let _ = std::fs::create_dir_all(&data);
         let shown = data.to_string_lossy().to_string();
         let through_proton = !cfg!(windows) && matches!(ext.as_str(), "exe" | "cmd" | "bat");
-        cmd.env("RECOMPLAUNCHER_DATA", if through_proton { profile::wine_path(&shown) } else { shown });
+        cmd.env("RECOMPDECK_DATA", if through_proton { profile::wine_path(&shown) } else { shown });
     }
     // The PC is older than the game says it needs: said, so a game that won't start isn't a mystery,
     // but it still starts (the developer may be wrong, or the PC may manage).
@@ -5465,7 +5467,7 @@ fn run_prepare_idle(pr: &profile::Prepare, install: &Path, copy: Option<&Path>, 
     sysenv::clean_std(&mut c);
     // As for Play: the step can tell it was started from here (so it never updates itself), and
     // where to write.
-    c.env("RECOMPLAUNCHER", "1").env("RECOMPLAUNCHER_VERSION", env!("CARGO_PKG_VERSION")).env("RECOMPLAUNCHER_DATA", as_given(&data));
+    c.env("RECOMPDECK", "1").env("RECOMPDECK_VERSION", env!("CARGO_PKG_VERSION")).env("RECOMPDECK_DATA", as_given(&data));
     for (k, v) in pr.env_vars(install, copy) {
         c.env(k, v);
     }
@@ -6140,6 +6142,572 @@ fn set_mine_fields(entry: &mut Value, i: &serde_json::Map<String, Value>) {
             entry[*k] = Value::String(v);
         }
     }
+}
+
+/// The download sources the player added, with what's known of each (read from disk, no network).
+#[tauri::command]
+fn source_list(st: State<'_, App>) -> Value {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    Value::Array(
+        sources::ordered(&ui)
+            .iter()
+            .map(|u| {
+                let on = sources::on_disk(&st.dir, u);
+                json!({
+                    "url": u,
+                    "label": sources::display_name(&ui, u),
+                    "site": sources::label(u),
+                    "color": sources::display_color(&ui, u),
+                    "enabled": sources::is_enabled(&ui, u),
+                    "games": on.as_ref().map(|(d, _)| sources::parse(u, d).len()).unwrap_or(0),
+                    "age": on.map(|(_, a)| a),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The player's own name, colour, display and place for one source (each field optional:
+/// `enabled` is a bool, the rest strings, `order` a number).
+#[tauri::command(async)]
+fn source_meta_set(st: State<'_, App>, url: String, patch: Value) -> Res<Vec<Value>> {
+    let mut l = st.lib.lock().unwrap();
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    if !sources::urls(&ui).contains(&url) {
+        return Err(Error::Msg("That source isn't in your list.".into()));
+    }
+    let mut meta = sources::meta(&ui, &url);
+    if let Some(obj) = patch.as_object() {
+        for (k, v) in obj {
+            let ok = match k.as_str() {
+                // A colour is a plain hex (#RRGGBB) or none; a name is short and plain text.
+                "color" => v.as_str().is_some_and(|s| s.is_empty() || (s.starts_with('#') && s.len() == 7 && s[1..].chars().all(|c| c.is_ascii_hexdigit()))),
+                "name" => v.as_str().is_some_and(|s| s.chars().count() <= 40),
+                "enabled" => v.is_boolean(),
+                "order" => v.is_u64(),
+                _ => false,
+            };
+            if ok {
+                meta[k] = v.clone();
+            }
+        }
+    }
+    ui["sources_meta"] = match ui.get("sources_meta") {
+        Some(Value::Object(m)) => {
+            let mut m = m.clone();
+            m.insert(url.clone(), meta);
+            Value::Object(m)
+        }
+        _ => json!({ url: meta }),
+    };
+    l.settings.ui = ui;
+    l.save(&st.dir).map_err(Error::Io)?;
+    let ui = l.settings.ui.clone();
+    Ok(sources::ordered(&ui)
+        .iter()
+        .map(|u| {
+            let on = sources::on_disk(&st.dir, u);
+            json!({
+                "url": u,
+                "label": sources::display_name(&ui, u),
+                "site": sources::label(u),
+                "color": sources::display_color(&ui, u),
+                "enabled": sources::is_enabled(&ui, u),
+                "games": on.as_ref().map(|(d, _)| sources::parse(u, d).len()).unwrap_or(0),
+                "age": on.map(|(_, a)| a),
+            })
+        })
+        .collect())
+}
+
+/// One source's games, for its browser: name, download options, and the sites each is on.
+#[tauri::command]
+fn source_games(st: State<'_, App>, url: String) -> Value {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    Value::Array(
+        sources::games_of(&st.dir, &ui, &url)
+            .iter()
+            .map(|g| {
+                json!({
+                    "id": g.id,
+                    "name": g.name,
+                    "downloads": g.downloads.len(),
+                    "hosts": g.downloads.iter().map(|d| sources::groups(d).len()).max().unwrap_or(0),
+                    "date": g.downloads.iter().map(|d| d.upload_date.clone()).max().unwrap_or_default(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Each link of one game's downloads, answered: ok, dead, or unknown (a site only a debrid
+/// service can read). One game at a time: a whole source would be thousands of requests.
+#[tauri::command(async)]
+async fn source_check(st: State<'_, App>, id: String) -> Res<Value> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+    let mut out = vec![];
+    for (i, d) in g.downloads.iter().enumerate() {
+        for (host, uris) in sources::groups(d) {
+            for u in uris {
+                let (state, why) = sources::check_link(&st.http, &u).await;
+                out.push(json!({"option": i, "host": host, "link": u, "state": state, "why": why}));
+            }
+        }
+    }
+    Ok(json!(out))
+}
+
+/// The source list saved to a file (the links only: the names and colours live with them).
+#[tauri::command(async)]
+fn source_export(st: State<'_, App>, path: String) -> Res<usize> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let list = sources::urls(&ui);
+    std::fs::write(&path, serde_json::to_vec_pretty(&list)?)?;
+    Ok(list.len())
+}
+
+/// Sources from a saved file: each one fetched, the ones that fail left out and told.
+#[tauri::command(async)]
+async fn source_import(st: State<'_, App>, path: String) -> Res<Value> {
+    let text = std::fs::read_to_string(&path).map_err(Error::Io)?;
+    let list: Vec<String> = serde_json::from_str(&text).map_err(|_| Error::Msg("That file isn't a list of sources.".into()))?;
+    let mut added = vec![];
+    let mut failed = vec![];
+    for u in list.into_iter().filter(|u| u.starts_with("http")) {
+        if sources::urls(&st.lib.lock().unwrap().settings.ui).contains(&u) {
+            continue;
+        }
+        match sources::fetch(&st.http, &st.dir, &u, false).await {
+            Ok(_) => {
+                set_source_urls(&st, |l| if !l.contains(&u) { l.push(u.clone()) })?;
+                added.push(u);
+            }
+            Err(e) => failed.push(json!({"url": u, "why": e.to_string()})),
+        }
+    }
+    let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
+    Ok(json!({"added": added, "failed": failed, "sources": list}))
+}
+
+fn set_source_urls(st: &App, change: impl FnOnce(&mut Vec<String>)) -> Res<()> {
+    let mut l = st.lib.lock().unwrap();
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    let mut list = sources::urls(&ui);
+    change(&mut list);
+    ui["sources"] = json!(list);
+    l.settings.ui = ui;
+    l.save(&st.dir).map_err(Error::Io)
+}
+
+/// Add a source list by its URL: fetched now, so its games are there at once.
+#[tauri::command(async)]
+async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
+    let url = url.trim().to_string();
+    if !url.starts_with("http") {
+        return Err(Error::Msg("That isn't a link.".into()));
+    }
+    let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
+    let games = sources::parse(&url, &data).len();
+    if games == 0 {
+        return Err(Error::Msg("That list has no game with a link the launcher reads.".into()));
+    }
+    set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
+    let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
+    // The list comes back so the window's copy stays in step (it saves the whole settings next).
+    Ok(json!({"games": games, "sources": list}))
+}
+
+/// Add a source list from a file on this PC (a JSON list the player saved themselves).
+#[tauri::command(async)]
+async fn source_add_file(st: State<'_, App>, path: String) -> Res<Value> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err(Error::Msg("That file isn't there.".into()));
+    }
+    let url = format!("file://{}", p.display());
+    let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
+    let games = sources::parse(&url, &data).len();
+    if games == 0 {
+        return Err(Error::Msg("That list has no game with a link the launcher reads.".into()));
+    }
+    set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
+    let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
+    Ok(json!({"games": games, "sources": list}))
+}
+
+#[tauri::command(async)]
+fn source_remove(st: State<'_, App>, url: String) -> Res<Value> {
+    set_source_urls(&st, |l| l.retain(|u| *u != url))?;
+    Ok(json!(sources::urls(&st.lib.lock().unwrap().settings.ui)))
+}
+
+/// Fetch the sources again (one, or all of them). A source that can't be reached keeps its copy.
+#[tauri::command(async)]
+async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let list = match url.filter(|u| !u.is_empty()) {
+        Some(u) => vec![u],
+        None => sources::urls(&ui),
+    };
+    let mut out = vec![];
+    for u in list {
+        let r = sources::fetch(&st.http, &st.dir, &u, true).await;
+        out.push(json!({"url": u, "ok": r.is_ok(), "games": r.map(|d| sources::parse(&u, &d).len()).unwrap_or(0)}));
+    }
+    Ok(Value::Array(out))
+}
+
+/// Which installed recomp a game's files belong to: each one checked by what its manifest checks
+/// (a file the copy must hold, ids, a known good dump's CRC32 and size), never by its name alone.
+/// 3 points is a verified dump, 2 the manifest's own check.
+#[tauri::command]
+async fn source_match(st: State<'_, App>, id: String) -> Res<Value> {
+    let folder = st.lib.lock().unwrap().installed.get(&id).map(|g| g.path.clone()).ok_or_else(|| Error::Msg("Install the game first.".into()))?;
+    let index = tokio::task::spawn_blocking(move || matching::FileIndex::scan(&folder, matching::MAX_FILES)).await.map_err(|e| Error::Msg(e.to_string()))?;
+    // The recomp registry is the Library (what's installed) and the Catalogue (the rest): a game
+    // the player hasn't installed yet can still be the one a downloaded folder belongs to.
+    let mut seen = std::collections::HashSet::new();
+    let mut candidates: Vec<(String, String, profile::Profile)> = vec![];
+    let installed: Vec<(String, Installed)> = st.lib.lock().unwrap().installed.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    for (rid, g) in installed {
+        if rid == id || !seen.insert(rid.clone()) {
+            continue;
+        }
+        if let Some(p) = profile_of(&st, &rid, &g) {
+            candidates.push((rid.clone(), g.name.clone(), p));
+        }
+    }
+    let cat = cached_catalog(&st);
+    if let Some(apps) = cat.get("apps").and_then(Value::as_array) {
+        for a in apps {
+            let rid = str_of(a, "id").to_string();
+            if rid.is_empty() || rid == id || !seen.insert(rid.clone()) {
+                continue;
+            }
+            // Its folder isn't there: the profile comes from the Catalogue's copy of the file.
+            if let Some(p) = profile::find(Path::new(""), "", a) {
+                candidates.push((rid.clone(), str_of(a, "name").to_string(), p));
+            }
+        }
+    }
+    let game_name = st.lib.lock().unwrap().installed.get(&id).map(|g| g.name.clone()).unwrap_or_default();
+    let mut out = vec![];
+    for (rid, name, p) in candidates {
+        let Some(main) = p.main_input() else { continue };
+        let copy = profile::GameCopy { check: main.check.clone(), dumps: main.dumps.clone(), ..Default::default() };
+        let checkable = matching::checkable(&copy);
+        let hit = if checkable { matching::best_for(&copy, &index) } else { None };
+        let alike = matching::name_score(&game_name, &name);
+        // Three levels, never mixed silently: verified by the manifest's own checks, a name
+        // that looks right but has to be confirmed, or nothing to check by at all (kept for
+        // manual configuration instead of being dropped).
+        let level = match (hit.is_some(), alike) {
+            (true, _) => "verified",
+            (false, n) if n >= 70 => "metadata",
+            (false, n) if !checkable && n >= 50 => "manual",
+            _ => continue,
+        };
+        let (points, file) = match hit {
+            Some((points, file)) => (points, file.to_string_lossy().to_string()),
+            None => (0, String::new()),
+        };
+        // Its setup step runs a program of the recomp's: named here so the player agrees to it.
+        let prepare = p.prepare.as_ref().map(|x| if x.label.is_empty() { x.program.join(" ").rsplit(['/', '\\']).next().unwrap_or("").to_string() } else { x.label.clone() }).unwrap_or_default();
+        out.push(json!({"recomp": rid, "name": name, "input": main.id, "label": main.label, "points": points, "level": level, "alike": alike, "checkable": checkable, "prepare": prepare, "file": file}));
+    }
+    // Verified first (a dump before a manifest check), then names alike, then what's left to set up by hand.
+    let rank = |x: &Value| match x["level"].as_str().unwrap_or("") { "verified" => 0, "metadata" => 1, _ => 2 };
+    out.sort_by_key(|x| (rank(x), -(x["points"].as_u64().unwrap_or(0) as i64), -(x["alike"].as_u64().unwrap_or(0) as i64)));
+    out.truncate(10);
+    Ok(json!(out))
+}
+
+/// Take a matched file as the recomp's input and run its setup (its prepare step included), so
+/// the game is configured and ready to play. The player picked the match: that's the go-ahead.
+#[tauri::command]
+async fn source_setup(app: AppHandle, st: State<'_, App>, recomp: String, input: String, file: String) -> Res<()> {
+    pick_file(&st, &recomp, Some(&input), Some(file), true)?;
+    setup_run(app, &st, recomp, None)
+}
+
+/// The debrid service saved: its name only (the key stays in the app's data folder).
+#[tauri::command]
+fn debrid_state(st: State<'_, App>) -> Value {
+    match sources::debrid(&st.dir) {
+        Some(d) => json!({"service": d.service, "has_key": true}),
+        None => json!({"service": "", "has_key": false}),
+    }
+}
+
+/// Save (or clear, with no service) the optional debrid service. A key left out keeps the one
+/// saved for the same service: changing nothing but the service doesn't ask for it again.
+#[tauri::command(async)]
+fn debrid_set(st: State<'_, App>, service: String, key: Option<String>) -> Res<()> {
+    let service = service.trim().to_string();
+    if service.is_empty() {
+        return sources::set_debrid(&st.dir, "", "").map_err(Error::Io);
+    }
+    let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    let key = match key {
+        Some(k) => k,
+        None => sources::debrid(&st.dir).filter(|d| d.service == service).map(|d| d.key).ok_or_else(|| Error::Msg("Paste your API key.".into()))?,
+    };
+    sources::set_debrid(&st.dir, &service, &key).map_err(Error::Io)
+}
+
+/// Real-Debrid's OAuth2 device flow (for an app with a client id): the code the player enters
+/// on its site. The key never passes through this: the token it gives is what's saved.
+#[tauri::command(async)]
+async fn debrid_device_start(st: State<'_, App>, client_id: String) -> Res<Value> {
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() {
+        return Err(Error::Msg("An app's client id is needed for the sign-in.".into()));
+    }
+    let v: Value = st
+        .http
+        .post("https://api.real-debrid.com/oauth/v2/device/code")
+        .form(&[("client_id", client_id.as_str()), ("new_credentials", "yes")])
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| Error::Msg(format!("Real-Debrid: couldn't connect ({e})")))?
+        .json()
+        .await
+        .unwrap_or(Value::Null);
+    let (device, user, url, interval) = sources::rd_device_code(&v)?;
+    Ok(json!({"device_code": device, "user_code": user, "url": url, "interval": interval}))
+}
+
+/// The sign-in's next step: done once the player allowed it (the token is then saved where the
+/// other secrets go).
+#[tauri::command(async)]
+async fn debrid_device_poll(st: State<'_, App>, client_id: String, device_code: String) -> Res<Value> {
+    let v: Value = st
+        .http
+        .post("https://api.real-debrid.com/oauth/v2/token")
+        .form(&[
+            ("client_id", client_id.trim()),
+            ("code", device_code.as_str()),
+            ("grant_type", "http://oauth.net/grant_type/device/1.0"),
+        ])
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| Error::Msg(format!("Real-Debrid: couldn't connect ({e})")))?
+        .json()
+        .await
+        .unwrap_or(Value::Null);
+    match sources::rd_token(&v)? {
+        Some((token, _refresh)) => {
+            sources::set_debrid(&st.dir, "realdebrid", &token).map_err(Error::Io)?;
+            Ok(json!({"done": true}))
+        }
+        None => Ok(json!({"done": false})),
+    }
+}
+
+/// The download options of one source game: each with its title, size, and the sites it's on.
+#[tauri::command]
+fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+    Ok(Value::Array(
+        g.downloads
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                json!({
+                    "index": i,
+                    "title": d.title,
+                    "fileSize": d.file_size,
+                    "uploadDate": d.upload_date,
+                    "hosts": sources::groups(d).iter().map(|(h, l)| json!({"host": h, "links": l.len()})).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    ))
+}
+
+/// Install a source game from one of its download options: each site's copy is tried in turn
+/// (all of its parts), the archive is unpacked into the Library and its program found, so the
+/// usual setup reads its recomplauncher.json at the first Play.
+#[tauri::command]
+async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>) -> Res<()> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+    let dl = g.downloads.get(option.unwrap_or(0)).cloned().ok_or_else(|| Error::Msg("That download isn't there anymore.".into()))?;
+    if st.lib.lock().unwrap().installed.contains_key(&id) {
+        return Err(Error::Msg("It's already installed. Take it out of the Library first to install it again.".into()));
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut jobs = st.jobs.lock().unwrap();
+        if jobs.contains_key(&id) {
+            return Ok(());
+        }
+        install::unpause(&id);
+        install::resumed(&id);
+        jobs.insert(id.clone(), cancel.clone());
+    }
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let st = app2.state::<App>();
+        let report = |p: Progress| tell_install(&app2, p);
+        let run = install_from_source(&st, &g, &dl, &report, cancel.clone()).await;
+        st.jobs.lock().unwrap().remove(&id);
+        let mut p = Progress::new(&id, "done", 0, 0);
+        if let Err(e) = &run {
+            p = Progress::new(&id, "error", 0, 0);
+            p.msg = Some(e.to_string());
+        }
+        tell_install(&app2, p);
+    });
+    Ok(())
+}
+
+/// One link as a direct URL: through the debrid service first when the player set one and it
+/// takes that site (it's faster, and the only way for some sites), then the launcher's own
+/// reading of the page.
+async fn resolve_link(http: &reqwest::Client, debrid: Option<&sources::Debrid>, hosters: &[String], uri: &str) -> Result<String, Error> {
+    if let Some(d) = debrid {
+        let takes = hosters.is_empty() || sources::hoster_in(hosters, uri) || sources::needs_debrid(uri);
+        if takes {
+            match sources::unlock(http, d, uri).await {
+                Ok(link) => return Ok(link),
+                // A site only a debrid service can read: its own error says more than "not supported".
+                Err(e) if sources::needs_debrid(uri) => return Err(e),
+                Err(_) => {}
+            }
+        }
+    }
+    sources::resolve(http, uri).await
+}
+
+async fn install_from_source(
+    st: &App,
+    g: &sources::Game,
+    dl: &sources::Download,
+    report: &(dyn Fn(Progress) + Send + Sync),
+    cancel: Arc<AtomicBool>,
+) -> Res<()> {
+    let id = g.id.as_str();
+    let (lib_dir, keep) = {
+        let l = st.lib.lock().unwrap();
+        (l.settings.library_dir.clone(), l.settings.keep_downloads)
+    };
+    let target = lib_dir.join(folder_name(id));
+    let home = target.parent().map(Path::to_path_buf).unwrap_or(lib_dir.clone());
+    std::fs::create_dir_all(&home)?;
+    let downloads = home.join(".downloads");
+    let staging = home.join(".staging").join(folder_name(id));
+    // One download at a time, like any install: the rest wait their turn.
+    let _permit = st.download_slot.clone().acquire_owned().await.map_err(|e| Error::Msg(e.to_string()))?;
+    let debrid = sources::debrid(&st.dir);
+    // What the service takes, read once from the service itself; empty when it can't say (every
+    // link is then tried through it).
+    let hosters = match &debrid {
+        Some(d) => sources::hosters(&st.http, d).await.unwrap_or_default(),
+        None => vec![],
+    };
+    let mut last_err: Option<Error> = None;
+    for (_host, uris) in sources::groups(dl) {
+        report(Progress::new(id, "download", 0, 0));
+        let mut files: Vec<install::Downloaded> = vec![];
+        let mut failed = false;
+        for u in &uris {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let direct = match resolve_link(&st.http, debrid.as_ref(), &hosters, u).await {
+                Ok(d) => d,
+                Err(e) => {
+                    last_err = Some(e);
+                    failed = true;
+                    break;
+                }
+            };
+            let name = u.rsplit('/').next().filter(|n| n.contains('.')).unwrap_or("download").to_string();
+            let asset = assets::Asset { name, size: 0, digest: None, browser_download_url: direct, url: None };
+            match install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await {
+                Ok(got) => files.push(got),
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => {
+                    last_err = Some(e);
+                    failed = true;
+                    break;
+                }
+            }
+        }
+        if failed || files.is_empty() {
+            continue;
+        }
+        // The name the unpacker goes by: what the file really is, not what the link said.
+        let mut fixed = vec![];
+        for got in files {
+            let k = sources::kind_of(&got.file);
+            if k.is_empty() {
+                last_err = Some(Error::Msg("The download isn't an archive the launcher can install.".into()));
+                fixed.clear();
+                break;
+            }
+            let stem = got.file.file_stem().and_then(|s| s.to_str()).unwrap_or("game").to_string();
+            let to = got.file.with_file_name(format!("{stem}.{k}"));
+            if to != got.file {
+                let _ = std::fs::rename(&got.file, &to);
+            }
+            fixed.push(install::Downloaded { file: to, ..got });
+        }
+        if fixed.is_empty() {
+            continue;
+        }
+        report(Progress::step(id, "unpack"));
+        let mut placed = vec![];
+        let mut unpacked = true;
+        for got in &fixed {
+            let (f, t, s) = (got.file.clone(), target.clone(), staging.clone());
+            match tokio::task::spawn_blocking(move || install::unpack(&f, &t, &s)).await.map_err(|e| Error::Msg(e.to_string()))? {
+                Ok(list) => placed.extend(list),
+                Err(e) => {
+                    last_err = Some(e);
+                    unpacked = false;
+                    break;
+                }
+            }
+        }
+        if !unpacked {
+            continue;
+        }
+        let os = assets::os_now();
+        let names = [g.name.as_str()];
+        let exe = install::find_game_exe(&target, os, &names);
+        let proton = os == "linux" && exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().ends_with(".exe")).unwrap_or(false);
+        let rec = Installed {
+            id: id.into(),
+            name: g.name.clone(),
+            tag: dl.title.clone(),
+            version: dl.upload_date.chars().take(10).collect(),
+            path: target.clone(),
+            exe,
+            asset: fixed.first().map(|f| f.file.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string()).unwrap_or_default(),
+            sha256: fixed.first().map(|f| f.sha256.clone()).unwrap_or_default(),
+            files: placed,
+            installed_at: now(),
+            updated_at: now(),
+            proton,
+            ..Default::default()
+        };
+        st.lib.lock().unwrap().installed.insert(id.into(), rec);
+        st.save();
+        if !keep {
+            for got in &fixed {
+                let _ = std::fs::remove_file(&got.file);
+            }
+        }
+        report(Progress::step(id, "place"));
+        return Ok(());
+    }
+    Err(last_err.unwrap_or_else(|| Error::Msg("No link of that download worked.".into())))
 }
 
 /// Edit Game Info: the player changes a game they added themselves.
@@ -7639,7 +8207,7 @@ fn set_up_again(g: &Installed, prof: Option<&profile::Profile>) -> Option<Check>
     if prof.is_some() || g.player_sets_up() {
         return None;
     }
-    Some(check("warn", "Set it up again: RecompLauncher's older setup for it couldn't be kept", why.to_string(), "setexe"))
+    Some(check("warn", "Set it up again: RecompDeck's older setup for it couldn't be kept", why.to_string(), "setexe"))
 }
 
 /// What could be keeping a game from starting: its files, Windows, what it needs on the PC, the
@@ -7789,7 +8357,7 @@ fn troubleshoot(st: State<'_, App>, id: String, code: Option<i64>) -> Res<Vec<Ch
         out.push(check("warn", "{name} is already open", "Close it (check the taskbar and the tray), then press Play.", "").with("name", &name));
     }
     // The folder can be written to, with room to spare.
-    let probe = g.path.join(".recomplauncher-write-test");
+    let probe = g.path.join(".recompdeck-write-test");
     match std::fs::write(&probe, b"ok") {
         Ok(()) => {
             let _ = std::fs::remove_file(&probe);
@@ -8179,16 +8747,16 @@ fn say_why_it_stopped() {
         // Every window that fails to open reads "failed to create webview: WebView2 error", so the
         // text can't tell a missing WebView2 from anything else: ask WebView2 for its version.
         let text = if webview2_missing() {
-            format!("RecompLauncher couldn't open its window, because Microsoft Edge WebView2 isn't installed on this PC.\n\nInstall the WebView2 Runtime from Microsoft (search for \"WebView2 Runtime\"), then open RecompLauncher again.\n\n{what}")
+            format!("RecompDeck couldn't open its window, because Microsoft Edge WebView2 isn't installed on this PC.\n\nInstall the WebView2 Runtime from Microsoft (search for \"WebView2 Runtime\"), then open RecompDeck again.\n\n{what}")
         } else {
-            format!("RecompLauncher couldn't start.\n\n{what}\n\nPlease report this at https://github.com/elripalda/RecompLauncher/issues and attach launcher-trail.log from %APPDATA%\\com.recomplauncher.app.")
+            format!("RecompDeck couldn't start.\n\n{what}\n\nPlease report this at https://github.com/elripalda/RecompLauncher/issues and attach launcher-trail.log from %APPDATA%\\com.recompdeck.app.")
         };
         #[link(name = "user32")]
         extern "system" {
             fn MessageBoxW(hwnd: *mut std::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
         }
         let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let (t, c) = (wide(&text), wide("RecompLauncher"));
+        let (t, c) = (wide(&text), wide("RecompDeck"));
         // MB_OK | MB_ICONERROR | MB_SETFOREGROUND
         // SAFETY: both strings end with a zero and live until the call returns.
         unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), 0x0000_0010 | 0x0001_0000) };
@@ -8271,7 +8839,7 @@ fn all_screenshots(st: State<'_, App>) -> Vec<Shot> {
     out
 }
 
-/// Only files inside Pictures\RecompLauncher.
+/// Only files inside Pictures\RecompDeck.
 fn shot_ok(path: &str) -> Res<PathBuf> {
     let p = PathBuf::from(path);
     let root = ingame::shots_dir("x");
@@ -8600,6 +9168,7 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
     if !force {
         if let Some((mut f, stale)) = catalog::catalog_now(&st.dir) {
             merged_mine(&app, &st, &mut f.data);
+            merged_sources(&st, &mut f.data);
             move_to_one_road(&st, &f.data);
             if stale {
                 let app = app.clone();
@@ -8612,6 +9181,7 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
     // not (one question, and the player's own doing).
     let mut f = if force { net::now(catalog::catalog(&st.http, &st.dir, true)).await? } else { catalog::catalog(&st.http, &st.dir, false).await? };
     merged_mine(&app, &st, &mut f.data);
+    merged_sources(&st, &mut f.data);
     move_to_one_road(&st, &f.data);
     if !f.offline {
         note_new_apps(&app, &st, &f.data);
@@ -8637,6 +9207,45 @@ fn merged_mine(app: &AppHandle, st: &App, data: &mut Value) {
         a.retain(|x| !merged.iter().any(|(old, _, _)| str_of(x, "id") == old));
     }
     let _ = app.emit("mine-merged", merged.iter().map(|(from, to, name)| json!({ "from": from, "to": to, "name": name })).collect::<Vec<_>>());
+}
+
+/// The games of the player's download sources, added to the catalogue in memory only (they're
+/// never written to the catalogue file): the list shows them with their source's name.
+fn merged_sources(st: &App, data: &mut Value) {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    // A source older than its fresh time is fetched again in the background, once at a time;
+    // the window is told ("sources-fresh") and reads the list again.
+    let stale: Vec<String> = sources::urls(&ui).into_iter().filter(|u| sources::on_disk(&st.dir, u).map(|(_, age)| age >= sources::FRESH).unwrap_or(true)).collect();
+    if !stale.is_empty() {
+        static IN_FLIGHT: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+        let go: Vec<String> = {
+            let mut guard = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+            let set = guard.get_or_insert_with(Default::default);
+            stale.into_iter().filter(|u| set.insert(u.clone())).collect()
+        };
+        if !go.is_empty() {
+            let (http, dir) = (st.http.clone(), st.dir.clone());
+            tauri::async_runtime::spawn(async move {
+                for u in &go {
+                    let _ = sources::fetch(&http, &dir, u, true).await;
+                }
+                IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).clear();
+                if let Some(app) = net::app() {
+                    let _ = app.emit("sources-fresh", ());
+                }
+            });
+        }
+    }
+    let games = sources::all(&st.dir, &ui);
+    if games.is_empty() {
+        return;
+    }
+    let Some(apps) = data.get_mut("apps").and_then(Value::as_array_mut) else { return };
+    for g in games {
+        if !apps.iter().any(|x| str_of(x, "id") == g.id) {
+            apps.push(sources::entry(&g));
+        }
+    }
 }
 
 /// A recomp's releases for its page. Without `force`, the copy on disk comes back at once and,
@@ -8882,7 +9491,7 @@ fn version_from_files(g: &Installed, rels: &[Release]) -> Option<String> {
         .map(|(_, r)| r.tag_name.clone())
 }
 
-/// How often a running launcher looks for a newer RecompLauncher.
+/// How often a running launcher looks for a newer RecompDeck.
 pub(crate) const LAUNCHER_CHECK_EVERY: u64 = 6 * 3600;
 
 /// How often a running launcher asks for the list again (game updates let out since it opened).
@@ -8922,7 +9531,7 @@ async fn launcher_notes(st: State<'_, App>) -> Res<Value> {
     Ok(version_json(&st, LAUNCHER_CHECK_EVERY, false).await.unwrap_or(Value::Null))
 }
 
-/// A newer RecompLauncher, if there is one. Read from the copy on disk when it's younger than
+/// A newer RecompDeck, if there is one. Read from the copy on disk when it's younger than
 /// `max_age` seconds.
 pub(crate) async fn newer_launcher(st: &App, max_age: u64, player: bool) -> Option<Value> {
     // A Flatpak is updated by Flatpak (from wherever it was installed), and a Nix install by Nix,
@@ -8953,7 +9562,7 @@ fn leftover_helper(name: &str) -> bool {
     ["crash", "report", "helper", "subprocess", "webhelper", "updater", "update", "unins", "setup"].iter().any(|w| n.contains(w))
 }
 
-/// A program from this folder (or deeper) is running, other than RecompLauncher itself. Only for a
+/// A program from this folder (or deeper) is running, other than RecompDeck itself. Only for a
 /// game's own folder: a drive or a folder near the top is too broad to tell anything.
 pub(crate) fn still_running_in(dir: &Path) -> bool {
     program_running_in(dir).is_some()
@@ -9018,7 +9627,7 @@ fn update_strike(dir: &Path, version: &str, url: &str, sha: &str, fails: u64) ->
 }
 
 /// A Windows installer names its own version in its version resource (UTF-16). An installer for
-/// RecompLauncher `version` that doesn't is another build, published by mistake.
+/// RecompDeck `version` that doesn't is another build, published by mistake.
 fn installer_is_version(bytes: &[u8], version: &str) -> bool {
     let version = version.trim_start_matches('v');
     if version.is_empty() {
@@ -9566,7 +10175,7 @@ fn log_source(game: Option<&str>) -> [(String, String); 2] {
     }
 }
 
-/// Send a crash (the game's log and a note) to RecompLauncher's inbox on recomplauncher.com.
+/// Send a crash (the game's log and a note) to RecompDeck's inbox on recomplauncher.com.
 #[tauri::command]
 async fn send_report(st: State<'_, App>, id: String, message: String, log: Option<String>, kind: Option<String>) -> Res<String> {
     let g = st.lib.lock().unwrap().installed.get(&id).cloned().ok_or_else(|| Error::Msg("It isn't installed.".into()))?;
@@ -9575,7 +10184,7 @@ async fn send_report(st: State<'_, App>, id: String, message: String, log: Optio
         ("app".into(), id.clone()),
         ("version".into(), g.tag.clone()),
         ("category".into(), category.into()),
-        ("message".into(), format!("RecompLauncher {} on {} ({})\n\n{}", env!("CARGO_PKG_VERSION"), assets::os_now(), assets::arch_now(), message.chars().take(1800).collect::<String>())),
+        ("message".into(), format!("RecompDeck {} on {} ({})\n\n{}", env!("CARGO_PKG_VERSION"), assets::os_now(), assets::arch_now(), message.chars().take(1800).collect::<String>())),
     ];
     form.extend(log_source(Some(&id)));
     // The log the crash screen found: only from the places it looks (the game's folder, the logs
@@ -9734,7 +10343,7 @@ pub(crate) fn launcher_and_pc(st: &App, pc: &usage::PcInfo) -> String {
         String::new()
     };
     let mut txt = format!(
-        "RecompLauncher {}\nSystem: {} ({})\nWindows/OS: {}\nCPU: {} ({} threads)\nRAM: {} GB\nGPU: {} {}\nSteam Deck: {}\n{drawing}\nInstalled games:\n",
+        "RecompDeck {}\nSystem: {} ({})\nWindows/OS: {}\nCPU: {} ({} threads)\nRAM: {} GB\nGPU: {} {}\nSteam Deck: {}\n{drawing}\nInstalled games:\n",
         env!("CARGO_PKG_VERSION"), assets::os_now(), assets::arch_now(), pc.osver, pc.cpu, pc.cores, pc.ram_gb, pc.gpu, pc.gpu_driver, shortcuts::is_steam_deck()
     );
     {
@@ -9795,14 +10404,14 @@ async fn beta_feedback(st: State<'_, App>, kind: String, area: String, mood: Opt
     if let Some(g) = &game {
         head.push_str(&format!("\nGame: {} ({} {})", g.name, g.id, g.tag));
     }
-    let body = format!("{head}\nRecompLauncher {} on {} ({})\n\n{}", env!("CARGO_PKG_VERSION"), assets::os_now(), assets::arch_now(), message);
+    let body = format!("{head}\nRecompDeck {} on {} ({})\n\n{}", env!("CARGO_PKG_VERSION"), assets::os_now(), assets::arch_now(), message);
     let mut form: Vec<(String, String)> = vec![
-        ("app".into(), game.as_ref().map(|g| g.id.clone()).unwrap_or_else(|| "recomplauncher".into())),
+        ("app".into(), game.as_ref().map(|g| g.id.clone()).unwrap_or_else(|| "recompdeck".into())),
         ("version".into(), game.as_ref().map(|g| g.tag.clone()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").into())),
         ("category".into(), category.into()),
         ("message".into(), body.chars().take(2000).collect()),
         ("feedback".into(), match mood.as_deref() { Some("great") | Some("good") => "works", Some("broken") => "crashes", _ => "other" }.into()),
-        ("build".into(), format!("RecompLauncher {}", env!("CARGO_PKG_VERSION"))),
+        ("build".into(), format!("RecompDeck {}", env!("CARGO_PKG_VERSION"))),
     ];
     form.extend(log_source(game.as_ref().map(|g| g.id.as_str())));
     if attach {
@@ -9875,10 +10484,10 @@ async fn update_launcher(app: AppHandle, st: State<'_, App>, big_picture: Option
 
 async fn update_launcher_inner(app: &AppHandle, st: &App, _big_picture: Option<bool>) -> Res<Option<&'static str>> {
     if flatpak::sandboxed() {
-        return Err(Error::Msg("RecompLauncher updates through Flatpak. Update it from your software center, or run: flatpak update".into()));
+        return Err(Error::Msg("RecompDeck updates through Flatpak. Update it from your software center, or run: flatpak update".into()));
     }
     if nix_managed() {
-        return Err(Error::Msg("RecompLauncher updates through Nix. Update the flake input (nix flake update) or nixpkgs, then rebuild.".into()));
+        return Err(Error::Msg("RecompDeck updates through Nix. Update the flake input (nix flake update) or nixpkgs, then rebuild.".into()));
     }
     let v = version_json(&st, 600, true).await.ok_or_else(|| Error::Net("Can't reach recomplauncher.com right now. Try again in a bit.".into()))?;
     let page = format!("{}/download", net::SITE);
@@ -9931,10 +10540,10 @@ async fn update_launcher_inner(app: &AppHandle, st: &App, _big_picture: Option<b
     if cfg!(windows) && !to_ver.is_empty() && !installer_is_version(&bytes, &to_ver) {
         update_strike(&st.dir, &to_ver, &file_url, &want, 2);
         trail::note(format!("The update file for {to_ver} is another version; not offered again"));
-        return Err(Error::Msg(format!("The update file for RecompLauncher {to_ver} looks wrong: it's a different version inside. It won't be offered again until it's fixed, and nothing on your PC needs changing.")));
+        return Err(Error::Msg(format!("The update file for RecompDeck {to_ver} looks wrong: it's a different version inside. It won't be offered again until it's fixed, and nothing on your PC needs changing.")));
     }
     if let Some(bundle) = mac_app {
-        let dmg = std::env::temp_dir().join(format!("RecompLauncher-{to_ver}.dmg"));
+        let dmg = std::env::temp_dir().join(format!("RecompDeck-{to_ver}.dmg"));
         std::fs::write(&dmg, &bytes).map_err(|e| Error::Msg(format!("Couldn't save the new version: {e}")))?;
         let (dmg2, bundle2, ver2) = (dmg.clone(), bundle.clone(), to_ver.clone());
         let put = tokio::task::spawn_blocking(move || mac_update::install(&dmg2, &bundle2, &ver2)).await.map_err(|e| Error::Msg(e.to_string()))?;
@@ -9944,7 +10553,7 @@ async fn update_launcher_inner(app: &AppHandle, st: &App, _big_picture: Option<b
             Err(mac_update::Failed::OtherVersion(found)) => {
                 update_strike(&st.dir, &to_ver, &file_url, &want, 2);
                 trail::note(format!("The update file for {to_ver} holds {found}; not offered again"));
-                return Err(Error::Msg(format!("The update file for RecompLauncher {to_ver} looks wrong: it's a different version inside. It won't be offered again until it's fixed, and nothing on your Mac needs changing.")));
+                return Err(Error::Msg(format!("The update file for RecompDeck {to_ver} looks wrong: it's a different version inside. It won't be offered again until it's fixed, and nothing on your Mac needs changing.")));
             }
             Err(mac_update::Failed::Msg(m)) => return Err(Error::Msg(m)),
         }
@@ -9960,14 +10569,14 @@ async fn update_launcher_inner(app: &AppHandle, st: &App, _big_picture: Option<b
         if let Err(e) = mac_update::start_and_watch(&bundle, &st.dir) {
             mac_update::forget_old(&bundle);
             let _ = std::fs::remove_file(st.dir.join("update-pending.json"));
-            return Err(Error::Msg(format!("The new version is in place, but it didn't start: {e}. Open RecompLauncher again.")));
+            return Err(Error::Msg(format!("The new version is in place, but it didn't start: {e}. Open RecompDeck again.")));
         }
         app.exit(0);
         return Ok(None);
     }
-    let file = std::env::temp_dir().join(format!("RecompLauncher-{}-setup.exe", str_of(&v, "version").trim_start_matches('v')));
+    let file = std::env::temp_dir().join(format!("RecompDeck-{}-setup.exe", str_of(&v, "version").trim_start_matches('v')));
     std::fs::write(&file, &bytes)?;
-    // It installs with no window of its own (/S), and RecompLauncher opens again after (/R) unless
+    // It installs with no window of its own (/S), and RecompDeck opens again after (/R) unless
     // the player closed it meanwhile. The launcher's window says it's installing, for a moment, then
     // closes so none of our files are in use (the installer closes any copy still open before it
     // copies). /UPDATE: it replaces the files in place and leaves the player's shortcuts alone (a
@@ -10172,7 +10781,7 @@ fn save_settings(st: State<'_, App>, settings: Settings) -> Res<()> {
         std::thread::spawn(move || saves::gather(&d, &installed));
     }
     drop(l);
-    // The Discord status turned on or off: "RecompLauncher" shows or goes with it.
+    // The Discord status turned on or off: "RecompDeck" shows or goes with it.
     if discord_now != discord_was {
         discord_idle(&st, discord_now);
     }
@@ -10193,7 +10802,7 @@ fn set_start_at_login(st: State<'_, App>, on: bool) -> Res<bool> {
 /// Since when the launcher has been open, for the Discord status.
 static OPEN_SINCE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
-/// "RecompLauncher" in the Discord status while no game runs (or nothing, when it's off).
+/// "RecompDeck" in the Discord status while no game runs (or nothing, when it's off).
 fn discord_idle(st: &App, on: bool) {
     let app_id = discord_info(st, "").0;
     discord::send(discord::Msg::Idle(on.then(|| (app_id, *OPEN_SINCE.get_or_init(now)))));
@@ -10248,7 +10857,7 @@ fn saves_set_root(st: State<'_, App>, path: Option<String>) -> Res<Value> {
         if p.starts_with(&own) || p.starts_with(&st.dir) {
             return Err(Error::Msg("That's inside the launcher's own folder. Pick a folder of yours, on any drive.".into()));
         }
-        let probe = p.join(".recomplauncher-check");
+        let probe = p.join(".recompdeck-check");
         if std::fs::create_dir_all(p).and_then(|_| std::fs::write(&probe, b"ok")).is_err() {
             return Err(Error::Msg("The launcher can't write to that folder. Pick another one.".into()));
         }
@@ -10409,7 +11018,7 @@ pub fn rest(w: &tauri::WebviewWindow, low: bool) {
 /// second WebKit process.
 pub(crate) fn build_overlay(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let w = tauri::WebviewWindowBuilder::new(app, "overlay", tauri::WebviewUrl::App("overlay.html".into()))
-        .title("RecompLauncher quick menu")
+        .title("RecompDeck quick menu")
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
@@ -10524,7 +11133,7 @@ fn open_splash(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         return None;
     }
     tauri::WebviewWindowBuilder::new(app, "splash", tauri::WebviewUrl::App("splash.html".into()))
-        .title("RecompLauncher")
+        .title("RecompDeck")
         .inner_size(420.0, 280.0)
         .resizable(false)
         .decorations(false)
@@ -10572,7 +11181,7 @@ async fn wait_for_ui() {
         waited += 20;
     }
 }
-// Whether the last Play came from Big Picture mode, for RECOMPLAUNCHER_MODE.
+// Whether the last Play came from Big Picture mode, for RECOMPDECK_MODE.
 static BIG_PICTURE: AtomicBool = AtomicBool::new(false);
 /// This PC is a handheld (worked out once at start).
 pub static HANDHELD: AtomicBool = AtomicBool::new(false);
@@ -10926,13 +11535,13 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// A game link from the website: recomplauncher://game/<id>, with a plain catalog id (letters,
+/// A game link from the website: recompdeck://game/<id>, with a plain catalog id (letters,
 /// numbers, dashes). Anything else in the link is ignored, and any other link is no link at all.
 /// It only ever opens the game's page: nothing is installed or started from a link.
 fn link_game(link: &str) -> Option<String> {
     let link = link.trim();
     let (scheme, rest) = link.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("recomplauncher") {
+    if !scheme.eq_ignore_ascii_case("recompdeck") {
         return None;
     }
     let rest = rest.split(['?', '#']).next().unwrap_or("");
@@ -11036,10 +11645,10 @@ fn play_arg(args: &[String]) -> Option<String> {
 /// The launcher's data folder, before Tauri is up (the same place as `app_data_dir`), or the
 /// portable one beside the launcher.
 fn data_dir_early() -> Option<PathBuf> {
-    portable_dir().or_else(|| dirs::data_dir().map(|d| d.join("com.recomplauncher.app")))
+    portable_dir().or_else(|| dirs::data_dir().map(|d| d.join("com.recompdeck.app")))
 }
 
-/// The folder RecompLauncher's program is in.
+/// The folder RecompDeck's program is in.
 fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf))
 }
@@ -11050,7 +11659,7 @@ pub(crate) fn nix_managed() -> bool {
     cfg!(target_os = "linux") && exe_dir().is_some_and(|d| d.starts_with("/nix/store"))
 }
 
-/// Portable mode: a file named `portable` (or `portable.txt`) beside RecompLauncher.exe keeps
+/// Portable mode: a file named `portable` (or `portable.txt`) beside RecompDeck.exe keeps
 /// everything it remembers (library, settings, play time, save backups, covers) in a `data` folder
 /// next to it, so it travels with it on a portable drive.
 pub(crate) fn portable_dir() -> Option<PathBuf> {
@@ -11118,12 +11727,12 @@ fn make_portable(st: State<'_, App>, target: String) -> Res<String> {
     if !to.is_dir() {
         return Err(Error::Msg("That folder isn't there.".into()));
     }
-    let to = if std::fs::read_dir(&to).map(|mut r| r.next().is_none()).unwrap_or(false) { to } else { to.join("RecompLauncher") };
+    let to = if std::fs::read_dir(&to).map(|mut r| r.next().is_none()).unwrap_or(false) { to } else { to.join("RecompDeck") };
     std::fs::create_dir_all(&to)?;
     let exe = std::env::current_exe()?;
-    let name = exe.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "RecompLauncher.exe".into());
+    let name = exe.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "RecompDeck.exe".into());
     std::fs::copy(&exe, to.join(&name))?;
-    std::fs::write(to.join("portable"), "RecompLauncher keeps its data in the data folder next to it while this file is here.\n")?;
+    std::fs::write(to.join("portable"), "RecompDeck keeps its data in the data folder next to it while this file is here.\n")?;
     st.save();
     let data = to.join("data");
     fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -11269,7 +11878,7 @@ fn second_launch(app: &AppHandle, argv: Vec<String>) {
     }
     match play_arg(&argv) {
         // A game link from the website, clicked while the launcher is open (or by the clock).
-        _ if argv.iter().skip(1).any(|a| a.to_ascii_lowercase().starts_with("recomplauncher:")) => {
+        _ if argv.iter().skip(1).any(|a| a.to_ascii_lowercase().starts_with("recompdeck:")) => {
             if let Some(id) = argv.iter().skip(1).find_map(|a| link_game(a)) {
                 open_link(app, id);
             } else {
@@ -11380,13 +11989,13 @@ pub fn run() {
                                     let (id, ev) = m.iter().next().unwrap();
                                     let pct = (ev.pct * 100.0).round() as u32;
                                     let name = app.state::<App>().lib.lock().unwrap().installed.get(id.as_str()).map(|g| g.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
-                                    format!("{name} is still setting up ({pct}%). RecompLauncher keeps going in the tray.")
+                                    format!("{name} is still setting up ({pct}%). RecompDeck keeps going in the tray.")
                                 } else {
-                                    format!("{count} recomps are still setting up. RecompLauncher keeps going in the tray.")
+                                    format!("{count} recomps are still setting up. RecompDeck keeps going in the tray.")
                                 };
                                 let _ = tauri_plugin_notification::NotificationExt::notification(app)
                                     .builder()
-                                    .title("RecompLauncher")
+                                    .title("RecompDeck")
                                     .body(msg)
                                     .show();
                             }
@@ -11419,7 +12028,7 @@ pub fn run() {
                 _ => {}
             }
         })
-        // recomplauncher:// links from the website.
+        // recompdeck:// links from the website.
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -11501,7 +12110,7 @@ pub fn run() {
                     let h = app.handle().clone();
                     std::thread::spawn(move || {
                         if let Err(e) = h.deep_link().register_all() {
-                            trail::note(format!("Link: couldn't register recomplauncher:// ({e})"));
+                            trail::note(format!("Link: couldn't register recompdeck:// ({e})"));
                         }
                     });
                 }
@@ -11526,7 +12135,7 @@ pub fn run() {
             // The files an update moved aside (they were in use while it copied).
             #[cfg(windows)]
             if let Some(d) = exe_dir() {
-                for f in ["recomplauncher.exe.old", "WebView2Loader.dll.old"] {
+                for f in ["recompdeck.exe.old", "WebView2Loader.dll.old"] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
             }
@@ -11679,7 +12288,7 @@ pub fn run() {
             cloud::watch_inbox(app.handle().clone());
             // Settings → Keep Steam in Sync: written whenever Steam is found closed.
             steam_sync::start(app.handle().clone());
-            // A new RecompLauncher: the window looks as it opens; after that, every six hours or so
+            // A new RecompDeck: the window looks as it opens; after that, every six hours or so
             // while it runs (it may stay by the clock). A push brings news of a new build sooner.
             {
                 let h = app.handle().clone();
@@ -11694,7 +12303,7 @@ pub fn run() {
                                 told = ver.clone();
                                 let hidden = h.get_webview_window("main").map(|w| !w.is_visible().unwrap_or(true)).unwrap_or(true);
                                 if hidden {
-                                    ingame::notify(&h, &format!("RecompLauncher {ver} is out"), "Open RecompLauncher to update.");
+                                    ingame::notify(&h, &format!("RecompDeck {ver} is out"), "Open RecompDeck to update.");
                                 }
                                 let _ = h.emit("launcher-update", v);
                             }
@@ -11725,7 +12334,7 @@ pub fn run() {
             if play.is_none() {
                 test_control::start(app.handle());
             }
-            // Discord: "RecompLauncher" while the launcher's window is open and no game runs.
+            // Discord: "RecompDeck" while the launcher's window is open and no game runs.
             if g_discord(&app.state::<App>()) {
                 discord_idle(&app.state::<App>(), true);
             }
@@ -11850,6 +12459,8 @@ pub fn run() {
             android_cloud_saves,
             android_log,
             add_github,
+            source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_match, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
+            source_meta_set, source_games, source_check, source_export, source_import,
             github_lookup,
             github_art,
             update_mine,
@@ -11892,7 +12503,7 @@ pub fn run() {
             adopt::adopt_scan, adopt::migrate_scan, adopt::migrate_pick, adopt::adopt_pick, adopt::adopt_add, adopt::adopt_check, adopt::set_project, usage::usage_hello, usage::usage_event, usage::data_ids, usage::reset_ids, ping::usage_open, ping::usage_mode, usage::run_report, cloud::inbox, cloud::inbox_done, cloud::betas, cloud::beta_join, cloud::beta_leave, launcher_notes, scan_info, devtools::dev_add, devtools::add_any, devtools::dev_check, devtools::dev_starter, fs_places, fs_list, fs_extract, gb_mods, gb_mod, gb_install
         ])
         .build(tauri::generate_context!())
-        .expect("RecompLauncher couldn't start")
+        .expect("RecompDeck couldn't start")
         .run(|app, ev| {
             match ev {
                 #[cfg(target_os = "macos")]
@@ -11925,7 +12536,7 @@ mod second_launch_tests {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     fn launch(game: &str) -> Vec<String> {
-        vec!["recomplauncher".to_string(), "--play".to_string(), game.to_string()]
+        vec!["recompdeck".to_string(), "--play".to_string(), game.to_string()]
     }
 
     /// What `handle_kept` hands over, in order.
@@ -11985,13 +12596,13 @@ mod tests {
     }
 
     fn play_args(extra: &[&str]) -> Vec<String> {
-        ["recomplauncher", "--play", "example-game"].iter().chain(extra).map(|s| s.to_string()).collect()
+        ["recompdeck", "--play", "example-game"].iter().chain(extra).map(|s| s.to_string()).collect()
     }
 
     #[test]
     fn a_play_start_with_the_launcher_in_big_picture_is_in_big_picture() {
         let _turn = launcher_mode_turn();
-        super::launcher_starts_in_tv(&["recomplauncher".to_string()], false, true);
+        super::launcher_starts_in_tv(&["recompdeck".to_string()], false, true);
         super::launcher_in_tv(true);
         assert!(super::shortcut_start_in_tv());
     }
@@ -11999,7 +12610,7 @@ mod tests {
     #[test]
     fn a_play_start_with_the_launcher_on_the_desktop_is_on_the_desktop() {
         let _turn = launcher_mode_turn();
-        super::launcher_starts_in_tv(&["recomplauncher".to_string()], true, true);
+        super::launcher_starts_in_tv(&["recompdeck".to_string()], true, true);
         super::launcher_in_tv(false);
         assert!(!super::shortcut_start_in_tv());
     }
@@ -12813,7 +13424,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("rl-upd-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let u = "https://github.com/x/RecompLauncher_0.90.0-beta.33_x64-setup.exe";
+        let u = "https://github.com/x/RecompDeck_0.90.0-beta.33_x64-setup.exe";
         assert_eq!(update_strike(&d, "0.90.0-beta.33", u, "AAA", 1), 1);
         assert!(!update_is_bad(&d, "0.90.0-beta.33", u, "aaa"));
         assert_eq!(update_strike(&d, "0.90.0-beta.33", u, "aaa", 1), 2);
@@ -12894,14 +13505,14 @@ mod tests {
 
     #[test]
     fn only_plain_game_links_open_anything() {
-        assert_eq!(super::link_game("recomplauncher://game/recompia").as_deref(), Some("recompia"));
-        assert_eq!(super::link_game("RecompLauncher://Game/zelda64-recomp/").as_deref(), Some("zelda64-recomp"));
-        assert_eq!(super::link_game("recomplauncher://game/recompia?play=1#x").as_deref(), Some("recompia"));
-        assert_eq!(super::link_game("recomplauncher://game/recompia/extra").as_deref(), Some("recompia"));
-        for bad in ["recomplauncher://game/", "recomplauncher://game/../x", "recomplauncher://game/a%20b", "recomplauncher://install/recompia", "https://recomplauncher.com/game/recompia", "recomplauncher:game/x", "recomplauncher://game/a.exe", "--play"] {
+        assert_eq!(super::link_game("recompdeck://game/recompia").as_deref(), Some("recompia"));
+        assert_eq!(super::link_game("RecompDeck://Game/zelda64-recomp/").as_deref(), Some("zelda64-recomp"));
+        assert_eq!(super::link_game("recompdeck://game/recompia?play=1#x").as_deref(), Some("recompia"));
+        assert_eq!(super::link_game("recompdeck://game/recompia/extra").as_deref(), Some("recompia"));
+        for bad in ["recompdeck://game/", "recompdeck://game/../x", "recompdeck://game/a%20b", "recompdeck://install/recompia", "https://recomplauncher.com/game/recompia", "recompdeck:game/x", "recompdeck://game/a.exe", "--play"] {
             assert_eq!(super::link_game(bad), None, "{bad}");
         }
-        assert_eq!(super::link_game(&format!("recomplauncher://game/{}", "a".repeat(81))), None);
+        assert_eq!(super::link_game(&format!("recompdeck://game/{}", "a".repeat(81))), None);
     }
 
     #[test]
@@ -14618,9 +15229,9 @@ mod prepare_env_tests {
     fn tattler(dir: &Path) -> profile::Prepare {
         #[cfg(windows)]
         // The redirection first: `echo 1>rl.txt` would be read as sending handle 1 to the file.
-        let (name, script) = ("tattle.bat", "@echo off\r\n>temp.txt echo %TEMP%\r\n>tmp.txt echo %TMP%\r\nif exist \"%TEMP%\" >exists.txt echo yes\r\n>rl.txt echo %RECOMPLAUNCHER%\r\n>data.txt echo %RECOMPLAUNCHER_DATA%\r\n>cache.txt echo %BUILD_CACHE%\r\n");
+        let (name, script) = ("tattle.bat", "@echo off\r\n>temp.txt echo %TEMP%\r\n>tmp.txt echo %TMP%\r\nif exist \"%TEMP%\" >exists.txt echo yes\r\n>rl.txt echo %RECOMPDECK%\r\n>data.txt echo %RECOMPDECK_DATA%\r\n>cache.txt echo %BUILD_CACHE%\r\n");
         #[cfg(not(windows))]
-        let (name, script) = ("tattle.sh", "#!/bin/sh\necho \"$TMPDIR\" > temp.txt\necho \"$TMP\" > tmp.txt\ntest -d \"$TMPDIR\" && echo yes > exists.txt\necho \"$RECOMPLAUNCHER\" > rl.txt\necho \"$RECOMPLAUNCHER_DATA\" > data.txt\necho \"$BUILD_CACHE\" > cache.txt\n");
+        let (name, script) = ("tattle.sh", "#!/bin/sh\necho \"$TMPDIR\" > temp.txt\necho \"$TMP\" > tmp.txt\ntest -d \"$TMPDIR\" && echo yes > exists.txt\necho \"$RECOMPDECK\" > rl.txt\necho \"$RECOMPDECK_DATA\" > data.txt\necho \"$BUILD_CACHE\" > cache.txt\n");
         std::fs::write(dir.join(name), script).unwrap();
         #[cfg(unix)]
         {

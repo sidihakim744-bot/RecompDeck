@@ -1,4 +1,4 @@
-# RecompLauncher in Steam's runtime environment (the one nixpkgs' Steam and Heroic use): the
+# RecompDeck in Steam's runtime environment (the one nixpkgs' Steam and Heroic use): the
 # recomps it downloads are built for ordinary Linux (/lib64/ld-linux, /usr/lib), and Windows ones
 # start through umu-run and Proton, which expect the same.
 #
@@ -6,7 +6,7 @@
 # libfuse.so.2 the launcher tells AppImages to unpack themselves instead (sysenv::has_fuse2).
 {
   steam,
-  recomplauncher-unwrapped,
+  recompdeck-unwrapped,
   umu-launcher,
   vkbasalt,
   extraPkgs ? pkgs: [ ],
@@ -15,15 +15,15 @@
 }:
 
 steam.buildRuntimeEnv {
-  pname = "recomplauncher";
-  inherit (recomplauncher-unwrapped) version;
+  pname = "recompdeck";
+  inherit (recompdeck-unwrapped) version;
 
-  runScript = "recomplauncher";
+  runScript = "recompdeck";
 
   extraPkgs =
     pkgs:
     [
-      recomplauncher-unwrapped
+      recompdeck-unwrapped
       # Windows recomps: proton::runner() prefers umu-run when it's on PATH.
       umu-launcher
       # Looks (shaders) on Linux: the launcher checks for this Vulkan layer and turns it on only
@@ -72,7 +72,7 @@ steam.buildRuntimeEnv {
   # the PC's own input method is kept aside here and put back below.
   extraPreBwrapCmds = ''
     if [ -z "''${RL_START_PATH:-}" ]; then
-      RL_START_PATH=$(command -v recomplauncher || printf '%s' "$0")
+      RL_START_PATH=$(command -v recompdeck || printf '%s' "$0")
       case "$RL_START_PATH" in
         /*) ;;
         *) RL_START_PATH="$PWD/$RL_START_PATH" ;;
@@ -95,12 +95,12 @@ steam.buildRuntimeEnv {
 
   extraInstallCommands = ''
     mkdir -p $out/share
-    ln -s ${recomplauncher-unwrapped}/share/applications $out/share
-    ln -s ${recomplauncher-unwrapped}/share/icons $out/share
+    ln -s ${recompdeck-unwrapped}/share/applications $out/share
+    ln -s ${recompdeck-unwrapped}/share/icons $out/share
   '';
 
   # Games and their AppImages unpack into /tmp; the launcher and the game must see the same one.
   privateTmp = false;
 
-  inherit (recomplauncher-unwrapped) meta;
+  inherit (recompdeck-unwrapped) meta;
 }

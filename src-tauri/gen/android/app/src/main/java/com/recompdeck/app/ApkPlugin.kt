@@ -1,4 +1,4 @@
-package com.recomplauncher.app
+package com.recompdeck.app
 
 import android.app.Activity
 import android.app.PendingIntent
@@ -241,7 +241,7 @@ class ApkPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   // Easy Setup: the player's own copies of their games, as the launcher found them in shared storage
-  // (a JSON list of {path, name, size}). Android's file picker offers them under RecompLauncher
+  // (a JSON list of {path, name, size}). Android's file picker offers them under RecompDeck
   // (CopiesProvider), so a game that asks for its file gets the copy from there.
   @Command
   fun offerCopies(invoke: Invoke) {
@@ -338,7 +338,7 @@ class ApkPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  // Opens an installed game. RECOMPLAUNCHER says it was opened from here, as a PC game's
+  // Opens an installed game. RECOMPDECK says it was opened from here, as a PC game's
   // variables do; RL_SESSION is its Recomp Achievements channel, when there is one.
   @Command
   fun open(invoke: Invoke) {
@@ -348,7 +348,7 @@ class ApkPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.reject("It isn't installed on this device.")
       return
     }
-    i.putExtra("RECOMPLAUNCHER", "1")
+    i.putExtra("RECOMPDECK", "1")
     args.session?.let { i.putExtra("RL_SESSION", it) }
     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     activity.startActivity(i)

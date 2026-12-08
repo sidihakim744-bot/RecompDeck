@@ -103,7 +103,7 @@ test('a build that failed on a file its step said is wrong leads with the step\'
 
 test('Copy says which game, version and PC, then the error as the core said it', () => {
   const library = { dkb: { name: 'Donkey Kong 64', tag: 'v1.2.0' } };
-  assert.equal(helpers({ library }).setupFailDetails('dkb', DEBIAN), `Donkey Kong 64 · v1.2.0 · Linux · RecompLauncher 0.90.0-beta.68\n${DEBIAN}`);
+  assert.equal(helpers({ library }).setupFailDetails('dkb', DEBIAN), `Donkey Kong 64 · v1.2.0 · Linux · RecompDeck 0.90.0-beta.68\n${DEBIAN}`);
 });
 
 test('Copy puts the details on the clipboard', async () => {

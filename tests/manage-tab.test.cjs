@@ -63,7 +63,7 @@ test('a game that isn\'t installed has no way to report a problem in its menu', 
 test('Troubleshoot holds the checker and both ways to report', () => {
   const sub = submenu('Troubleshoot');
   assert.match(sub, /act: 'troubleshoot', id, label: t\('Check What\\'s Wrong…'\)/);
-  assert.match(sub, /act: 'report', id, label: t\('Report to RecompLauncher…'\)/);
+  assert.match(sub, /act: 'report', id, label: t\('Report to RecompDeck…'\)/);
   assert.match(sub, /\.\.\.devReportItem\(x\)/);
 });
 
@@ -102,7 +102,7 @@ test('Customize is called Edit Name and Artwork', () => {
 test('the side column has no buttons, and Launcher Support is a box on Overview', () => {
   const rail = fn(app, 'gameRail');
   assert.doesNotMatch(rail, /quickActs|btn/);
-  // (Beta 68) The store card can sit between them (Placement in RecompLauncher on the site),
+  // (Beta 68) The store card can sit between them (Placement in RecompDeck on the site),
   // (Beta 69) and the spot above Ready to Play holds what the site places there.
   assert.match(rail, /S\.tab === 'overview' \? topSpot\(a\) \+ readyCard\(a\) \+ igSlot\(a, 'side'\) \+ supportCard\(a\) : ''/);
 });

@@ -321,7 +321,7 @@ window.pluginSettings = (group, row, sw) => {
 };
 
 async function installPlugin() {
-  const p = await pickFile({ title: t('A plugin file'), directory: false, multiple: false, filters: [{ name: t('RecompLauncher plugins'), extensions: ['rlplugin', 'zip'] }] }).catch(fail);
+  const p = await pickFile({ title: t('A plugin file'), directory: false, multiple: false, filters: [{ name: t('RecompDeck plugins'), extensions: ['rlplugin', 'zip'] }] }).catch(fail);
   if (!p) return;
   const path = typeof p === 'string' ? p : p.path;
   let info;

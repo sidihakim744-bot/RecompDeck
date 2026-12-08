@@ -7,7 +7,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8');
 // Everything the Launcher Support box is made of: the issue it opens, where the setup comes from,
 // each feature's state, the Ask box and the card itself.
-const block = source.match(/^\/\/ The part of recomplauncher\.json that adds each feature[^]*?^function supportCard\([^]*?^}/m)[0];
+const block = source.match(/^\/\/ The part of recompdeck\.json that adds each feature[^]*?^function supportCard\([^]*?^}/m)[0];
 
 const INSTALLED = { path: '/games/game', tag: 'v1.0.0', updated_at: 1 };
 
@@ -89,7 +89,7 @@ const PROBLEM = { problem: '"config[0].file" should be a list.' };
 
 test("an installed release file the launcher can't read shows the problem, not Full Support", () => {
   const html = render({ support: ALL_DEV }, PROBLEM, { name: 'Dev', verified: true }, true);
-  assert.match(html, /recomplauncher\.json has a problem/);
+  assert.match(html, /recompdeck\.json has a problem/);
   assert.match(html, /&quot;config\[0\]\.file&quot; should be a list\./);
   assert.doesNotMatch(html, /Full Support<\/span>/);
 });
@@ -104,9 +104,9 @@ test('Tell the Developer opens an issue with the game, its release and the probl
   const html = render({ name: 'MTF Recomp', support: ALL_DEV }, PROBLEM, { name: 'Dev', verified: true }, true);
   assert.match(html, /Tell the Developer/);
   const issue = issueOf(html);
-  assert.match(issue, /recomplauncher\.json` in MTF Recomp v1\.0\.0/);
+  assert.match(issue, /recompdeck\.json` in MTF Recomp v1\.0\.0/);
   assert.match(issue, /The problem: "config\[0\]\.file" should be a list\./);
-  assert.match(decodeURIComponent(html.match(/title=([^"&]*)/)[1]), /can't read recomplauncher\.json in v1\.0\.0/);
+  assert.match(decodeURIComponent(html.match(/title=([^"&]*)/)[1]), /can't read recompdeck\.json in v1\.0\.0/);
 });
 
 test('the installed release\'s answer counts once the page has read it, not the one from before', () => {
@@ -150,13 +150,13 @@ test('without a file of the project, a missing setup step is shown as not yet', 
 test("our profile's features show the launcher's logo", () => {
   const html = render({ support: { sdk: 'none' } }, { from: 'ours', easy: true, tag: true, easy_setup: 'l' });
   assert.match(rowOf(html, 'Easy Setup'), /img\/mark\.svg/);
-  assert.match(html, /sup-ours[^]*From RecompLauncher/);
+  assert.match(html, /sup-ours[^]*From RecompDeck/);
 });
 
 test('our profile turned on by hand says so, even when the store says the release has a file', () => {
   // The release's file is one the launcher can't use, so the store turned ours on for the game.
   const html = render({ support: ALL_DEV }, { from: 'ours', easy: true, tag: true, easy_setup: 'l', saves: 'l' }, { name: 'Dev', verified: true });
-  assert.match(html, /sup-ours[^]*From RecompLauncher/);
+  assert.match(html, /sup-ours[^]*From RecompDeck/);
   assert.doesNotMatch(html, /read once it's installed/);
   assert.match(rowOf(html, 'Easy Setup'), /img\/mark\.svg/);
 });
@@ -169,7 +169,7 @@ test('an older profile of ours with a release file the launcher hasn\'t read sta
 test('an older profile of ours shows the same as ours: the launcher\'s logo', () => {
   const html = render({ support: { sdk: 'none' } }, { from: 'store', easy: true, tag: false, easy_setup: 'l', settings: 'l' });
   assert.match(rowOf(html, 'Game Settings'), /img\/mark\.svg/);
-  assert.match(html, /sup-ours[^]*From RecompLauncher/);
+  assert.match(html, /sup-ours[^]*From RecompDeck/);
 });
 
 test('a part our profile fills in for the project\'s own file is ours; the rest is the project\'s', () => {
@@ -216,14 +216,14 @@ const NO_DUMPS = { ...FOLDER, verified: '' };
 test('features we fill in are named in the Ask box', () => {
   const html = render({ saves: ['{install}/save'] }, { ...FOLDER, saves: '' }, { name: 'Dev', verified: true }, true);
   assert.match(rowOf(html, 'Cloud Saves'), /img\/mark\.svg/);
-  assert.match(html, /RecompLauncher fills in Cloud Saves for this game/);
+  assert.match(html, /RecompDeck fills in Cloud Saves for this game/);
   assert.doesNotMatch(html, /Full Support<\/span>/);
 });
 
 test("the catalog's copy IDs don't count as Verified Copies", () => {
   const html = render({ copy_ids: ['SLUS-20000'] }, NO_DUMPS, { name: 'Dev', verified: true }, true);
   assert.doesNotMatch(rowOf(html, 'Verified Copies'), /img\/mark\.svg/);
-  assert.doesNotMatch(html, /RecompLauncher fills in Verified Copies/);
+  assert.doesNotMatch(html, /RecompDeck fills in Verified Copies/);
 });
 
 test("the verified developer's name gets the tick", () => {
@@ -233,7 +233,7 @@ test("the verified developer's name gets the tick", () => {
 test('the issue links the AI agent file and the guide', () => {
   const issue = issueOf(render({ support: { sdk: 'none' } }, null, { name: 'Dev', verified: true }));
   assert.match(issue, /recomplauncher-agent\.md/);
-  assert.match(issue, /recomplauncher\.com\/sdk/);
+  assert.match(issue, /recompdeck\.com\/sdk/);
 });
 
 test("the issue names each missing feature's part of the file", () => {
@@ -258,7 +258,7 @@ test('cloud saves are not ticked when nobody says where the game saves', () => {
 
 test('cloud saves come from the launcher when our profile names the save folder', () => {
   const row = rowOf(render({}, { from: 'ours', easy: false, saves: 'l' }), 'Cloud Saves');
-  assert.match(row, /RecompLauncher knows where it saves/);
+  assert.match(row, /RecompDeck knows where it saves/);
   assert.match(row, /img\/mark\.svg/);
 });
 

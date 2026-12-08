@@ -191,9 +191,9 @@ test('while changed, the developer\'s folder can be used again', () => {
   assert.match(tab(fresh()).whereCard('g', { spots: [mine], override: changed }), /data-act="saves-place-named"/);
 });
 
-test('a folder RecompLauncher set and the player replaced says RecompLauncher names it', () => {
+test('a folder RecompDeck set and the player replaced says RecompDeck names it', () => {
   const html = tab(fresh()).whereCard('g', { spots: [mine], override: { ...changed, by: 'catalog' } });
-  assert.match(html, /RecompLauncher names this folder/);
+  assert.match(html, /RecompDeck names this folder/);
 });
 
 test('picking a folder goes in place of the named one only when that is offered', () => {
@@ -288,7 +288,7 @@ test('every button a status can show does something in Big Picture, or says to u
     assert.ok(tv.includes(`case '${tvAct[1]}'`), tvAct[1]);
   }
   assert.match(tv, /step\.act === 'report' \? ` \$\{t\('Report problems from the desktop view'\)\}\.`/);
-  assert.match(tv, /step\.act === 'url' \? ` \$\{t\('Free up space on your account page at recomplauncher\.com\.'\)\}`/);
+  assert.match(tv, /step\.act === 'url' \? ` \$\{t\('Free up space on your account page at recompdeck\.com\.'\)\}`/);
 });
 
 test('any cloud save but the newest can be deleted', () => {

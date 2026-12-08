@@ -149,7 +149,7 @@ accounts are turned off on the website, and are rate limited per IP.
 Hello and events only go when "Share usage and diagnostics" is on (Settings, General; on by default,
 and in first-time setup). The admin page shows them on its Players and Problems tabs.
 
-## RecompLauncher's own updates
+## RecompDeck's own updates
 
 `GET /launcher/version.json` → `{version, notes, url, sha256, size, date}`. The launcher checks on
 start (reusing an answer from the last hour) and about every 6 hours, downloads `url`, checks `sha256`, and runs the installer with `/P /R`

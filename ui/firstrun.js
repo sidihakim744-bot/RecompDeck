@@ -34,7 +34,7 @@
     O.el.className = 'oob';
     O.el.setAttribute('role', 'dialog');
     O.el.setAttribute('aria-modal', 'true');
-    O.el.innerHTML = '<div class="oob-aurora" aria-hidden="true"><i></i><i></i><i></i></div><div class="oob-top" data-tauri-drag-region><img class="oob-logo-h" src="img/logo.svg" alt="RecompLauncher"><div class="win oob-win"><button type="button" data-o="w-min" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button><button type="button" data-o="w-max" aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button><button type="button" class="close" data-o="w-close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 2 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button></div></div><div class="oob-stage"></div><div class="oob-foot"></div>';
+    O.el.innerHTML = '<div class="oob-aurora" aria-hidden="true"><i></i><i></i><i></i></div><div class="oob-top" data-tauri-drag-region><img class="oob-logo-h" src="img/logo.svg" alt="RecompDeck"><div class="win oob-win"><button type="button" data-o="w-min" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button><button type="button" data-o="w-max" aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button><button type="button" class="close" data-o="w-close" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 2 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button></div></div><div class="oob-stage"></div><div class="oob-foot"></div>';
     // Stop the home page behind the wizard from drawing covers and running its animations.
     document.body.classList.add('first-run');
     document.body.append(O.el);
@@ -68,7 +68,7 @@
           <div class="oob-langs" role="radiogroup" aria-label="${esc(t('Language'))}"><button type="button" role="radio" aria-checked="${chosen === 'auto'}" class="oob-lang auto" data-o="lang" data-c="auto"><span>${esc(S.os === 'windows' ? t('Same as Windows') : t('Same as your computer'))}</span><small>${esc(sys ? sys[1] : 'English (US)')}</small></button>${LANGS.map(([c, n]) => `<button type="button" role="radio" aria-checked="${c === chosen}" class="oob-lang" data-o="lang" data-c="${c}" lang="${c}">${esc(n)}</button>`).join('')}</div>`;
       }
       case 'welcome':
-        return `<div class="oob-logo big">${LOGO}</div><h1>${esc(t('Welcome to RecompLauncher'))}</h1><p class="oob-lead">${esc(t('Your own games, rebuilt for PC. A minute of setup and you\'re in.'))}</p>
+        return `<div class="oob-logo big">${LOGO}</div><h1>${esc(t('Welcome to RecompDeck'))}</h1><p class="oob-lead">${esc(t('Your own games, rebuilt for PC. A minute of setup and you\'re in.'))}</p>
           <div class="oob-three">
             <div class="oob-card">${ICON.find}<b>${esc(t('Finds your games'))}</b><span>${esc(t('Point it at your game backups and it spots the ones with recomps.'))}</span></div>
             <div class="oob-card">${ICON.disc}<b>${esc(t('Sets them up from your copy'))}</b><span>${esc(t('Your disc image or ROM is checked once. After that, you just press Play.'))}</span></div>
@@ -80,7 +80,7 @@
           <div class="oob-two" role="radiogroup" aria-label="${esc(t('How will you play?'))}">
             <button type="button" role="radio" aria-checked="${!tv}" class="oob-pick" data-o="play" data-v="desk">${ICON.desk}<b>${esc(t('At a desk'))}</b><span>${esc(t('A window, with a mouse and keyboard. Hold Menu on a controller to switch to Big Picture mode.'))}</span></button>
             <button type="button" role="radio" aria-checked="${tv}" class="oob-pick" data-o="play" data-v="tv">${ICON.tv}<b>${esc(t('On a TV'))}</b><span>${esc(t('Full screen and made for a controller. It opens this way every time.'))}</span></button>
-          </div>${S.deck && S.steam ? `<div class="oob-deck"><div><b>${esc(t('On a Steam Deck'))}</b><span>${esc((S.settings.ui || {}).in_steam ? t('RecompLauncher is in your Steam library. Open it from Gaming Mode.') : t('Add RecompLauncher to Steam and it\'s right there in Gaming Mode, opening in Big Picture mode.'))}</span></div>${(S.settings.ui || {}).in_steam ? '' : `<button type="button" class="btn main" data-o="deck-steam">${esc(t('Add to Steam'))}</button>`}</div>` : ''}`;
+          </div>${S.deck && S.steam ? `<div class="oob-deck"><div><b>${esc(t('On a Steam Deck'))}</b><span>${esc((S.settings.ui || {}).in_steam ? t('RecompDeck is in your Steam library. Open it from Gaming Mode.') : t('Add RecompDeck to Steam and it\'s right there in Gaming Mode, opening in Big Picture mode.'))}</span></div>${(S.settings.ui || {}).in_steam ? '' : `<button type="button" class="btn main" data-o="deck-steam">${esc(t('Add to Steam'))}</button>`}</div>` : ''}`;
       }
       case 'games': {
         const dirs = S.settings.rom_dirs || [];
@@ -114,13 +114,13 @@
           <div class="oob-box rows">
             ${sw('check_updates', t('Look for updates'), t('Checks for new versions of your games when the launcher opens.'))}
             ${sw('backup_before_update', t('Back up your saves'), t('Before every update, so you can always go back.'))}
-            ${sw('notify', t('Notifications'), t('RecompLauncher updates, new versions from developers you follow, and games you saved from Coming Soon.'))}
+            ${sw('notify', t('Notifications'), t('RecompDeck updates, new versions from developers you follow, and games you saved from Coming Soon.'))}
             ${sw('discord', t('Discord'), t('Shows the game you\'re playing on your profile.'))}
           </div>`;
       case 'data': {
         // Off unless the player turns them on.
         const sw2 = (k, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings[k]}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
-        return `<h1>${esc(t('Help Improve RecompLauncher?'))}</h1><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
+        return `<h1>${esc(t('Help Improve RecompDeck?'))}</h1><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
           <div class="oob-box rows">
             ${sw2('share_usage', t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. No names, no files.'))}
             ${sw2('share_stats', t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'))}
@@ -164,7 +164,7 @@
     $o('.oob-foot').innerHTML = `<div class="oob-side">${O.step > 0 ? `<button type="button" class="btn" data-o="back">${esc(t('Back'))}</button>` : ''}</div>
       <div class="oob-dots" aria-hidden="true">${steps().map((s, i) => `<i class="${i === O.step ? 'on' : i < O.step ? 'past' : ''}"></i>`).join('')}</div>
       <div class="oob-side r">${k === 'games' && !(S.settings.rom_dirs || []).length ? `<button type="button" class="btn" data-o="next">${esc(t('Skip'))}</button>` : ''}<button type="button" class="btn main" data-o="${last ? 'finish' : 'next'}"${O.scanning ? ' disabled' : ''}>${esc(last ? t('Start playing') : k === 'account' && !(S.account && S.account.signedIn) ? t('No thanks') : t('Continue'))}</button></div>`;
-    O.el.setAttribute('aria-label', t('Set up RecompLauncher'));
+    O.el.setAttribute('aria-label', t('Set up RecompDeck'));
     const f = $o('.oob-step [aria-checked="true"]') || $o('.oob-step .btn.main') || $o('.oob-foot .btn.main');
     if (f) f.focus({ preventScroll: true });
   }

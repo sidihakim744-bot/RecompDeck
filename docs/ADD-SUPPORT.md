@@ -1,6 +1,6 @@
-# Adding RecompLauncher support to a recomp
+# Adding RecompDeck support to a recomp
 
-The steps, the rules and the finishing report for adding RecompLauncher support to a recomp's
+The steps, the rules and the finishing report for adding RecompDeck support to a recomp's
 repository, whoever does it. Read all of it before changing anything. Everything else is in this
 `docs` folder, and these files are the only place the rules are kept, so they're always current.
 
@@ -18,7 +18,7 @@ https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/DEVELOPERS.
 | [examples/fifawc14.json](examples/fifawc14.json) | An Xbox 360 recomp with a settings file |
 | [examples/streetball.json](examples/streetball.json) | A PS2 recomp with settings passed on the command line |
 | [examples/multidisc-inputs.json](examples/multidisc-inputs.json) | Several files from the player |
-| [FLATPAK.md](FLATPAK.md) | Your recomp in the RecompLauncher Flatpak |
+| [FLATPAK.md](FLATPAK.md) | Your recomp in the RecompDeck Flatpak |
 
 For raw copies, put the file name after
 `https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/`.
@@ -45,7 +45,7 @@ For raw copies, put the file name after
    `"$schema": "https://recomplauncher.com/schema/recomplauncher.json"`.
    - Easy Setup (`start`, and `game` or named inputs of role `game` or `disc`): the player picks
      their copy, the launcher checks it, sets it up and starts the game. In DEVELOPERS.md:
-     "Launch: plays from RecompLauncher". If it needs more than one file from the player:
+     "Launch: plays from RecompDeck". If it needs more than one file from the player:
      SETUP-INPUTS.md. A profile can ask for several files or folders (up to 32), one input each.
    - **A recomp for either Switch console accepts `.nup` first; for a Switch NSP or XCI, it asks
      for keys.** `.nup` is the preferred format on both Switch consoles, for three reasons: one
@@ -100,9 +100,9 @@ For raw copies, put the file name after
    - **Turn off every self-update.** Before you open a pull request, find each way the game or its
      setup step can update or replace itself: a check at start-up, a "check for updates" button,
      any download-and-replace, repair or self-patch path. Search the code, not only the menus.
-     Each must be off when `RECOMPLAUNCHER=1` is set: the launcher installs and updates the game,
+     Each must be off when `RECOMPDECK=1` is set: the launcher installs and updates the game,
      so a self-update replaces files under it and breaks its version tracking. A line like
-     "RecompLauncher keeps this up to date" in place of the update button is the usual way. Check
+     "RecompDeck keeps this up to date" in place of the update button is the usual way. Check
      Windows and Linux both: `APPIMAGE` isn't set under the launcher, so an AppImage-only updater
      may already be off on Linux, but the Windows one usually isn't. In DEVELOPERS.md: "Where your
      game writes".
@@ -111,14 +111,14 @@ For raw copies, put the file name after
    formats for its console (CHD for disc-based consoles, decrypted dumps for PS3, PS4, PS5 and
    Vita, `.nup` first on both Switch consoles, with a `--prod-keys <path>` option only for a Switch
    XCI/NSP, and so on). Leave the bigger ones for the report.
-6. **Add the "Get it on RecompLauncher" badge** near the top of the README, linking to the recomp's
-   page. If it's listed on RecompLauncher, its page is `https://recomplauncher.com/game/RECOMP_ID`:
+6. **Add the "Get it on RecompDeck" badge** near the top of the README, linking to the recomp's
+   page. If it's listed on RecompDeck, its page is `https://recomplauncher.com/game/RECOMP_ID`:
    find its `id` in https://recomplauncher.com/pc-catalog-web.json by matching its `repo`
    (owner/name). If it isn't listed yet, link to https://recomplauncher.com. Use this exactly, so
    it follows GitHub's light and dark themes:
 
    ```html
-   <a href="https://recomplauncher.com/game/RECOMP_ID"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+   <a href="https://recomplauncher.com/game/RECOMP_ID"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompDeck" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
    ```
 
 7. **Check your work.** Validate `recomplauncher.json` against the schema with a JSON schema tool.
@@ -143,7 +143,7 @@ For raw copies, put the file name after
 
 ## Rules
 
-- **Skip the project** when it's archived or private, when an earlier RecompLauncher pull request
+- **Skip the project** when it's archived or private, when an earlier RecompDeck pull request
   to it was closed without merging, or when its README or CONTRIBUTING says it doesn't want outside
   or automated pull requests.
 - **Never add game files**: no ROMs, disc images, extracted assets or keys.
@@ -153,7 +153,7 @@ For raw copies, put the file name after
   and steps for one system only. Each one there has the way to do it instead.
 - **Fix the recomp, not the launcher.** If the release doesn't fit the guide (wrong folder layout, a
   broken AppImage entry point, odd file names), change the recomp's own release or packaging so it
-  does. RecompLauncher doesn't add special code for one recomp.
+  does. RecompDeck doesn't add special code for one recomp.
 - **Code changes are opt-in.** Small source changes are welcome where Easy Setup or the setup step
   needs them (a `--game <path>` option, a windowless `--prepare` mode that prints
   `progress 0.4 Text` lines) or to accept more file formats. Without the new arguments, the game
@@ -194,7 +194,7 @@ End with a message to the developer, in this shape:
 >
 > **Anything I wasn't sure about.**
 >
-> **Make it yours on RecompLauncher**: a free developer account at https://recomplauncher.com/dev
+> **Make it yours on RecompDeck**: a free developer account at https://recomplauncher.com/dev
 > (sign in with GitHub, which finds your repos) lets you claim the recomp. Its page then shows it
 > as yours, with the Verified developer badge once approved, and you can edit its page and art,
 > see its stats, read player reports with their logs, and your new releases reach players faster.

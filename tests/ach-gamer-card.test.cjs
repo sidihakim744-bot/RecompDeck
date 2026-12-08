@@ -66,10 +66,10 @@ test('the share of players reads as a percentage, down to the rarest', () => {
 test('the share buttons open each place\'s own new-post page with the profile\'s address in it', () => {
   const src = ach.match(/^ {2}const SHARE_ON = \[[\s\S]*?^ {2}\];$/m)[0] + '\n' + ach.match(/^ {2}const shareRow = .*$/m)[0];
   const shareRow = new Function('esc', 'tf', `${src}\nreturn shareRow;`)(esc, (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => v[k]));
-  const html = shareRow('https://recomplauncher.com/u/Ruben', 'Ruben on RecompLauncher & more');
+  const html = shareRow('https://recomplauncher.com/u/Ruben', 'Ruben on RecompDeck & more');
   const urls = [...html.matchAll(/data-act="url" data-url="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   assert.equal(urls.length, 6);
-  const u = 'https%3A%2F%2Frecomplauncher.com%2Fu%2FRuben', said = 'Ruben%20on%20RecompLauncher%20%26%20more';
+  const u = 'https%3A%2F%2Frecomplauncher.com%2Fu%2FRuben', said = 'Ruben%20on%20RecompDeck%20%26%20more';
   assert.deepEqual(urls, [
     `https://x.com/intent/post?text=${said}&url=${u}`,
     `https://www.facebook.com/sharer/sharer.php?u=${u}`,

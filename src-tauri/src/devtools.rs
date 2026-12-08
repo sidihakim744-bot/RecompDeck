@@ -357,7 +357,7 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
                 Ok(v) => {
                     conv = converted(&v).and_then(|c| serde_json::to_string_pretty(&c).ok());
                     if v.get("game").is_some() {
-                        items.push(warn("\"game\" is read as the input \"game\"", "Named inputs are the one way to ask for files now, with every option game had, and RecompLauncher 1.0 stops reading game. Your file in today's format is below: use it in your next release."));
+                        items.push(warn("\"game\" is read as the input \"game\"", "Named inputs are the one way to ask for files now, with every option game had, and RecompDeck 1.0 stops reading game. Your file in today's format is below: use it in your next release."));
                     }
                     if let Some(o) = v.as_object() {
                         let unknown: Vec<&String> = o.keys().filter(|k| !TOP_KEYS.contains(&k.as_str()) && !IGNORED_KEYS.contains(&k.as_str())).collect();
@@ -424,7 +424,7 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
         ));
     } else if let Some(p) = used.as_ref() {
         items.push(warn(
-            if source == "release" { "Using your release's file, as recomplauncher.com read it" } else { "Using RecompLauncher's profile for this game" },
+            if source == "release" { "Using your release's file, as recomplauncher.com read it" } else { "Using RecompDeck's profile for this game" },
             "A recomplauncher.json in your release takes its place.",
         ));
         level = check_profile(p, &dir, &g, &mut items);
@@ -505,7 +505,7 @@ fn check_profile(p: &profile::Profile, dir: &Path, g: &Installed, items: &mut Ve
             items.push(ok(format!("The game also gets {}", s.env.keys().cloned().collect::<Vec<_>>().join(", "))));
         } else {
             items.push(warn(format!("Left out of \"start.env\": {}", bad.iter().map(|x| x.as_str()).collect::<Vec<_>>().join(", ")),
-                "Names are letters, digits and _. The launcher's own RECOMPLAUNCHER_ ones and system ones like PATH can't be set."));
+                "Names are letters, digits and _. The launcher's own RECOMPDECK_ ones and system ones like PATH can't be set."));
         }
     }
     if let Some(gc) = p.game.as_ref() {
@@ -659,7 +659,7 @@ fn check_profile(p: &profile::Profile, dir: &Path, g: &Installed, items: &mut Ve
         let bad: Vec<&str> = pr.env.keys().filter(|k| !profile::env_name_ok(k)).map(String::as_str).collect();
         if !bad.is_empty() {
             items.push(warn(format!("Left out of \"prepare.env\": {}", bad.join(", ")),
-                "Names are letters, digits and _. The launcher's own RECOMPLAUNCHER_ ones and system ones like PATH and TEMP can't be set: the step gets a temp folder of its own."));
+                "Names are letters, digits and _. The launcher's own RECOMPDECK_ ones and system ones like PATH and TEMP can't be set: the step gets a temp folder of its own."));
         }
         items.extend(keeps_copy_items(p, dir));
     }

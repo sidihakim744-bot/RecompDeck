@@ -16,7 +16,7 @@ Function un.RLTick
   ${EndIf}
 FunctionEnd
 
-; 1. Uninstall RecompLauncher? Keep it, or Uninstall.
+; 1. Uninstall RecompDeck? Keep it, or Uninstall.
 Function un.RLConfirm
   ${If} $PassiveMode = 1
     Abort

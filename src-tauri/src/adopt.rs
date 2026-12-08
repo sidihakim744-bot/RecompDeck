@@ -144,7 +144,7 @@ fn steam_games() -> Vec<(String, PathBuf, PathBuf)> {
                 let name = it.str("AppName").to_string();
                 let exe = PathBuf::from(it.str("Exe").trim().trim_matches('"'));
                 let start = PathBuf::from(it.str("StartDir").trim().trim_matches('"'));
-                // Ours (they start RecompLauncher) and anything that isn't a program on this PC.
+                // Ours (they start RecompDeck) and anything that isn't a program on this PC.
                 if exe.as_os_str().is_empty() || exe == me || exe == started_as || !exe.is_file() {
                     continue;
                 }
@@ -251,7 +251,7 @@ fn loose_games(cat: &Value) -> Vec<Found> {
         }
         let stem = image.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         // An older copy of the launcher itself has "recomp" in its name but isn't a recomp.
-        if norm(&stem).starts_with("recomplauncher") {
+        if norm(&stem).starts_with("recompdeck") {
             continue;
         }
         let name = crate::plain::image_title(&image);
@@ -1131,7 +1131,7 @@ mod tests {
     #[test]
     fn the_launchers_own_appimage_isnt_found() {
         let home = crate::appimage::tests::TempDir::new();
-        let me = put_image(&home.0, "AppImages", "recomplauncher.appimage");
+        let me = put_image(&home.0, "AppImages", "recompdeck.appimage");
         assert!(loose_images(&home.0, &home.0.join(".local/share"), &[me]).is_empty());
     }
 

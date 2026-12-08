@@ -83,7 +83,7 @@ fn exec_arg(arg: &str) -> String {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn entry_text(exec: &str, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=RecompLauncher\nComment=Recompiled and decompiled PC games\nExec={exec}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=RecompDeck\nComment=Recompiled and decompiled PC games\nExec={exec}\nIcon={icon}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 
@@ -94,7 +94,7 @@ mod imp {
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    const NAME: &str = "RecompLauncher";
+    const NAME: &str = "RecompDeck";
     pub const REWRITES: bool = true;
 
     pub fn supported() -> bool {
@@ -136,7 +136,7 @@ mod imp {
 
     /// The same name as the app's own desktop file.
     fn entry_file() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("autostart").join("recomplauncher.desktop"))
+        Some(dirs::config_dir()?.join("autostart").join("recompdeck.desktop"))
     }
 
     pub fn current() -> Option<bool> {
@@ -179,12 +179,12 @@ mod imp {
     /// Autostart list shows a blank page for it.
     fn icon(data: &Path) -> String {
         if in_icon_theme() {
-            return "recomplauncher".into();
+            return "recompdeck".into();
         }
-        let copy = data.join("recomplauncher.png");
+        let copy = data.join("recompdeck.png");
         let png = include_bytes!("../icons/128x128@2x.png");
         if std::fs::write(&copy, png).is_err() {
-            return "recomplauncher".into();
+            return "recompdeck".into();
         }
         copy.to_string_lossy().to_string()
     }
@@ -203,7 +203,7 @@ mod imp {
         let Ok(sizes) = std::fs::read_dir(hicolor) else {
             return false;
         };
-        sizes.flatten().any(|size| size.path().join("apps/recomplauncher.png").is_file())
+        sizes.flatten().any(|size| size.path().join("apps/recompdeck.png").is_file())
     }
 }
 
@@ -221,7 +221,7 @@ mod portal {
     pub fn request(on: bool) -> Result<bool, String> {
         ask(on).map_err(|e| {
             crate::trail::note(format!("Background portal: {e}"));
-            "Your desktop didn't answer the request to start RecompLauncher when you sign in.".to_string()
+            "Your desktop didn't answer the request to start RecompDeck when you sign in.".to_string()
         })
     }
 
@@ -230,14 +230,14 @@ mod portal {
         // The answer comes as a signal on a request object whose path is known up front: listening
         // before asking means a quick answer can't be missed.
         let sender = conn.unique_name().map(|n| n.trim_start_matches(':').replace('.', "_")).unwrap_or_default();
-        let token = format!("recomplauncher_{}", std::process::id());
+        let token = format!("recompdeck_{}", std::process::id());
         let request_path = format!("{PATH}/request/{sender}/{token}");
         let request = Proxy::new(&conn, DEST, request_path.as_str(), "org.freedesktop.portal.Request")?;
         let mut answers = request.receive_signal("Response")?;
-        let commandline = vec!["recomplauncher", super::ARG];
+        let commandline = vec!["recompdeck", super::ARG];
         let options: HashMap<&str, Value> = HashMap::from([
             ("handle_token", Value::from(token.as_str())),
-            ("reason", Value::from("Start RecompLauncher when you sign in")),
+            ("reason", Value::from("Start RecompDeck when you sign in")),
             ("autostart", Value::from(on)),
             ("commandline", Value::from(commandline)),
             ("dbus-activatable", Value::from(false)),
@@ -295,13 +295,13 @@ mod imp {
         let done = if on { unsafe { service.registerAndReturnError() } } else { unsafe { service.unregisterAndReturnError() } };
         if let Err(e) = done {
             crate::trail::note(format!("Login item: {e:?}"));
-            return Err("Your Mac didn't change RecompLauncher's login item.".into());
+            return Err("Your Mac didn't change RecompDeck's login item.".into());
         }
         let status = unsafe { service.status() };
         if status == SMAppServiceStatus::RequiresApproval {
             // Turned off in Login Items before: only the player can allow it again, there.
             unsafe { SMAppService::openSystemSettingsLoginItems() };
-            return Err("Allow RecompLauncher in System Settings under Login Items. It opens now.".into());
+            return Err("Allow RecompDeck in System Settings under Login Items. It opens now.".into());
         }
         Ok(status == SMAppServiceStatus::Enabled)
     }
@@ -322,7 +322,7 @@ mod imp {
     }
 
     pub fn set(_on: bool, _data: &Path) -> Result<bool, String> {
-        Err("This system can't start RecompLauncher when you sign in.".into())
+        Err("This system can't start RecompDeck when you sign in.".into())
     }
 }
 
@@ -345,27 +345,27 @@ mod tests {
 
     #[test]
     fn an_autostart_file_turned_off_in_plasma_is_off() {
-        assert!(!entry_on("[Desktop Entry]\nExec=recomplauncher\nHidden=true\n"));
+        assert!(!entry_on("[Desktop Entry]\nExec=recompdeck\nHidden=true\n"));
     }
 
     #[test]
     fn an_autostart_file_turned_off_in_gnome_is_off() {
-        assert!(!entry_on("[Desktop Entry]\nExec=recomplauncher\nX-GNOME-Autostart-enabled=false\n"));
+        assert!(!entry_on("[Desktop Entry]\nExec=recompdeck\nX-GNOME-Autostart-enabled=false\n"));
     }
 
     #[test]
     fn the_launchers_own_autostart_file_is_on() {
-        assert!(entry_on(&entry_text("recomplauncher --background", "recomplauncher")));
+        assert!(entry_on(&entry_text("recompdeck --background", "recompdeck")));
     }
 
     #[test]
     fn a_plain_path_goes_on_the_exec_line_as_it_is() {
-        assert_eq!(exec_arg("/usr/bin/recomplauncher"), "/usr/bin/recomplauncher");
+        assert_eq!(exec_arg("/usr/bin/recompdeck"), "/usr/bin/recompdeck");
     }
 
     #[test]
     fn a_path_with_a_space_is_quoted() {
-        assert_eq!(exec_arg("/home/a/My Apps/RecompLauncher.AppImage"), "\"/home/a/My Apps/RecompLauncher.AppImage\"");
+        assert_eq!(exec_arg("/home/a/My Apps/RecompDeck.AppImage"), "\"/home/a/My Apps/RecompDeck.AppImage\"");
     }
 
     #[test]
@@ -380,9 +380,9 @@ mod tests {
 
     #[test]
     fn the_autostart_file_starts_in_the_background() {
-        let text = entry_text("/usr/bin/recomplauncher --background", "recomplauncher");
-        assert!(text.contains("\nExec=/usr/bin/recomplauncher --background\n"));
-        assert!(text.contains("\nName=RecompLauncher\n"));
-        assert!(text.contains("\nIcon=recomplauncher\n"));
+        let text = entry_text("/usr/bin/recompdeck --background", "recompdeck");
+        assert!(text.contains("\nExec=/usr/bin/recompdeck --background\n"));
+        assert!(text.contains("\nName=RecompDeck\n"));
+        assert!(text.contains("\nIcon=recompdeck\n"));
     }
 }

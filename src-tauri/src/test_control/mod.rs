@@ -2,11 +2,11 @@
 //! the way a tester would before it ships: look at the window, press things, go to pages, start
 //! installs and games through the window's own commands, press controller buttons, and read logs.
 //!
-//! It's off unless the launcher is started with RECOMPLAUNCHER_TEST_CONTROL set to a token the
+//! It's off unless the launcher is started with RECOMPDECK_TEST_CONTROL set to a token the
 //! tester picks (16 characters or more). Players never set it, so for them nothing listens and
 //! nothing is added to the window. When it's on:
 //!
-//! - it listens on 127.0.0.1 only (RECOMPLAUNCHER_TEST_CONTROL_PORT, else 47811);
+//! - it listens on 127.0.0.1 only (RECOMPDECK_TEST_CONTROL_PORT, else 47811);
 //! - every request needs `Authorization: Bearer <token>`, and requests from web pages are refused
 //!   (see http.rs);
 //! - the window shows a "Test control on" mark, and the trail says it started.
@@ -22,8 +22,8 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Listener};
 
-pub const ENV_TOKEN: &str = "RECOMPLAUNCHER_TEST_CONTROL";
-pub const ENV_PORT: &str = "RECOMPLAUNCHER_TEST_CONTROL_PORT";
+pub const ENV_TOKEN: &str = "RECOMPDECK_TEST_CONTROL";
+pub const ENV_PORT: &str = "RECOMPDECK_TEST_CONTROL_PORT";
 pub const DEFAULT_PORT: u16 = 47811;
 /// Long enough that it can't be guessed by trying.
 const MIN_TOKEN: usize = 16;
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn the_own_restart_gets_the_kept_token_back() {
         let kept = Asked { token: s("abcdefghijklmnop"), port: None };
-        let mut again = std::process::Command::new("recomplauncher");
+        let mut again = std::process::Command::new("recompdeck");
         hand_on(&kept, &mut again);
         let token = again.get_envs().find(|(k, _)| *k == ENV_TOKEN).and_then(|(_, v)| v);
         assert_eq!(token.and_then(|v| v.to_str()), Some("abcdefghijklmnop"));

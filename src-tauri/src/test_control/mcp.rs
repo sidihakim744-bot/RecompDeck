@@ -26,7 +26,7 @@ const MAX_LOG_LINES: usize = 2000;
 const PAD_BUTTONS: &[&str] = &["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "ls", "rs", "up", "down", "left", "right", "guide"];
 const PAGES: &[&str] = &["home", "discover", "library", "achievements", "game", "downloads", "settings", "shots", "soon", "saves", "back", "bigpicture", "desktop"];
 
-const INSTRUCTIONS: &str = "Drives a RecompLauncher test build, as a tester would. Start with launcher_status and ui_snapshot. ui_snapshot lists what can be pressed in what's in front (a dialog, Big Picture mode or the page), each with a ref; ui_click, ui_type and ui_key take a ref, a CSS selector or the words on the element. Refs last until the page is drawn again: take a new snapshot after a click changes the page. ui_navigate opens a page (bigpicture and desktop switch modes); Big Picture mode is moved around with controller_press. ui_wait_for waits for text, an element or a page. launcher_command calls one of the launcher's own commands the way the window does (installs, setup, Play). read_logs reads the launcher's trail, a game's output and the window's console; recent_events follows downloads, setups and games starting. screenshot shows the window (Windows only). This is a real launcher on a real PC: installs, uninstalls and settings changes really happen.";
+const INSTRUCTIONS: &str = "Drives a RecompDeck test build, as a tester would. Start with launcher_status and ui_snapshot. ui_snapshot lists what can be pressed in what's in front (a dialog, Big Picture mode or the page), each with a ref; ui_click, ui_type and ui_key take a ref, a CSS selector or the words on the element. Refs last until the page is drawn again: take a new snapshot after a click changes the page. ui_navigate opens a page (bigpicture and desktop switch modes); Big Picture mode is moved around with controller_press. ui_wait_for waits for text, an element or a page. launcher_command calls one of the launcher's own commands the way the window does (installs, setup, Play). read_logs reads the launcher's trail, a game's output and the window's console; recent_events follows downloads, setups and games starting. screenshot shows the window (Windows only). This is a real launcher on a real PC: installs, uninstalls and settings changes really happen.";
 
 fn rpc_ok(id: &Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": result})
@@ -155,7 +155,7 @@ pub(crate) async fn handle(ctx: &Ctx, msg: Value) -> Option<Value> {
             rpc_ok(&id, json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "recomplauncher-test-control", "title": "RecompLauncher test control", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "recompdeck-test-control", "title": "RecompDeck test control", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             }))
         }

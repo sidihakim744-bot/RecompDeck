@@ -8,7 +8,7 @@ const path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ach = read('src-tauri/src/ach.rs');
 const android = read('src-tauri/src/android.rs');
-const plugin = read('src-tauri/gen/android/app/src/main/java/com/recomplauncher/app/ApkPlugin.kt');
+const plugin = read('src-tauri/gen/android/app/src/main/java/com/recompdeck/app/ApkPlugin.kt');
 
 test('a phone game gets a port on this device only and a random key', () => {
   assert.match(ach, /#\[cfg\(target_os = "android"\)\]\r?\ntype Listener = tokio::net::TcpListener;/);
@@ -33,7 +33,7 @@ test('opening a game passes its channel, and a running game keeps the one it has
   assert.match(android, /let session = crate::ach::channel_of\(id\)\.or_else\(\|\| ach_start\(app, st, id\)\);/);
   assert.match(android, /call::<Value>\("open", json!\(\{ "pkg": pkg, "session": session \}\)\)/);
   assert.match(plugin, /args\.session\?\.let \{ i\.putExtra\("RL_SESSION", it\) \}/);
-  assert.match(plugin, /i\.putExtra\("RECOMPLAUNCHER", "1"\)/);
+  assert.match(plugin, /i\.putExtra\("RECOMPDECK", "1"\)/);
 });
 
 test('the log never shows the key', () => {

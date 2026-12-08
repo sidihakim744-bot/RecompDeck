@@ -1,6 +1,6 @@
-# Your recomp in the RecompLauncher Flatpak
+# Your recomp in the RecompDeck Flatpak
 
-RecompLauncher can also be built as a Flatpak (`com.recomplauncher.RecompLauncher`). It isn't on
+RecompDeck can also be built as a Flatpak (`com.recompdeck.RecompDeck`). It isn't on
 Flathub yet: the packaging is ready for a submission. Games the Flatpak starts run inside its
 sandbox, with the same permissions. Most recomps work there unchanged. This
 page lists what's different from the AppImage and .deb builds of the launcher, and what to do so
@@ -15,7 +15,7 @@ Packaging notes for the launcher itself are in
 |---|---|
 | The game's own folder (`{install}`) | Real and writable. Your game can write next to its program, as on every Linux build (the launcher unpacks AppImages). |
 | `~/Games` and other drives (`/run/media`, `/media`, `/mnt`) | Real, read and write. The default install folder is `~/Games/Recomp Library`. |
-| `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Point into `~/.var/app/com.recomplauncher.RecompLauncher/` (`data`, `config`, `cache`, `.local/state`). Kept between runs. |
+| `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Point into `~/.var/app/com.recompdeck.RecompDeck/` (`data`, `config`, `cache`, `.local/state`). Kept between runs. |
 | Anything else in the home folder | Not there. The sandbox's home is in memory: what your game writes to `~/.mygame` or a hard-coded `~/.local/share/...` is **lost when it closes**. |
 | Files the player picked elsewhere | May arrive as `/run/user/<uid>/doc/<id>/...` paths (the file chooser portal). Treat them like any other path. |
 | The PC's processes and programs | Not visible. Your game can't start programs installed on the PC. |
@@ -49,18 +49,18 @@ Graphics drivers come from the runtime's GL extension. Controllers and other dev
 
 - **`.flatpak` releases** need the PC's own Flatpak, which the sandbox can't reach unless the player
   allows it. Players get a message with the command to allow it. Prefer an AppImage or a tarball.
-- **Telling where you run:** `FLATPAK_ID` is set to `com.recomplauncher.RecompLauncher` (and
-  `/.flatpak-info` exists). The usual `RECOMPLAUNCHER`, `RECOMPLAUNCHER_VERSION`,
-  `RECOMPLAUNCHER_MODE` and `RECOMPLAUNCHER_PAD` variables are set as on every build.
+- **Telling where you run:** `FLATPAK_ID` is set to `com.recompdeck.RecompDeck` (and
+  `/.flatpak-info` exists). The usual `RECOMPDECK`, `RECOMPDECK_VERSION`,
+  `RECOMPDECK_MODE` and `RECOMPDECK_PAD` variables are set as on every build.
 - **Steam:** "Add to Steam" works. Steam starts your game through `flatpak run
-  com.recomplauncher.RecompLauncher --play <id>`, so it runs in the sandbox there too.
+  com.recompdeck.RecompDeck --play <id>`, so it runs in the sandbox there too.
 
 ## Trying your game in the sandbox
 
 Install the Flatpak launcher, then open a shell in the same sandbox your game runs in:
 
 ```bash
-flatpak run --command=sh com.recomplauncher.RecompLauncher
+flatpak run --command=sh com.recompdeck.RecompDeck
 ```
 
 From there, start your game from its install folder (`~/Games/Recomp Library/<game>/AppRun` for an

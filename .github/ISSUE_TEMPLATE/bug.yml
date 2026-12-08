@@ -1,5 +1,5 @@
 name: Something broke
-description: A problem with RecompLauncher itself.
+description: A problem with RecompDeck itself.
 labels: [bug]
 body:
   - type: dropdown

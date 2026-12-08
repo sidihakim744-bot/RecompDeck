@@ -1,5 +1,5 @@
 //! Settings → Keep Steam in Sync: every installed game that's ready to play is a non-Steam game in
-//! Steam, with its art, in a RecompLauncher collection, and leaves Steam when it's uninstalled.
+//! Steam, with its art, in a RecompDeck collection, and leaves Steam when it's uninstalled.
 //!
 //! Steam reads its list of non-Steam games (shortcuts.vdf) and its collections only when it
 //! starts, and writes them back when it closes. So changes are written only while Steam is closed:
@@ -21,11 +21,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State};
 
 /// The tag on the launcher's entries in shortcuts.vdf (shortcuts::add_shortcut writes it).
-const TAG: &str = "RecompLauncher";
+const TAG: &str = "RecompDeck";
 /// The collection's id in Steam. Fixed, so the launcher finds its own collection again on every
 /// PC the player signs in on (collections go with their Steam account).
-const COLLECTION_ID: &str = "rl-recomplauncher";
-const COLLECTION_NAME: &str = "RecompLauncher";
+const COLLECTION_ID: &str = "rl-recompdeck";
+const COLLECTION_NAME: &str = "RecompDeck";
 /// How often the launcher looks for Steam being closed, to write what changed.
 const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
@@ -87,7 +87,7 @@ fn made_by_launcher(e: &Node, exe: &str, launch: &str) -> bool {
         Some(Node::Map(tags)) => tags.iter().any(|(_, t)| matches!(t, Node::Str(s) if s == TAG)),
         _ => false,
     };
-    let starts_launcher = exe.to_lowercase().contains("recomplauncher") || launch.to_lowercase().contains("recomplauncher");
+    let starts_launcher = exe.to_lowercase().contains("recompdeck") || launch.to_lowercase().contains("recompdeck");
     tagged || starts_launcher
 }
 
@@ -99,7 +99,7 @@ fn app_id_of(e: &Node) -> u32 {
     }
 }
 
-/// The launcher's own entry (RecompLauncher in Steam): it opens the launcher in Big Picture mode.
+/// The launcher's own entry (RecompDeck in Steam): it opens the launcher in Big Picture mode.
 fn is_launcher_entry(e: &Node) -> bool {
     let exe = e.str("Exe").trim_matches('"');
     let launch = e.str("LaunchOptions");
@@ -190,7 +190,7 @@ fn entries(bytes: Option<&[u8]>) -> Option<Vec<(String, Node)>> {
 // ---------- Steam's collections ----------
 
 /// Steam's collections file (cloudstorage/cloud-storage-namespace-1.json, a list of [key, record])
-/// with the RecompLauncher collection holding `add` and no longer `remove`. Games the player put
+/// with the RecompDeck collection holding `add` and no longer `remove`. Games the player put
 /// in the collection themselves stay. Steam's other collections and settings stay as they are.
 /// The changed key comes back too, for the file of changes Steam still has to upload. None when
 /// nothing changes, or the file isn't the list Steam writes.
@@ -226,7 +226,7 @@ pub fn with_collection(file: &str, add: &[u32], remove: &[u32], now: u64) -> Opt
     Some((serde_json::to_string(&list).ok()?, key))
 }
 
-/// Steam's collections file after Remove All: `remove` out of the RecompLauncher collection, and
+/// Steam's collections file after Remove All: `remove` out of the RecompDeck collection, and
 /// the collection deleted once it holds no games (games the player put in it keep it). None when
 /// there's no collection or nothing changes. Same answer as with_collection.
 pub fn collection_without(file: &str, remove: &[u32], now: u64) -> Option<(String, String)> {
@@ -259,7 +259,7 @@ fn deleted_if_empty(file: &str, now: u64) -> Option<(String, String)> {
 }
 
 /// Where the launcher's collection is in the list: its own id, or one the player named
-/// RecompLauncher. A collection deleted in Steam counts as gone (a new one is made).
+/// RecompDeck. A collection deleted in Steam counts as gone (a new one is made).
 fn collection_at(list: &[Value]) -> Option<usize> {
     let own_key = format!("user-collections.{COLLECTION_ID}");
     let live = |x: &Value| x.get(1).map(|r| !r.get("is_deleted").and_then(Value::as_bool).unwrap_or(false)).unwrap_or(false);
@@ -292,7 +292,7 @@ pub fn with_modified(file: &str, key: &str) -> Option<String> {
 
 /// Write a file through a temporary copy beside it, so Steam never finds half of one.
 fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = file.with_extension("recomplauncher-tmp");
+    let tmp = file.with_extension("recompdeck-tmp");
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, file)
 }
@@ -300,7 +300,7 @@ fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Steam's collections file as it was before the launcher first wrote it stays beside it, like the
 /// shortcuts file's backup, so the player's collections can always be put back by hand.
 fn keep_collections_backup(dir: &Path, old: &str) {
-    let backup = dir.join("cloud-storage-namespace-1.json.recomplauncher-backup");
+    let backup = dir.join("cloud-storage-namespace-1.json.recompdeck-backup");
     if !backup.exists() {
         let _ = fs::write(backup, old);
     }
@@ -643,7 +643,7 @@ pub fn want_for(data: &Path, id: &str, name: &str) -> Want {
 }
 
 /// Add to Steam (Steam already closed): written through the sync's own steps, so the game lands in
-/// the RecompLauncher collection, turning Keep Steam in Sync on later finds it already there (no
+/// the RecompDeck collection, turning Keep Steam in Sync on later finds it already there (no
 /// second entry), and the sync takes it out again once it's uninstalled. The accounts written for.
 pub async fn add_game(steam: &Path, data: &Path, want: &Want, art: Vec<(&'static str, Vec<u8>, &'static str)>, icon: String) -> Result<usize, Error> {
     let users = shortcuts::steam_users(steam);
@@ -759,7 +759,7 @@ mod tests {
     use super::*;
 
     fn want(id: &str, name: &str) -> Want {
-        Want { id: id.into(), name: name.into(), exe: r"C:\RL\recomplauncher.exe".into(), launch: format!("--play {id}") }
+        Want { id: id.into(), name: name.into(), exe: r"C:\RL\recompdeck.exe".into(), launch: format!("--play {id}") }
     }
 
     fn file_with(wants: &[Want]) -> Vec<u8> {
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn reads_the_game_a_launch_option_plays() {
         assert_eq!(played_id("--play some-recomp").as_deref(), Some("some-recomp"));
-        assert_eq!(played_id("'run' 'io.github.RecompLauncher' --play cogbox--gow2").as_deref(), Some("cogbox--gow2"));
+        assert_eq!(played_id("'run' 'io.github.RecompDeck' --play cogbox--gow2").as_deref(), Some("cogbox--gow2"));
         assert_eq!(played_id("--bigpicture"), None);
     }
 
@@ -785,7 +785,7 @@ mod tests {
     fn the_launchers_own_entry_and_other_programs_are_not_its_games() {
         let other = vec![("0".to_string(), Node::Map(vec![("AppName".into(), Node::Str("Dolphin".into())), ("Exe".into(), Node::Str("\"dolphin.exe\"".into())), ("LaunchOptions".into(), Node::Str("--play x".into()))]))];
         let mut bytes = shortcuts::write_vdf(&[("shortcuts".to_string(), Node::Map(other))]);
-        bytes = shortcuts::add_shortcut(Some(bytes.as_slice()), "RecompLauncher", r"C:\RL\recomplauncher.exe", r"C:\RL", "--bigpicture", "").0;
+        bytes = shortcuts::add_shortcut(Some(bytes.as_slice()), "RecompDeck", r"C:\RL\recompdeck.exe", r"C:\RL", "--bigpicture", "").0;
         assert!(owned_in(&bytes).is_empty());
     }
 
@@ -859,18 +859,18 @@ mod tests {
     fn a_new_collection_goes_in_at_the_newest_version() {
         let file = r#"[["user-collections.favorite",{"key":"user-collections.favorite","timestamp":1,"value":"{\"id\":\"favorite\",\"name\":\"Favorites\",\"added\":[],\"removed\":[]}","version":"5085"}]]"#;
         let (out, key) = with_collection(file, &[3890861067], &[], 99).unwrap();
-        assert_eq!(key, "user-collections.rl-recomplauncher");
+        assert_eq!(key, "user-collections.rl-recompdeck");
         let list: Vec<Value> = serde_json::from_str(&out).unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!(list[1][1]["version"], "5085");
         let value: Value = serde_json::from_str(list[1][1]["value"].as_str().unwrap()).unwrap();
-        assert_eq!(value, json!({ "id": "rl-recomplauncher", "name": "RecompLauncher", "added": [3890861067u32], "removed": [] }));
+        assert_eq!(value, json!({ "id": "rl-recompdeck", "name": "RecompDeck", "added": [3890861067u32], "removed": [] }));
     }
 
     #[test]
     fn the_collection_keeps_games_the_player_put_in_it() {
-        let value = json!({ "id": "rl-recomplauncher", "name": "RecompLauncher", "added": [5, 7], "removed": [] }).to_string();
-        let file = json!([["user-collections.rl-recomplauncher", { "key": "user-collections.rl-recomplauncher", "timestamp": 1, "value": value, "version": "10" }]]).to_string();
+        let value = json!({ "id": "rl-recompdeck", "name": "RecompDeck", "added": [5, 7], "removed": [] }).to_string();
+        let file = json!([["user-collections.rl-recompdeck", { "key": "user-collections.rl-recompdeck", "timestamp": 1, "value": value, "version": "10" }]]).to_string();
         let (out, _) = with_collection(&file, &[9], &[7], 2).unwrap();
         let list: Vec<Value> = serde_json::from_str(&out).unwrap();
         let value: Value = serde_json::from_str(list[0][1]["value"].as_str().unwrap()).unwrap();
@@ -879,14 +879,14 @@ mod tests {
 
     #[test]
     fn an_up_to_date_collection_is_not_written() {
-        let value = json!({ "id": "rl-recomplauncher", "name": "RecompLauncher", "added": [5], "removed": [] }).to_string();
-        let file = json!([["user-collections.rl-recomplauncher", { "key": "user-collections.rl-recomplauncher", "timestamp": 1, "value": value, "version": "10" }]]).to_string();
+        let value = json!({ "id": "rl-recompdeck", "name": "RecompDeck", "added": [5], "removed": [] }).to_string();
+        let file = json!([["user-collections.rl-recompdeck", { "key": "user-collections.rl-recompdeck", "timestamp": 1, "value": value, "version": "10" }]]).to_string();
         assert_eq!(with_collection(&file, &[5], &[], 2), None);
     }
 
     #[test]
-    fn a_collection_the_player_named_recomplauncher_is_used() {
-        let value = json!({ "id": "uc-abc", "name": "RecompLauncher", "added": [], "removed": [] }).to_string();
+    fn a_collection_the_player_named_recompdeck_is_used() {
+        let value = json!({ "id": "uc-abc", "name": "RecompDeck", "added": [], "removed": [] }).to_string();
         let file = json!([["user-collections.uc-abc", { "key": "user-collections.uc-abc", "timestamp": 1, "value": value, "version": "10" }]]).to_string();
         let (out, key) = with_collection(&file, &[5], &[], 2).unwrap();
         assert_eq!(key, "user-collections.uc-abc");
@@ -900,24 +900,24 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         keep_collections_backup(&d, "the player's own");
         keep_collections_backup(&d, "after the launcher wrote");
-        assert_eq!(fs::read_to_string(d.join("cloud-storage-namespace-1.json.recomplauncher-backup")).unwrap(), "the player's own");
+        assert_eq!(fs::read_to_string(d.join("cloud-storage-namespace-1.json.recompdeck-backup")).unwrap(), "the player's own");
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn the_changed_collection_is_marked_for_upload_once() {
-        let once = with_modified("[]", "user-collections.rl-recomplauncher").unwrap();
-        assert_eq!(once, r#"["user-collections.rl-recomplauncher"]"#);
-        assert_eq!(with_modified(&once, "user-collections.rl-recomplauncher"), None);
+        let once = with_modified("[]", "user-collections.rl-recompdeck").unwrap();
+        assert_eq!(once, r#"["user-collections.rl-recompdeck"]"#);
+        assert_eq!(with_modified(&once, "user-collections.rl-recompdeck"), None);
     }
 
     fn with_launcher_entry(bytes: &[u8]) -> Vec<u8> {
-        shortcuts::add_shortcut(Some(bytes), "RecompLauncher", r"C:\RL\recomplauncher.exe", r"C:\RL", "--bigpicture", "").0
+        shortcuts::add_shortcut(Some(bytes), "RecompDeck", r"C:\RL\recompdeck.exe", r"C:\RL", "--bigpicture", "").0
     }
 
     fn collection_file(added: &[u32]) -> String {
-        let value = json!({ "id": "rl-recomplauncher", "name": "RecompLauncher", "added": added, "removed": [] }).to_string();
-        json!([["user-collections.rl-recomplauncher", { "key": "user-collections.rl-recomplauncher", "timestamp": 1, "value": value, "version": "10" }]]).to_string()
+        let value = json!({ "id": "rl-recompdeck", "name": "RecompDeck", "added": added, "removed": [] }).to_string();
+        json!([["user-collections.rl-recompdeck", { "key": "user-collections.rl-recompdeck", "timestamp": 1, "value": value, "version": "10" }]]).to_string()
     }
 
     #[test]
@@ -933,7 +933,7 @@ mod tests {
         let bytes = with_launcher_entry(&file_with(&[want("a", "A")]));
         let ours = all_of_ours(&entries(Some(bytes.as_slice())).unwrap(), &|_| None, true);
         assert_eq!(ours.len(), 2);
-        assert_eq!(ours[1].name, "RecompLauncher");
+        assert_eq!(ours[1].name, "RecompDeck");
         assert!(ours[1].id.is_empty());
     }
 
@@ -955,7 +955,7 @@ mod tests {
     #[test]
     fn an_emptied_collection_is_deleted() {
         let (out, key) = collection_without(&collection_file(&[5, 7]), &[5, 7], 99).unwrap();
-        assert_eq!(key, "user-collections.rl-recomplauncher");
+        assert_eq!(key, "user-collections.rl-recompdeck");
         let list: Vec<Value> = serde_json::from_str(&out).unwrap();
         assert_eq!(list[0][1], json!({ "key": key, "timestamp": 99, "is_deleted": true, "version": "10" }));
     }
@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn an_already_deleted_collection_is_left_alone() {
-        let file = json!([["user-collections.rl-recomplauncher", { "key": "user-collections.rl-recomplauncher", "timestamp": 1, "is_deleted": true, "version": "10" }]]).to_string();
+        let file = json!([["user-collections.rl-recompdeck", { "key": "user-collections.rl-recompdeck", "timestamp": 1, "is_deleted": true, "version": "10" }]]).to_string();
         assert_eq!(collection_without(&file, &[5], 99), None);
     }
 }

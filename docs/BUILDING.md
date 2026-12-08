@@ -1,4 +1,4 @@
-# Building RecompLauncher
+# Building RecompDeck
 
 The launcher is a [Tauri](https://tauri.app) app: a Rust core (`src-tauri/`) and a window made of
 plain HTML, CSS and JavaScript (`ui/`).
@@ -26,7 +26,7 @@ npm run build      # installer for this system
 ```
 
 On Windows, `npm run build` makes the installer in `src-tauri/target/release/bundle/nsis/`. The
-released installer also has RecompLauncher's own install screens; to add them, install
+released installer also has RecompDeck's own install screens; to add them, install
 [NSIS](https://nsis.sourceforge.io) (with its folder on your PATH) and run `python tools/brand-installer.py src-tauri/target/release`
 after the build.
 
@@ -34,7 +34,7 @@ after the build.
 
 Use `bash tools/build-arch-package.sh --noconfirm` to build a native pacman package
 from this checkout. The result is in `dist/arch/`; install it with
-`sudo pacman -U dist/arch/recomplauncher-0.90.0beta.42-1-x86_64.pkg.tar.zst`.
+`sudo pacman -U dist/arch/recompdeck-0.90.0beta.42-1-x86_64.pkg.tar.zst`.
 See [the Arch packaging guide](../packaging/arch/README.md) for dependencies,
 version spelling, rebuilding and updates. The Arch CI job also adds this format
 to release drafts. Flatpak has its own [build guide](../packaging/flatpak/README.md).
@@ -87,7 +87,7 @@ release; games should keep player data outside their signed bundle.
 The launcher updates itself on Mac from the release's DMG: Update Now downloads it, checks its
 `sha256`, mounts it read-only, checks that the app inside is the version on offer and that its
 ad hoc signature verifies (an app that fails either check is refused), swaps it in for the running
-RecompLauncher.app and opens it again. The previous app is kept aside until the new one has run
+RecompDeck.app and opens it again. The previous app is kept aside until the new one has run
 for 20 seconds; if the new one crashes or macOS stops it before then, the previous one is put
 back and opens, and it tells the player the update didn't start. Twice from the same file and
 that update isn't offered again. When the running app's folder can't be written (it runs
@@ -135,7 +135,7 @@ Set `RL_API` to point the launcher somewhere other than recomplauncher.com, for 
 
 ### Testing a build with an agent
 
-Start the launcher with `RECOMPLAUNCHER_TEST_CONTROL` set to a token of your own, and an MCP client
+Start the launcher with `RECOMPDECK_TEST_CONTROL` set to a token of your own, and an MCP client
 (an AI agent, or a script) can drive it: see [TEST-CONTROL.md](TEST-CONTROL.md). It's off otherwise.
 
 ## Android (test builds)
@@ -162,14 +162,14 @@ The release build is optimized and stripped (about a third of the old debug buil
 builds sign it with the machine's debug key (`build.gradle.kts`); the workflow keeps that key
 between runs, so a new test APK installs over the last one.
 
-Releases (from 0.95 Beta 1) are signed with RecompLauncher's own key instead: `release.yml` passes it
+Releases (from 0.95 Beta 1) are signed with RecompDeck's own key instead: `release.yml` passes it
 in as `RL_ANDROID_KEYSTORE` (from the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`
-secrets; alias `recomplauncher`, key password the same as the keystore's). Android only installs
+secrets; alias `recompdeck`, key password the same as the keystore's). Android only installs
 an update signed with the same key as the installed app, so that key never changes. A test APK
 and a release are signed differently: going from one to the other means uninstalling first.
 Each release's `versionCode` is made from its version so it always goes up: 0.95.0-beta.1 is
 9500001, 0.95.0-beta.2 is 9500002, 0.95.0 is 9500999. The release APK is
-`RecompLauncher_<version>_arm64.apk`.
+`RecompDeck_<version>_arm64.apk`.
 
 On Android there's no desktop view. There are two layouts instead:
 
@@ -204,7 +204,7 @@ On Android there's no desktop view. There are two layouts instead:
   The launcher's window opens before the core has finished starting, so the first `get_state` can
   come too early on a slow phone or emulator: app.js asks again for a few seconds. Settings that
   never came in are never written back (`S.settingsMissing`): a half-empty copy would be refused.
-  Home's top left shows the RecompLauncher mark and name. Held sideways, the search and profile
+  Home's top left shows the RecompDeck mark and name. Held sideways, the search and profile
   buttons sit right above the side bar, and on a wide screen Settings lays its boxes out in two
   columns and the account page puts the profile beside its settings (cloud space, Back Up Every
   Game, this phone's name for its save copies, and shortcuts).
@@ -243,7 +243,7 @@ On Android there's no desktop view. There are two layouts instead:
   your saves (All files access), Games already on this phone, the two sharing switches, the account
   (sign-in opens the browser), done. No language step (the phone's) and no "how will you play". Big
   Picture on a TV or with a controller skips it.
-  Installing: Android must allow RecompLauncher to install apps. Before anything downloads,
+  Installing: Android must allow RecompDeck to install apps. Before anything downloads,
   `startInstall` asks `android_install_allowed`; when it isn't allowed a sheet offers Android's
   page, and the install carries on by itself when the player comes back allowed (`droidInstallGate`).
   Accessibility: **Bold text** (`phone_bold`: the text face points at heavier font files,
@@ -369,7 +369,7 @@ All files access is allowed, the launcher looks through shared storage (every fo
 and hidden ones) for game files, and matches them to the Android list's games the way the PC's
 Your Games are matched (`phone_copies.rs` on `roms.rs`; `android_copies`, the last look kept in
 `cache/phone-copies.json`). The files it finds are offered in Android's file picker under
-RecompLauncher (`CopiesProvider.kt`, a `DocumentsProvider`), read-only and straight from where they
+RecompDeck (`CopiesProvider.kt`, a `DocumentsProvider`), read-only and straight from where they
 are; only the picker can list them, and a game gets the one file the player picks. A game's page
 shows its copy, and a game whose project sets up the player's copy on PC (the catalog's
 `support.easy_setup`) says it needs one until it's found, with Look Again (or Allow Access).
@@ -388,7 +388,7 @@ the app the store checked (`android_package`, and the SHA-256 of its signing cer
 (`src-tauri/src/android.rs`, `ApkPlugin.kt`). Play opens the app, and Uninstall asks Android to
 remove it. The Library follows what's installed on the device: it's checked at start and whenever
 the launcher comes back to the front, so a game installed or removed outside the launcher shows
-right. The first install asks the player to let RecompLauncher install apps.
+right. The first install asks the player to let RecompDeck install apps.
 
 The Android workflow (`.github/workflows/android.yml`) builds the same APK on GitHub when the
 Android parts change, or when run by hand, and keeps it for a week (time to put it on a phone). It also opens the APK on an
@@ -427,7 +427,7 @@ label, so moving a job to a newer runner does not change them. The workflow alon
 - `src-tauri/src/roms.rs` finds the player's own games in their folders.
 - `src-tauri/src/shortcuts.rs` makes desktop shortcuts and Steam entries.
 - `src-tauri/src/pads.rs` reads controllers through SDL 3 on every system, even while a game is in
-  front. A `gamecontrollerdb.txt` in the launcher's data folder (`com.recomplauncher.app` in the
+  front. A `gamecontrollerdb.txt` in the launcher's data folder (`com.recompdeck.app` in the
   system's app data folder, or `data` beside the program in portable mode) adds SDL mappings for
   controllers SDL doesn't know.
 - `src-tauri/src/media.rs` keeps cover art on disk and copies screenshots to the clipboard.

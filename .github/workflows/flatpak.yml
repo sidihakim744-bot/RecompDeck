@@ -40,7 +40,7 @@ jobs:
           # The release manifest fetches a tagged commit; here the build uses this checkout.
           python3 - <<'PY'
           import yaml
-          p = "com.recomplauncher.RecompLauncher.yml"
+          p = "com.recompdeck.RecompDeck.yml"
           m = yaml.safe_load(open(p))
           mod = m["modules"][-1]
           mod["sources"][0] = {"type": "dir", "path": "../.."}
@@ -59,10 +59,10 @@ jobs:
 
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: RecompLauncher.flatpak
+          bundle: RecompDeck.flatpak
           manifest-path: packaging/flatpak/ci-manifest.yml
           # Reused while the crates and the manifest stay the same.
-          cache-key: flatpak-builder-${{ hashFiles('src-tauri/Cargo.lock', 'packaging/flatpak/com.recomplauncher.RecompLauncher.yml') }}
+          cache-key: flatpak-builder-${{ hashFiles('src-tauri/Cargo.lock', 'packaging/flatpak/com.recompdeck.RecompDeck.yml') }}
           restore-cache: true
 
       # Flathub's own checks. Only errors fail it (the release's missing commit is a warning).
@@ -74,7 +74,7 @@ jobs:
         run: |
           flatpak install -y --noninteractive flathub org.flatpak.Builder
           cd packaging/flatpak
-          out=$(flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest com.recomplauncher.RecompLauncher.yml) || true
+          out=$(flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest com.recompdeck.RecompDeck.yml) || true
           echo "$out"
           printf '%s' "$out" | python3 -c '
           import json, sys
@@ -85,7 +85,7 @@ jobs:
           sys.exit(1 if [e for e in errors if e != "appid-url-not-reachable"] else 0)
           '
           rc=0
-          out=$(flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream com.recomplauncher.RecompLauncher.metainfo.xml 2>&1) || rc=$?
+          out=$(flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream com.recompdeck.RecompDeck.metainfo.xml 2>&1) || rc=$?
           echo "$out"
           if [ "$rc" -ne 0 ]; then
             if ! printf '%s\n' "$out" | grep -q 'url-not-reachable' || printf '%s\n' "$out" | grep -E '^[EW]: ' | grep -vq 'url-not-reachable'; then exit "$rc"; fi

@@ -1,6 +1,6 @@
 //! Where the launcher's server is, and how gently it's asked.
 //!
-//! Every request to the RecompLauncher server goes through `send`. When a site answers with
+//! Every request to the RecompDeck server goes through `send`. When a site answers with
 //! trouble (no answer, a timeout, 403, 408, 429 or a 5xx), the launcher stops asking that site for
 //! a while: 30 seconds at first, doubling up to an hour, with a random part so launchers don't all
 //! come back at the same moment. A Retry-After from the site is respected. While a site is resting,
@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-/// The RecompLauncher server: the list, release info, accounts, cloud saves, logs and stats. Move
+/// The RecompDeck server: the list, release info, accounts, cloud saves, logs and stats. Move
 /// the API to its own address (api.recomplauncher.com, say) by changing this one line.
 pub const API_BASE: &str = "https://recomplauncher.com";
 
@@ -763,7 +763,7 @@ fn redirects() -> reqwest::redirect::Policy {
 /// asks the server over Encrypted Client Hello (ech.rs) is the same in everything but its TLS.
 pub fn client_builder() -> reqwest::ClientBuilder {
     with_proxy(reqwest::Client::builder())
-        .user_agent(concat!("RecompLauncher/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("RecompDeck/", env!("CARGO_PKG_VERSION")))
         .redirect(redirects())
         // Slow DNS or a busy mobile connection can take a while to connect.
         .connect_timeout(Duration::from_secs(15))
@@ -775,7 +775,7 @@ pub fn client_builder() -> reqwest::ClientBuilder {
 fn hop_client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
-        let b = with_proxy(reqwest::Client::builder()).user_agent(concat!("RecompLauncher/", env!("CARGO_PKG_VERSION")));
+        let b = with_proxy(reqwest::Client::builder()).user_agent(concat!("RecompDeck/", env!("CARGO_PKG_VERSION")));
         b.redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(15)).build().unwrap_or_default()
     })
 }

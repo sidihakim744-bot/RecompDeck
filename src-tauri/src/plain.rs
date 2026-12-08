@@ -46,7 +46,7 @@ fn keeps_programs(dir: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicU64, Ordering};
     static TRIES: AtomicU64 = AtomicU64::new(0);
-    let name = format!(".recomplauncher-drive-test-{}-{}", std::process::id(), TRIES.fetch_add(1, Ordering::Relaxed));
+    let name = format!(".recompdeck-drive-test-{}-{}", std::process::id(), TRIES.fetch_add(1, Ordering::Relaxed));
     let file = dir.join(&name);
     let link = dir.join(format!("{name}-link"));
     let tried = || -> std::io::Result<bool> {

@@ -18,8 +18,8 @@ test('What\'s New gets a TV-sized window in TV mode', () => {
   assert.match(tvCss, /body\.tv-on \.modal:has\(\.whatsnew\)\{width:min\(1040px,88vw\)\}/);
 });
 
-test('the way out on Home offers Quit RecompLauncher', () => {
-  assert.match(tvJs, /label: t\('Quit RecompLauncher'\), icon: 'close', run: \(\) => invoke\('quit_launcher'\)/);
+test('the way out on Home offers Quit RecompDeck', () => {
+  assert.match(tvJs, /label: t\('Quit RecompDeck'\), icon: 'close', run: \(\) => invoke\('quit_launcher'\)/);
 });
 
 test('the quit command is registered with the window', () => {

@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-If you find a security issue in RecompLauncher or recomplauncher.com, please don't post it in Issues. Report it privately here instead:
+If you find a security issue in RecompDeck or recomplauncher.com, please don't post it in Issues. Report it privately here instead:
 
 https://github.com/elripalda/RecompLauncher/security/advisories/new
 
@@ -14,7 +14,7 @@ Fixes go into the latest beta. Please update before reporting.
 
 ## How downloads are checked
 
-- RecompLauncher doesn't host any games or game files. Every download comes straight from the developer's own GitHub or GitLab release.
+- RecompDeck doesn't host any games or game files. Every download comes straight from the developer's own GitHub or GitLab release.
 - New submissions and every new release of a listed game are scanned on VirusTotal. Files too big for VirusTotal are scanned with ClamAV.
 - A release from a developer who isn't verified is held until its scan is done. Anything flagged by several engines stays held until I check it by hand.
 - Releases are checked for files that look like game data, and those don't get listed.

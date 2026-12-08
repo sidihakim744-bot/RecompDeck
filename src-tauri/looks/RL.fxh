@@ -1,5 +1,5 @@
-// RecompLauncher looks: shared bits.
-// Part of RecompLauncher (GPL-3.0-or-later). https://recomplauncher.com
+// RecompDeck looks: shared bits.
+// Part of RecompDeck (GPL-3.0-or-later). https://recomplauncher.com
 
 #pragma once
 

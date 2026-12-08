@@ -18,8 +18,8 @@ test('the launcher\'s own words are still in Title Case', () => {
 });
 
 test('a Linux log path stays as it is', () => {
-  const shown = 'From /home/ruben/.local/share/RecompLauncher/logs/game.log';
-  assert.equal(titleCase()(shown), 'From /home/ruben/.local/share/RecompLauncher/logs/game.log');
+  const shown = 'From /home/ruben/.local/share/RecompDeck/logs/game.log';
+  assert.equal(titleCase()(shown), 'From /home/ruben/.local/share/RecompDeck/logs/game.log');
 });
 
 test('a Windows path stays as it is', () => {

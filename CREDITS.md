@@ -2,7 +2,7 @@
 
 ## The recomps
 
-Every game in RecompLauncher is made by its own developer, and all the credit for the games goes to them. Each game's page links to the developer's GitHub, with their license and their own credits.
+Every game in RecompDeck is made by its own developer, and all the credit for the games goes to them. Each game's page links to the developer's GitHub, with their license and their own credits.
 
 ## Contributors
 
@@ -25,4 +25,4 @@ The launcher can set up and use these. Each belongs to its own project and keeps
 - [SteamGridDB](https://www.steamgriddb.com) for cover art, with your own API key
 - [LaunchBox](https://www.launchbox-app.com) for the box art, logos, backgrounds and descriptions your own LaunchBox saved, read from its folder on your PC
 
-RecompLauncher isn't affiliated with or endorsed by any game's makers or platform holders.
+RecompDeck isn't affiliated with or endorsed by any game's makers or platform holders.

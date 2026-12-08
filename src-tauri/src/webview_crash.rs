@@ -251,20 +251,20 @@ fn shown(w: &tauri::WebviewWindow) -> crate::Shown {
 /// Why the window went away, and how to bring it back. The page is dead, so a plain system
 /// message, not the launcher's own.
 fn tell_player(app: &AppHandle) {
-    let back = if app.tray_by_id("main").is_some() { "Open RecompLauncher from its tray icon to try again." } else { "Start RecompLauncher again to try again." };
-    let text = format!("RecompLauncher's window kept stopping, so it wasn't opened again. Downloads and games keep going.\n\n{}\n\n{back}", cause());
+    let back = if app.tray_by_id("main").is_some() { "Open RecompDeck from its tray icon to try again." } else { "Start RecompDeck again to try again." };
+    let text = format!("RecompDeck's window kept stopping, so it wasn't opened again. Downloads and games keep going.\n\n{}\n\n{back}", cause());
     #[cfg(windows)]
     std::thread::spawn(move || {
         use windows::core::{HSTRING, PCWSTR};
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND};
-        let (text, caption) = (HSTRING::from(text), HSTRING::from("RecompLauncher"));
+        let (text, caption) = (HSTRING::from(text), HSTRING::from("RecompDeck"));
         // SAFETY: both strings end with a zero and live until the call returns.
         unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
     });
     #[cfg(target_os = "linux")]
     {
         use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-        app.dialog().message(text).title("RecompLauncher").kind(MessageDialogKind::Warning).show(|_| {});
+        app.dialog().message(text).title("RecompDeck").kind(MessageDialogKind::Warning).show(|_| {});
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = text;

@@ -47,9 +47,9 @@ jobs:
       - name: Verify installation in the container
         run: |
           pacman -U --noconfirm dist/arch/*.pkg.tar.zst
-          ldd /usr/bin/recomplauncher > /tmp/recomplauncher-libraries.txt
-          cat /tmp/recomplauncher-libraries.txt
-          if grep -q 'not found' /tmp/recomplauncher-libraries.txt; then exit 1; fi
+          ldd /usr/bin/recompdeck > /tmp/recompdeck-libraries.txt
+          cat /tmp/recompdeck-libraries.txt
+          if grep -q 'not found' /tmp/recompdeck-libraries.txt; then exit 1; fi
 
       - name: Upload package
         if: inputs.upload || github.event_name == 'workflow_dispatch'

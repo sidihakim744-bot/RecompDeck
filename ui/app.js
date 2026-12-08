@@ -1,6 +1,6 @@
 'use strict';
-// RecompLauncher's window. Everything it shows comes from the Rust side (src-tauri/src/lib.rs):
-// the RecompLauncher catalog, each game's GitHub releases, and what's installed. Long jobs report back
+// RecompDeck's window. Everything it shows comes from the Rust side (src-tauri/src/lib.rs):
+// the RecompDeck catalog, each game's GitHub releases, and what's installed. Long jobs report back
 // through two events: `install` (download progress) and `game` (a game started or closed).
 
 const T = window.__TAURI__;
@@ -49,7 +49,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // A translated sentence with markup in its gaps: the text is escaped, the values (already HTML) go in as they are.
 const htmlFill = (s, v) => esc(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? (typeof v[k] === 'number' ? fmtNum(v[k]) : String(v[k])) : m));
-// The RecompLauncher Discord (the catalog can name a newer invite).
+// The RecompDeck Discord (the catalog can name a newer invite).
 const discordUrl = () => { const u = (S.cat && S.cat.site && S.cat.site.discord) || ''; return /^https:\/\//.test(u) ? u : 'https://discord.gg/FUzqGM2cvf'; };
 const webUrl = (u) => (!u ? '' : /^(https?:|data:)/.test(u) ? u : S.site + (u[0] === '/' ? '' : '/') + u);
 // A cover at the size a tile shows it: the site's smaller copy (its thumb.php, the same one the
@@ -689,7 +689,7 @@ async function checkLauncher(btn) {
   if (v) { el.remove(); return document.body.classList.contains('tv-on') ? updateToast(v) : updateStart(v); }
   el.classList.add('found');
   el.classList.toggle('bad', bad);
-  el.innerHTML = bad ? `<span>${esc(t('Couldn\'t check for updates right now.'))}</span>` : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>${esc(t('You have the newest RecompLauncher.'))}</span>`;
+  el.innerHTML = bad ? `<span>${esc(t('Couldn\'t check for updates right now.'))}</span>` : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>${esc(t('You have the newest RecompDeck.'))}</span>`;
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 3600);
 }
 const fail = (e) => toast(t(String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, '')), true);
@@ -835,7 +835,9 @@ function fitTitles(root = document) {
 // ---------- the catalog ----------
 const all = () => (S.cat ? S.cat.apps : []);
 // Discover and Home list the catalog's recomps; ones the player added by link live in their Library.
-const visible = () => { const hid = hiddenSet(); return all().filter((a) => !a.custom && !(S.settings.hide_ai && isAI(a)) && !hid.has(a.id)); };
+// Games you added yourself stay out of the Catalog, except the ones from a download source: those
+// are its games, and the badge says where they came from.
+const visible = () => { const hid = hiddenSet(); return all().filter((a) => (!a.custom || !!a.source) && !(S.settings.hide_ai && isAI(a)) && !hid.has(a.id)); };
 // Games the player hid from Discover and Home (a game's versions all go together). Their Library
 // entries and pages stay; Settings → Discover shows them again.
 const HID = { src: null, set: new Set() };
@@ -1320,7 +1322,9 @@ function stateNote(a) {
 function poster(a, mine, inst, wide, w, rank, move) {
   const st = status(a), job = S.jobs[a.id];
   const own = !S.library[a.id] && S.owned[a.id];
-  const badge = S.missing && S.missing.has(a.id) ? `<span class="badge tr miss">${esc(t('Missing'))}</span>`
+  const co = cardOpts();
+  // The status badges can be turned off (Settings → Appearance); a missing game's never is.
+  const badge = !co.status && !(S.missing && S.missing.has(a.id)) ? '' : S.missing && S.missing.has(a.id) ? `<span class="badge tr miss">${esc(t('Missing'))}</span>`
     : st === 'update' ? `<span class="badge tr">${esc(t('Update'))}</span>`
     : st === 'running' ? `<span class="badge tr">${esc(t('Playing'))}</span>`
     : st === 'uninstalling' ? `<span class="badge tr">${esc(t('Uninstalling…'))}</span>`
@@ -1328,7 +1332,9 @@ function poster(a, mine, inst, wide, w, rank, move) {
         : st === 'installed' && !mine ? `<span class="badge tl">${esc(t('Installed'))}</span>`
           : !S.library[a.id] && isSaved(a.id) && !mine ? `<span class="badge tl lib">${esc(t('In Library'))}</span>`
             : own ? `<span class="badge tl">${esc(t('You have it'))}</span>` : '';
-  const lb = S.library[a.id] && S.library[a.id].local ? `<span class="badge tl dev">${esc(S.library[a.id].tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '';
+  // A game from a download source wears its source's name, so it's clear where it came from.
+  const lb = (S.library[a.id] && S.library[a.id].local ? `<span class="badge tl dev">${esc(S.library[a.id].tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '')
+    + (a.source && co.source ? `<span class="badge tl src"${/^#[0-9a-f]{6}$/i.test(a.source_color || '') ? ` style="color:${esc(a.source_color)};border-color:${esc(a.source_color)}66"` : ''}>${esc(a.source)}</span>` : '');
   // Easy Setup on turnkey recomps. Setup Required only on a game in the player's Library, as a to-do.
   const prog = job ? `<span class="bar-p"><i data-prog-bar="${esc(a.id)}" style="width:${pct(job)}%"></i></span>` : '';
   const vg = !mine && !prog && verGroup(a);
@@ -1532,7 +1538,8 @@ function actions(a, size = 'big', { want = false } = {}) {
     // Easy Setup games say so: one press installs it and asks for the player's copy. The size is
     // on the game page (Size), not on the button. Locate Installed is a square button like "…",
     // its name in the tooltip.
-    default: return (isSaved(a.id) ? (turnkey(a) ? b('main easy', 'install', esc(t('Easy Setup')), DISC_S.replace(/14/g, '18')) : b('main', 'install', esc(t('Install')), DOWN)) : b('main', 'addlib', esc(t('Add to Library')), PLUS, wants())) + (needsSetup(a) && size === 'big' ? b('warn-o', 'setupreq', esc(t('Setup Required')), WRENCH) : '') + (size === 'big' && !a.custom ? `<button type="button" class="${sq}" data-act="have-it" data-id="${id}" aria-label="${esc(t('Locate Installed'))}" title="${esc(t('Locate Installed'))}">${FOLDER_OPEN}</button>` : '') + more;
+    // A source game installs straight away: the source is where it comes from, so it needs no saving first.
+    default: return (isSaved(a.id) || a.source ? (turnkey(a) && !a.source ? b('main easy', 'install', esc(t('Easy Setup')), DISC_S.replace(/14/g, '18')) : b('main', 'install', esc(t('Install')), DOWN)) : b('main', 'addlib', esc(t('Add to Library')), PLUS, wants())) + (needsSetup(a) && size === 'big' ? b('warn-o', 'setupreq', esc(t('Setup Required')), WRENCH) : '') + (size === 'big' && !a.custom ? `<button type="button" class="${sq}" data-act="have-it" data-id="${id}" aria-label="${esc(t('Locate Installed'))}" title="${esc(t('Locate Installed'))}">${FOLDER_OPEN}</button>` : '') + more;
   }
 }
 
@@ -1540,17 +1547,17 @@ function actions(a, size = 'big', { want = false } = {}) {
 const SUP_KEYS = { easy_setup: '`game` and `start`', settings: '`config` and `settings`', prepare: '`prepare`', verified: '`dumps`, `check.ids` or `check.nup_build_id` on the `game` input (or the first disc)', saves: '`saves`' };
 // The issue's text, in English for the developer: the one ask, then the links that do the work.
 function supportIssue(ask) {
-  const lines = ['Hi! I play this through RecompLauncher.', ''];
+  const lines = ['Hi! I play this through RecompDeck.', ''];
   if (ask.kind === 'repo') lines.push('Your repo has a `recomplauncher.json`, but your releases don\'t include it yet, so players don\'t get it. Could you put it at the top of your next release zip, next to the executable?');
   if (ask.kind === 'broken') {
-    lines.push(`RecompLauncher can't read the \`recomplauncher.json\` in ${ask.game} ${ask.version}, so it skips the whole file: no Easy Setup, settings or save backups from it. The game still installs and plays as it is.`, '');
+    lines.push(`RecompDeck can't read the \`recomplauncher.json\` in ${ask.game} ${ask.version}, so it skips the whole file: no Easy Setup, settings or save backups from it. The game still installs and plays as it is.`, '');
     lines.push(`The problem: ${ask.error}`, '');
-    lines.push('To check a fix before you release it, turn on Developer tools in RecompLauncher (Settings → Developers) and add your build: its Developer tab reads the file and marks problems in red.');
+    lines.push('To check a fix before you release it, turn on Developer tools in RecompDeck (Settings → Developers) and add your build: its Developer tab reads the file and marks problems in red.');
   }
-  if (ask.kind === 'none') lines.push('Could you add a `recomplauncher.json` to your releases? Then RecompLauncher sets the game up from the player\'s copy, shows its settings and backs up its saves.');
+  if (ask.kind === 'none') lines.push('Could you add a `recomplauncher.json` to your releases? Then RecompDeck sets the game up from the player\'s copy, shows its settings and backs up its saves.');
   if (ask.kind === 'gaps' || ask.kind === 'ours') {
     lines.push('Your `recomplauncher.json` already does a lot. These would finish it:');
-    for (const r of ask.todo) lines.push(`- ${r.name}: ${SUP_KEYS[r.k]}${r.s === 'l' ? ' (RecompLauncher fills this in for now)' : ''}`);
+    for (const r of ask.todo) lines.push(`- ${r.name}: ${SUP_KEYS[r.k]}${r.s === 'l' ? ' (RecompDeck fills this in for now)' : ''}`);
   }
   if (ask.kind === 'verify') lines.push('Your game already gets its setup from your own `recomplauncher.json`. Thank you!');
   lines.push('');
@@ -1564,8 +1571,8 @@ function supportIssue(ask) {
 // A new issue on the recomp's own page, asking for what Launcher Support says is missing. Opened for
 // the player to send themselves; nothing is sent from here.
 function askSupportUrl(a, ask) {
-  const titles = { verify: 'RecompLauncher: verify as the developer', broken: `RecompLauncher can't read recomplauncher.json in ${ask.version}` };
-  const title = titles[ask.kind] || 'RecompLauncher support';
+  const titles = { verify: 'RecompDeck: verify as the developer', broken: `RecompDeck can't read recomplauncher.json in ${ask.version}` };
+  const title = titles[ask.kind] || 'RecompDeck support';
   const body = supportIssue(ask);
   if (isSF(a.repo)) return repoIssues(a.repo);
   if (isLab(a.repo)) return `${repoHome(a.repo)}/-/issues/new?issue[title]=${encodeURIComponent(title)}&issue[description]=${encodeURIComponent(body)}`;
@@ -1587,9 +1594,9 @@ function supportSource(a, core, sup) {
   return '';
 }
 // Each feature's state, as the core says (game_support / support_local): 'p' the project's own
-// file, 'l' RecompLauncher (our profile, or a part it fills in), '' nobody yet, 'na' a setup step
+// file, 'l' RecompDeck (our profile, or a part it fills in), '' nobody yet, 'na' a setup step
 // the project's own file leaves out (not needed, so not shown). Save folders the catalog names
-// itself are RecompLauncher's too. Verified Copies is only the core's answer: the catalog's
+// itself are RecompDeck's too. Verified Copies is only the core's answer: the catalog's
 // copy_ids help the game scanner, but don't count as a copy check (#914).
 function supportStates(a, core, source) {
   const own = source === 'own';
@@ -1604,17 +1611,17 @@ function supportStates(a, core, source) {
     saves: or('saves', named(a.saves)),
   };
 }
-// Launcher Support, a box on Overview under Before You Play: what RecompLauncher can do for this
-// recomp, and whether the project's own recomplauncher.json or RecompLauncher makes each part work.
+// Launcher Support, a box on Overview under Before You Play: what RecompDeck can do for this
+// recomp, and whether the project's own recomplauncher.json or RecompDeck makes each part work.
 // Only the core's answer (supOf): the window never works it out from the files itself.
 const SUP_TIP = {
   p: N_('From the project: its own recomplauncher.json sets this up.'),
-  l: N_('From RecompLauncher: the launcher does this for the game.'),
-  '': N_('Not yet: neither the project nor RecompLauncher does this.'),
+  l: N_('From RecompDeck: the launcher does this for the game.'),
+  '': N_('Not yet: neither the project nor RecompDeck does this.'),
   players: N_('From players: handheld players say it runs well.'),
   unrated: N_('Not yet: no handheld player has rated it.'),
 };
-const SUP_FULL_TIP = N_('Full Support: everything RecompLauncher can do here is set up by the project\'s own file. The handheld rating comes from players, so it doesn\'t count.');
+const SUP_FULL_TIP = N_('Full Support: everything RecompDeck can do here is set up by the project\'s own file. The handheld rating comes from players, so it doesn\'t count.');
 const SUP_GIT = '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-10.5 5.6"/>';
 // The Ask box, most important first: no file that reaches players, a feature nobody does, features
 // we fill in for them, then only the verification. Null when there's nothing to ask.
@@ -1632,10 +1639,10 @@ function supportAsk(a, source, rows) {
   if (source === 'repo') return { ...base, kind: 'repo', text: verified ? tf('{who}\'s repo has a setup file, but their releases don\'t include it yet. Ask them to add it to their next release.', { who }) : tf('{who}\'s repo has a setup file, but their releases don\'t include it yet. Ask them to add it to their next release, and to sign up as a developer and verify.', { who }) };
   // Not read yet: nothing is known to be missing, so there's nothing to ask for.
   if (source === 'unchecked') return null;
-  if (source !== 'own') return { ...base, kind: 'none', text: verified ? t('Ask the developer to add RecompLauncher support.') : t('Ask the developer to add RecompLauncher support, and to sign up as a developer and verify.') };
+  if (source !== 'own') return { ...base, kind: 'none', text: verified ? t('Ask the developer to add RecompDeck support.') : t('Ask the developer to add RecompDeck support, and to sign up as a developer and verify.') };
   if (gaps.length) return { ...base, kind: 'gaps', text: verified ? t('Is a feature missing? Ask the developer to add it.') : t('Is a feature missing? Ask the developer to add it, and to sign up as a developer and verify.') };
   const features = listOf(filled.map((r) => t(r.name)));
-  if (filled.length) return { ...base, kind: 'ours', text: verified ? tf('RecompLauncher fills in {features} for this game. Ask the developer to add this to their own file for Full Support.', { features }) : tf('RecompLauncher fills in {features} for this game. Ask the developer to add this to their own file for Full Support, and to sign up as a developer and verify.', { features }) };
+  if (filled.length) return { ...base, kind: 'ours', text: verified ? tf('RecompDeck fills in {features} for this game. Ask the developer to add this to their own file for Full Support.', { features }) : tf('RecompDeck fills in {features} for this game. Ask the developer to add this to their own file for Full Support, and to sign up as a developer and verify.', { features }) };
   if (!verified) return { ...base, kind: 'verify', text: tf('{who} ships their own setup file. Ask them to sign up as a developer and verify, so their name gets the tick.', { who }) };
   return null;
 }
@@ -1698,7 +1705,7 @@ function supportCard(a) {
   const devices = hh ? (Array.isArray(a.handheld.devices) ? a.handheld.devices : []).filter((d) => typeof d === 'string').join(', ') : '';
   // Backups need someone to say where the game saves. Nothing is guessed, so with neither the
   // project's file nor ours naming a folder, the player picks it on the Saves tab.
-  const savesLine = st.saves === 'p' ? t('The recomp tells the launcher exactly where it saves.') : st.saves ? t('RecompLauncher knows where it saves.') : t('Where it saves isn\'t known yet. You can pick the folder on its Saves tab.');
+  const savesLine = st.saves === 'p' ? t('The recomp tells the launcher exactly where it saves.') : st.saves ? t('RecompDeck knows where it saves.') : t('Where it saves isn\'t known yet. You can pick the folder on its Saves tab.');
   const rows = [
     { k: 'easy_setup', name: N_('Easy Setup'), line: t('Pick your copy and the launcher sets it up.'), s: st.easy_setup, icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>' },
     { k: 'settings', name: N_('Game Settings'), line: t('Change the game\'s own settings from its page.'), s: st.settings, icon: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>' },
@@ -1725,7 +1732,7 @@ function supportCard(a) {
   const row = (r) => `<div class="sup-row${r.s ? ' on st-' + r.s : ''}"><span class="sup-ib">${svg(r.icon, 'sup-i')}</span><span class="sup-k"><b>${esc(t(r.name))}</b><span>${esc(r.line)}</span></span><span class="sup-st" role="img" data-tip="${esc(tipOf(r))}" aria-label="${esc(tipOf(r))}">${markOf(r)}</span></div>`;
   // Where the setup comes from, and who made the game (with the tick when they're verified).
   const ourSetup = ['easy_setup', 'settings', 'prepare', 'verified'].some((k) => st[k] === 'l');
-  const chip = source === 'own' ? ['own', svg(SUP_GIT, 'sup-ci'), t('From the project')] : source === 'repo' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the repo, not in a release yet')] : source === 'unchecked' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the release, read once it\'s installed')] : source === 'ours' || ourSetup ? ['ours', '<img class="sup-ci" src="img/mark.svg" alt="">', t('From RecompLauncher')] : ['none', svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', 'sup-ci'), t('No support yet')];
+  const chip = source === 'own' ? ['own', svg(SUP_GIT, 'sup-ci'), t('From the project')] : source === 'repo' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the repo, not in a release yet')] : source === 'unchecked' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the release, read once it\'s installed')] : source === 'ours' || ourSetup ? ['ours', '<img class="sup-ci" src="img/mark.svg" alt="">', t('From RecompDeck')] : ['none', svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', 'sup-ci'), t('No support yet')];
   const badge = full ? `<span class="tag sup-full" data-tip="${esc(t(SUP_FULL_TIP))}">${svg('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" fill="currentColor" stroke="none"/>', 'sup-star')}${esc(t('Full Support'))}</span>` : `<span class="tag ${n >= 3 ? 'complete' : 'paused'}" data-raw>${esc(tf('{n} of {total}', { n, total: shown.length }))}</span>`;
   const askBox = ask ? `<div class="sup-ask"><p>${esc(ask.text)}</p><button type="button" class="btn main" data-act="url" data-url="${esc(askSupportUrl(a, ask))}">${esc(ask.kind === 'verify' ? t('Ask to Verify') : t('Ask the Developer'))}</button></div>` : '';
   return `<div class="card sup-card"><div class="card-h sup-h"><h3>${esc(t('Launcher Support'))}</h3>${badge}</div>
@@ -2786,7 +2793,7 @@ function pageGame(id) {
     <div class="gp-top"><div class="gp-cover">${pic(thumbOf(a.cover))}</div>
       <div class="gp-name">${kick ? `<span class="kick">${con ? window.dropIcon('c:' + a.origin) : ''}${esc(kick)}</span>` : ''}<h1 class="${a.name.length > 34 ? 'long' : ''}">${esc(a.name)}</h1></div>
       <div class="gp-title">${gameTitle(a, id)}</div>
-      <div class="gp-side">${window.saveBadge ? window.saveBadge(a) : ''}<div class="gp-acts" data-acts="${esc(id)}">${actions(a, 'big', { want: true })}</div>${soonNote(a)}${replacedNote(a) || betterNote(a) || badNote(a) || stateNote(a)}${S.library[id] && S.library[id].from_backup ? `<p class="bk-note">${esc(t('Downloaded from the RecompLauncher backup'))}</p>` : ''}</div></div>
+      <div class="gp-side">${window.saveBadge ? window.saveBadge(a) : ''}<div class="gp-acts" data-acts="${esc(id)}">${actions(a, 'big', { want: true })}</div>${soonNote(a)}${replacedNote(a) || betterNote(a) || badNote(a) || stateNote(a)}${S.library[id] && S.library[id].from_backup ? `<p class="bk-note">${esc(t('Downloaded from the RecompDeck backup'))}</p>` : ''}</div></div>
     ${includesBox(a)}
     <div class="tabs"><div class="tabs-in" role="tablist"><span class="tab-pill" aria-hidden="true"></span>${gameTabs(a).map(([k, n, x]) => `<button type="button" role="tab" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}" data-act="tab" data-tab="${k}">${esc(n)}${x || ''}</button>`).join('')}</div></div>
     <div class="g-body" id="g-body">${gameBody(a)}</div></div>`;
@@ -2860,13 +2867,13 @@ function igGo(id) {
   invoke('open_url', { url: `${SITE}/api/ig.php?go=${encodeURIComponent(id)}&v=${encodeURIComponent(igVariant())}` }).catch(fail);
 }
 
-// RecompLauncher itself in Steam, starting in Big Picture mode (Gaming Mode on a Steam Deck).
+// RecompDeck itself in Steam, starting in Big Picture mode (Gaming Mode on a Steam Deck).
 window.selfToSteam = selfToSteam;
 async function selfToSteam(restart) {
   let r;
   try { r = await invoke('launcher_to_steam', { restart }); } catch (e) { return fail(e); }
   if (r === 'steam_running') {
-    const v = await (window.ask || ask)(t('Close Steam for a moment?'), `<p>${esc(t('Steam only reads its list of games when it starts. It closes, RecompLauncher is added, and Steam opens again.'))}</p>`,
+    const v = await (window.ask || ask)(t('Close Steam for a moment?'), `<p>${esc(t('Steam only reads its list of games when it starts. It closes, RecompDeck is added, and Steam opens again.'))}</p>`,
       [{ label: t('Not now'), v: null }, { label: t('Close and add'), v: 'yes', main: true }]);
     if (v === 'yes') return selfToSteam(true);
     return;
@@ -2874,7 +2881,7 @@ async function selfToSteam(restart) {
   // Remove from Steam's count changes with it.
   S.steamSyncState = undefined;
   await saveUi({ in_steam: true }, true);
-  toast(t('RecompLauncher is in your Steam library. It opens in Big Picture mode from there.'));
+  toast(t('RecompDeck is in your Steam library. It opens in Big Picture mode from there.'));
   if (S.view === 'settings') render(true);
 }
 
@@ -3143,7 +3150,7 @@ const notesShown = () => { const closed = new Set(((S.settings.ui || {}).notes_c
 const httpsOnly = (u) => (/^https:\/\/\S+$/i.test(String(u || '')) ? String(u) : '');
 function notesBars() {
   const list = notesShown();
-  return list.length ? `<div class="tnotes">${list.map((n) => `<div class="tnote ${esc(n.tone || 'cyan')}" role="note"><span class="tn-l">RecompLauncher</span><p dir="auto">${esc(n.body)}</p>${httpsOnly(n.link) ? `<button type="button" class="btn sm" data-act="note-url" data-url="${esc(httpsOnly(n.link))}">${esc(n.linkText || t('Learn More'))}</button>` : ''}<button type="button" class="tn-x" data-act="note-x" data-n="${esc(n.id)}" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}">${XMARK}</button></div>`).join('')}</div>` : '';
+  return list.length ? `<div class="tnotes">${list.map((n) => `<div class="tnote ${esc(n.tone || 'cyan')}" role="note"><span class="tn-l">RecompDeck</span><p dir="auto">${esc(n.body)}</p>${httpsOnly(n.link) ? `<button type="button" class="btn sm" data-act="note-url" data-url="${esc(httpsOnly(n.link))}">${esc(n.linkText || t('Learn More'))}</button>` : ''}<button type="button" class="tn-x" data-act="note-x" data-n="${esc(n.id)}" aria-label="${esc(t('Close'))}" title="${esc(t('Close'))}">${XMARK}</button></div>`).join('')}</div>` : '';
 }
 async function closeNote(id) {
   const closed = ((S.settings.ui || {}).notes_closed || []).map(String).filter((x) => x !== String(id));
@@ -3302,7 +3309,7 @@ function reviewsModal(id, verdict) {
 }
 const viaPx = (x) => !!x && (x.proton === true || x.proton === 1 || x.proton === '1' || x.proton === 'true');
 
-// The catalog's "players": PCs that installed or played it from RecompLauncher in the last 90 days.
+// The catalog's "players": PCs that installed or played it from RecompDeck in the last 90 days.
 function playersText(a) {
   const n = Number(a.players);
   return n > 0 ? tn(n, '1 PC, last 90 days', '{n} PCs, last 90 days') : '';
@@ -3315,7 +3322,7 @@ function topSpot(a) {
 function gameRail(a) {
   const facts = [
     [t('Latest version'), verText(storeVersion(a, S.library[a.id]))], [t('Size'), a.size], [t('Latest release'), date(a.released)], [t('First release'), date(a.first)],
-    [t('Releases'), a.releases ? fmtNum(a.releases) : ''], [t('Downloads'), a.downloads ? fmtN(a.downloads) : ''], [t('Played on RecompLauncher'), playersText(a)], [starsLabel(a.repo), starsText(a)], [t('License'), a.license],
+    [t('Releases'), a.releases ? fmtNum(a.releases) : ''], [t('Downloads'), a.downloads ? fmtN(a.downloads) : ''], [t('Played on RecompDeck'), playersText(a)], [starsLabel(a.repo), starsText(a)], [t('License'), a.license],
   ].filter(([, v]) => v);
   const sys = (a.systems || []).filter((k) => OS_NAME[k]);
   // Who made it is under the title; adding it somewhere, its project page and reporting are in the
@@ -4400,7 +4407,7 @@ const SU_FAIL = { p: 'su-err', row: 'su-logb', tail: 'su-tail', button: (act, la
 function setupFailDetails(id, text) {
   const g = S.library[id] || S.library[parentId(id)] || {};
   const name = (byId(id) || {}).name || g.name || id;
-  const about = [name, g.tag, OS_NAME[S.os], `RecompLauncher ${S.version}`].filter(Boolean).join(' · ');
+  const about = [name, g.tag, OS_NAME[S.os], `RecompDeck ${S.version}`].filter(Boolean).join(' · ');
   return `${about}\n${text}`;
 }
 // Copy and Open Full Log, the same on both screens.
@@ -4648,7 +4655,7 @@ function portableRow(row) {
   // Marked Beta, like the other features still settling in.
   const brow = (b, s2, ctl) => `<div class="set-row"><div class="k"><b>${esc(b)}${BETA_MARK()}</b><span>${esc(s2)}</span></div>${ctl}</div>`;
   if (p && p.portable) return brow(t('Portable Mode'), tf('On. Your library, settings, play time and save backups are in {folder}, next to the launcher, so they go wherever it goes.', { folder: p.data }), `<button type="button" class="btn" data-act="portable-open">${esc(t('Open'))}</button>`);
-  return brow(t('Make a Portable Copy'), t('A copy of RecompLauncher on a portable drive that keeps its library, settings, play time and save backups next to it, to use on any PC. Put your Recomp Library on that drive too.'), `<button type="button" class="btn" data-act="portable-make">${esc(t('Make a Portable Copy'))}</button>`);
+  return brow(t('Make a Portable Copy'), t('A copy of RecompDeck on a portable drive that keeps its library, settings, play time and save backups next to it, to use on any PC. Put your Recomp Library on that drive too.'), `<button type="button" class="btn" data-act="portable-make">${esc(t('Make a Portable Copy'))}</button>`);
 }
 // A game's settings in their order: a heading where the group changes, advanced ones only after
 // Show Advanced Options (remembered per game), and sliders with their value beside them.
@@ -5565,7 +5572,7 @@ function changelogPage() {
   const more = list.length > shown.length ? `<div class="cl-more"><button type="button" class="btn sm" data-act="cl-more">${esc(t('Show more'))}</button></div>` : '';
   const check = `<button type="button" class="btn sm" data-act="about-update">${esc(t('Check for Updates'))}</button>`;
   return `<section class="set-group"><div class="set-gh"><h3>${esc(t('Changelog'))}</h3>${check}</div>
-    <p class="set-note cl-note">${esc(t('Every version of RecompLauncher and what changed in it.'))}</p>
+    <p class="set-note cl-note">${esc(t('Every version of RecompDeck and what changed in it.'))}</p>
     <div class="card rels">${inner}</div>${more}</section>`;
 }
 // One launcher version as a drawer. The newest says Latest version and starts open; the one this
@@ -5578,7 +5585,7 @@ function selfRelDrawer(x, n) {
   const latest = n === 0 ? `<span class="ai-tag latest">${esc(t('Latest version'))}</span>` : '';
   const mine = relKey(x.tag_name) === relKey(S.version) ? `<span class="ai-tag inst">${esc(t('Installed'))}</span>` : '';
   const tags = latest || mine ? `<span class="rel-tags">${latest}${mine}</span>` : '';
-  const title = x.name || `RecompLauncher ${verName(x.tag_name)}`;
+  const title = x.name || `RecompDeck ${verName(x.tag_name)}`;
   const notes = x.body ? md(x.body, true, { foldTables: true }) : `<p class="muted">${esc(t('No notes for this one.'))}</p>`;
   const head = `<button type="button" class="rel-t" data-act="rel" aria-expanded="${open}"><span class="rel-name">${tags}<span class="rel-line"><h3 title="${esc(title)}">${esc(title)}</h3></span></span><span class="when">${esc(date(x.published_at))}</span></button>`;
   const chev = `<button type="button" class="rel-chev" data-act="rel" tabindex="-1" aria-hidden="true">${CHEV_D}</button>`;
@@ -5616,7 +5623,7 @@ function devTab(a) {
   if (r === undefined) { devCheck(id); return `<div class="stack"><div class="card"><p class="muted" style="margin:0">${esc(t('Checking…'))}</p></div></div>`; }
   if (r === 'loading') return `<div class="stack"><div class="card"><p class="muted" style="margin:0">${esc(t('Checking…'))}</p></div></div>`;
   const flow = FLOW_NAME[r.flow || ''] || FLOW_NAME[''];
-  const src = { appimage: t('The manifest inside the AppImage'), folder: t('Your recomplauncher.json'), release: t('Your release\'s file, as recomplauncher.com read it'), ours: t('RecompLauncher\'s profile for this game'), none: t('No file yet') }[r.source] || '';
+  const src = { appimage: t('The manifest inside the AppImage'), folder: t('Your recomplauncher.json'), release: t('Your release\'s file, as recomplauncher.com read it'), ours: t('RecompDeck\'s profile for this game'), none: t('No file yet') }[r.source] || '';
   const errs = r.items.filter((x) => x.level === 'err').length, warns = r.items.filter((x) => x.level === 'warn').length;
   return `<div class="stack">
     <div class="card dev-head"><div class="dev-sum"><span class="kick">${esc(t('Local build'))}</span><h3>${esc(src)}</h3>
@@ -5643,6 +5650,7 @@ const SET_ICONS = {
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
   library: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2.5h7.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
   updates: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
+  sources: '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 8"/><path d="M12 11.5V20M8.5 16.5 12 20l3.5-3.5"/>',
   bring: '<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/>',
   look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 3.5a8.5 8.5 0 0 1 0 17" fill="currentColor"/>',
   bigpicture: '<rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M8 21h8"/><path d="m10.5 8.5 4 2.5-4 2.5z" fill="currentColor"/>',
@@ -5682,11 +5690,11 @@ function networkGroup(group, row, st) {
 function selfUpdatesGroup(group, row, sw, ui) {
   const ready = S.launcherUpd && S.launcherUpd.version;
   const check = ready
-    ? row(tf('RecompLauncher {version} is ready', { version: verName(S.launcherUpd.version) }), tf('You\'re on {version}.', { version: verName(S.version) }), `<button type="button" class="btn sm main" data-act="self-upd-open">${esc(t('Update Now'))}</button>`)
+    ? row(tf('RecompDeck {version} is ready', { version: verName(S.launcherUpd.version) }), tf('You\'re on {version}.', { version: verName(S.version) }), `<button type="button" class="btn sm main" data-act="self-upd-open">${esc(t('Update Now'))}</button>`)
     : row(t('Check for Updates'), tf('You\'re on {version}.', { version: verName(S.version) }), `<button type="button" class="btn sm main" data-act="about-update">${esc(t('Check now'))}</button>`);
-  const auto = S.flatpak ? '' : row(t('Update RecompLauncher Automatically'), t('A new version installs when the launcher opens, without asking first. Off: the launcher asks you with its update window.'), sw('self_auto_update', ui.self_auto_update, t('Update RecompLauncher Automatically'), 'ui-toggle'));
+  const auto = S.flatpak ? '' : row(t('Update RecompDeck Automatically'), t('A new version installs when the launcher opens, without asking first. Off: the launcher asks you with its update window.'), sw('self_auto_update', ui.self_auto_update, t('Update RecompDeck Automatically'), 'ui-toggle'));
   const news = row(t('Show What\'s New After an Update'), t('A small card the first time a new version opens. Off: the notes stay in Settings → Changelog.'), sw('whats_new_off', !ui.whats_new_off, t('Show What\'s New After an Update'), 'ui-toggle'));
-  return group(t('RecompLauncher Updates'), check + auto + news);
+  return group(t('RecompDeck Updates'), check + auto + news);
 }
 // The shared NVIDIA DLSS file, when the launcher keeps one: removing it affects every game that uses it.
 function dlssGroup(group, row) {
@@ -5705,7 +5713,7 @@ async function saveProxy(mode) {
     if (S.view === 'settings') setSection('network', false);
   } catch (e) { fail(e); }
 }
-const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['network', N_('Networking')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
+const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
 // Microsoft's Visual C++ runtime, installed by the launcher (its installer's own small window
 // shows the progress, and Windows may ask for permission).
 let vcBusy = false;
@@ -5810,14 +5818,14 @@ function pageSettings() {
           + row(t('Show the AI-assisted tag'), t('The tag on game pages. What the developer used AI for is always in the game\'s Overview.'), sw('show_ai_tag', ui.show_ai_tag, t('Show the AI-assisted tag'), 'ui-toggle'))
           + row(t('Hidden games'), (ui.hidden || []).length ? t('Games you hid from the Catalog and Home. Right-click a game to hide it.') : t('Right-click a game in the Catalog and pick Hide from Catalog to keep it out of the way.'), `<button type="button" class="btn" data-act="hidden-list"${(ui.hidden || []).length ? '' : ' disabled'}>${esc(t('Show Hidden Games'))}</button>`))
         + (S.os === 'windows' ? group(t('Portable'), portableRow(row)) : S.os === 'linux' ? group(t('Windows recomps'), row(t('Play Windows recomps with Proton'), t('Recomps that only have a Windows version install that one and play through Proton. Steam\'s Proton, GE-Proton, umu-launcher and Wine are found on their own.') + ' ' + t('With this off, those recomps are left out of the Catalog, search and game pages.'), sw('proton', st.proton, t('Play Windows recomps with Proton'))) + geRow(row)) : '')
-        + group(t('Notifications and sharing'), row(t('Notifications'), t('RecompLauncher updates, new versions from developers you follow, and games you saved from Coming Soon.'), sw('notify', st.notify, t('Notifications')))
+        + group(t('Notifications and sharing'), row(t('Notifications'), t('RecompDeck updates, new versions from developers you follow, and games you saved from Coming Soon.'), sw('notify', st.notify, t('Notifications')))
           + row(t('New Recomps for Your Games'), S.os === 'windows' ? t('A Windows notification when a new recomp comes out for a game you own.') : t('A notification when a new recomp comes out for a game you own.'), sw('notify_owned', st.notify_owned, t('New Recomps for Your Games'), 'toggle', !st.notify))
           + row(t('Discord status'), t('Shows the game you\'re playing on your Discord profile, with its cover and play time.'), sw('discord', st.discord !== false, t('Discord status')))
           + row(t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. It helps fix problems faster. No names, no files.'), `<span class="set-ctl2"><a href="#" data-act="url" data-url="https://recompstore.com/privacy#launcher">${esc(t('What\'s sent'))}</a>${sw('share_usage', st.data_asked && st.share_usage, t('Share usage and diagnostics'))}</span>`)
           + row(t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'), sw('share_stats', st.data_asked && st.share_stats, t('Share anonymous usage stats')))
           + row(t('Your IDs'), S.ids ? tf('Diagnostics {a} · Stats {b}. Quote them to have what was sent removed. A reset starts new ones.', { a: S.ids.usage.slice(0, 8), b: S.ids.stats.slice(0, 8) }) : t('Quote them to have what was sent removed. A reset starts new ones.'), `<span class="set-ctl2"><button type="button" class="btn" data-act="copy-ids">${esc(t('Copy'))}</button><button type="button" class="btn" data-act="reset-ids">${esc(t('Reset'))}</button></span>`))
         + (S.canStartAtLogin ? group(t('Starting up'), row(t('Start with your PC'), startAtLoginNote(), sw('start_at_login', st.start_at_login, t('Start with your PC')))) : '')
-        + group(t('When you close the window'), row(t('Close to tray'), t('Keep RecompLauncher running when you close the window. Turn off to exit on close. Quit always exits.'), sw('close_to_tray', st.close_to_tray, t('Close to tray'))))
+        + group(t('When you close the window'), row(t('Close to tray'), t('Keep RecompDeck running when you close the window. Turn off to exit on close. Quit always exits.'), sw('close_to_tray', st.close_to_tray, t('Close to tray'))))
         + (sponsAccountOff() ? '' : group(t('Sponsored'), row(t('Show sponsored content'), t('The sponsored spot on Home, and a card on some game pages with the price of the original game at a partner store. Using them supports the launcher.'), sw('hide_buy', !ui.hide_buy, t('Show sponsored content'), 'ui-toggle'))));
       break;
     case 'report':
@@ -5892,6 +5900,47 @@ function pageSettings() {
           + row(t('Speed Limit'), t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'), `<select class="sel" data-act="dl-limit" aria-label="${esc(t('Speed Limit'))}">${DL_LIMITS.map((n) => `<option value="${n}"${Number(ui.dl_limit || 0) === n ? ' selected' : ''}>${esc(n ? tf('{n} MB/s', { n }) : t('No Limit'))}</option>`).join('')}</select>`)
           + row(t('Slow Down While Playing'), t('While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first.'), sw('dl_slow_play', ui.dl_slow_play !== false, t('Slow Down While Playing'), 'dl-slow')));
       break;
+    case 'sources': {
+      // The source list and what's known of each (read from disk; refreshed when you ask).
+      if (S.sources === undefined) {
+        S.sources = null;
+        invoke('source_list').then((v) => { S.sources = v; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.sources = []; });
+      }
+      const age = (a) => (a == null ? t('not read yet') : a < 3600 ? tf('{n} min ago', { n: Math.max(1, Math.floor(a / 60)) }) : tf('{n} h ago', { n: Math.floor(a / 3600) }));
+      const list = S.sources === null ? `<div class="set-row"><div class="k"><b>${esc(t('Reading your sources…'))}</b></div></div>`
+        : (S.sources || []).length ? S.sources.map((s, i) => row(s.label || s.url,
+            `${tf('{n} games', { n: s.games })} · ${age(s.age)}${s.enabled ? '' : ' · ' + t('Off')}`,
+            `<span class="set-ctl2 src-ctl">`
+            + `<input class="field sm" data-src-name="${esc(s.url)}" value="${esc(s.label || '')}" maxlength="40" placeholder="${esc(s.site || '')}" aria-label="${esc(t('Name'))}">`
+            + `<input type="color" class="src-color" data-src-color="${esc(s.url)}" value="${esc(s.color || '#34f2e8')}" aria-label="${esc(t('Colour'))}">`
+            + `<button type="button" class="btn sm" data-act="source-save" data-url="${esc(s.url)}">${esc(t('Save'))}</button>`
+            + `<button type="button" class="btn sm" data-act="source-toggle" data-url="${esc(s.url)}">${esc(s.enabled ? t('On') : t('Off'))}</button>`
+            + `<button type="button" class="btn sm" data-act="source-browse" data-url="${esc(s.url)}">${esc(t('Games'))}</button>`
+            + `<button type="button" class="btn sm" data-act="source-up" data-url="${esc(s.url)}"${i === 0 ? ' disabled' : ''} aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">↑</button>`
+            + `<button type="button" class="btn sm" data-act="source-down" data-url="${esc(s.url)}"${i === S.sources.length - 1 ? ' disabled' : ''} aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">↓</button>`
+            + `<button type="button" class="btn sm" data-act="source-refresh" data-url="${esc(s.url)}">${esc(t('Refresh'))}</button>`
+            + `<button type="button" class="btn sm" data-act="source-remove" data-url="${esc(s.url)}">${esc(t('Remove'))}</button>`
+            + `</span>`)).join('')
+        : `<div class="set-row"><div class="k"><b>${esc(t('No source yet'))}</b><span>${esc(t('Add a list of games by its link, and its games show in the Catalog ready to install.'))}</span></div></div>`;
+      // The optional debrid service: its name here, its key only in the app's own data folder.
+      if (S.debrid === undefined) {
+        S.debrid = null;
+        invoke('debrid_state').then((v) => { S.debrid = v; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.debrid = { service: '', has_key: false }; });
+      }
+      const db = S.debrid || {};
+      const dbServices = [['', t('None')], ['realdebrid', 'Real-Debrid'], ['alldebrid', 'AllDebrid']];
+      body = group(t('Download sources'),
+        row(t('Add a source'), t('A link to a list of games (a JSON list, like Hydra\'s source files), or a file on this PC. Its games join the Catalog with a badge.'),
+          `<span class="acts"><input class="field sm" id="src-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a source'))}"><button type="button" class="btn sm main" data-act="source-add">${esc(t('Add'))}</button><button type="button" class="btn sm" data-act="source-import">${esc(t('Import a file…'))}</button></span>`)
+        + list,
+        `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Refresh all'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
+        + group(t('Debrid (optional)'),
+          row(t('Debrid service'), t('Unlocks 1fichier, Mega and torrent links, and makes the rest faster. Your key goes where this launcher keeps its other secrets (the system\'s credential store when it has one), never in the settings file.'),
+            `<span class="acts"><select class="sel" id="db-service" aria-label="${esc(t('Debrid service'))}">${dbServices.map(([v, n]) => `<option value="${v}"${(db.service || '') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><input class="field sm" id="db-key" type="password" autocomplete="off" placeholder="${db.has_key ? '••••••' : t('API key')}" aria-label="${esc(t('API key'))}"><button type="button" class="btn sm main" data-act="debrid-save">${esc(t('Save'))}</button></span>`)
+          + row(t('Sign in with Real-Debrid'), t('With an app client id, a code is shown and entered on Real-Debrid\'s site: no API key is typed.'),
+            `<span class="acts"><input class="field sm" id="db-client" type="text" placeholder="${esc(t('Client ID'))}" spellcheck="false" autocomplete="off" maxlength="120" aria-label="${esc(t('Client ID'))}"><button type="button" class="btn sm" data-act="debrid-signin">${esc(t('Sign In'))}</button></span>`));
+      break;
+    }
     case 'network':
       body = networkGroup(group, row, st);
       break;
@@ -5905,6 +5954,12 @@ function pageSettings() {
     }
     case 'look':
       body = group(t('Appearance'), `<div class="set-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Theme'))}">${[['dark', t('Dark')], ['oled', t('OLED')], ['light', tc('Light|theme')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark') === k}" data-act="theme" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
+        // Your own accent and corners, over the theme's.
+        + row(t('Accent colour'), t('The one thing to do, links and highlights. Empty: the theme\'s own.'),
+          `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#34f2e8')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
+        + row(t('Corner roundness'), t('How round buttons, cards and panels are.'), `<div class="seg" role="radiogroup" aria-label="${esc(t('Corner roundness'))}">${[[4, t('Sharp')], [8, t('Normal')], [12, t('Round')]].map(([r, n]) => `<button type="button" role="radio" aria-checked="${(Number(ui.radius) || 12) === r}" data-act="radius" data-r="${r}">${esc(n)}</button>`).join('')}</div>`)
+        + row(t('On game cards'), t('What each card shows besides its cover and name.'),
+          `<span class="set-ctl2">${sw('source', cardOpts().source, t('The source badge'), 'card-opt')}${sw('status', cardOpts().status, t('Installed, update and soon badges'), 'card-opt')}</span>`)
         + `<div class="set-row"><div class="k"><b>${esc(t('Text Size'))}</b><span>${esc(t('Bigger or smaller text, buttons and covers. Ctrl with + or - works too.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Text Size'))}">${UI_SCALES.map((k) => `<button type="button" role="radio" aria-checked="${uiScale() === k}" data-act="ui-scale" data-k="${k}">${Math.round(k * 100)}%</button>`).join('')}</div></div>`
         + `<div class="set-row"><div class="k"><b>${esc(t('Opens On'))}</b><span>${esc(t('The page you see when the launcher opens.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Opens On'))}">${[['', t('Home')], ['discover', t('Catalog')], ['library', t('Library')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.start_page || '') === k}" data-act="start-page" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
         + row(t('Featured Banner on Home'), t('The slideshow of recomps at the top of Home. Turn it off and Home starts with Jump back in.'), sw('hide_hero', !ui.hide_hero, t('Featured Banner on Home'), 'ui-toggle'))
@@ -5934,7 +5989,7 @@ function pageSettings() {
             <div class="seg" role="radiogroup" aria-label="${esc(t('Big Picture mode size'))}">${[['', t('Auto')], ['small', t('Smaller')], ['medium', t('Medium')], ['large', t('Larger')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(st.tv_size || '') === k}" data-act="tvsize" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
           + row(t('Show the Button in the Sidebar'), t('The Big Picture mode button at the bottom of the sidebar. Off: it\'s hidden and only the button below here opens it (or hold Menu on your controller).'), sw('hide_tv_btn', !ui.hide_tv_btn, t('Show the Button in the Sidebar'), 'ui-toggle'))
           + row(t('Sounds'), t('The start-up sound and a soft click as you move around.'), sw('sounds', st.sounds, t('Sounds in Big Picture mode')))
-          + (S.steam ? row(t('RecompLauncher in Steam'), S.deck ? t('Puts it in your Steam library, so it\'s there in Gaming Mode and opens in Big Picture mode.') : t('Puts it in your Steam library, opening in Big Picture mode. Handy from Steam\'s own Big Picture.'), `<button type="button" class="btn sm" data-act="self-steam">${esc((st.ui || {}).in_steam ? t('Add it again') : t('Add to Steam'))}</button>`) : ''),
+          + (S.steam ? row(t('RecompDeck in Steam'), S.deck ? t('Puts it in your Steam library, so it\'s there in Gaming Mode and opens in Big Picture mode.') : t('Puts it in your Steam library, opening in Big Picture mode. Handy from Steam\'s own Big Picture.'), `<button type="button" class="btn sm" data-act="self-steam">${esc((st.ui || {}).in_steam ? t('Add it again') : t('Add to Steam'))}</button>`) : ''),
         `<button type="button" class="btn sm main" data-act="tv">${esc(t('Open Big Picture mode'))}</button>`)
         + `<p class="set-tip">${esc(t('Hold Menu on your controller to switch to Big Picture mode.'))}</p>`;
       break;
@@ -5963,14 +6018,14 @@ function pageSettings() {
         + group(t('Developer tools'), row(t('Developer tools'), t('For recomp developers: add a build from a folder on this PC and check its recomplauncher.json before you ship it.'), sw('dev', ui.dev, t('Developer tools'), 'ui-toggle'))
           + (ui.dev ? row(t('Add a build from a folder'), t('Your recomp\'s folder, with its program and recomplauncher.json. It shows in your Library as a local build; the launcher never updates, moves or deletes it.'), `<button type="button" class="btn main" data-act="dev-add">${esc(t('Add a build'))}</button>`) : ''))
         + (ui.dev ? group(t('Your local builds'), locals.length ? locals.map((g) => `<div class="set-row"><div class="k"><b>${esc(g.name)}</b><span class="path">${esc(g.path)}</span></div><div class="acts"><button type="button" class="btn sm" data-act="dev-open" data-id="${esc(g.id)}">${esc(t('Check it'))}</button></div></div>`).join('') : `<p class="set-empty">${esc(t('None yet.'))}</p>`) : '')
-        + group(t('The developer guide'), row(t('Works with RecompLauncher'), t('How to write recomplauncher.json: Easy Setup from the player\'s disc, your settings in the launcher, and your own setup step.'), `<button type="button" class="btn" data-act="url" data-url="https://recompstore.com/hub?tab=docs">${esc(t('Open the guide'))}</button>`));
+        + group(t('The developer guide'), row(t('Works with RecompDeck'), t('How to write recomplauncher.json: Easy Setup from the player\'s disc, your settings in the launcher, and your own setup step.'), `<button type="button" class="btn" data-act="url" data-url="https://recompstore.com/hub?tab=docs">${esc(t('Open the guide'))}</button>`));
       break;
     }
     default:
-      body = group(t('About'), `<p style="margin:0 0 8px">RecompLauncher ${esc(verName(S.version))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
-        <p class="muted" style="margin:0">${esc(t('RecompLauncher has no game files and never downloads any. Every recomp comes from its developer\'s own GitHub, and you set it up with your own copy of the game.'))}</p>`, `<button type="button" class="btn sm" data-act="about">${esc(t('More about it'))}</button>`)
+      body = group(t('About'), `<p style="margin:0 0 8px">RecompDeck ${esc(verName(S.version))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
+        <p class="muted" style="margin:0">${esc(t('RecompDeck has no game files and never downloads any. Every recomp comes from its developer\'s own GitHub, and you set it up with your own copy of the game.'))}</p>`, `<button type="button" class="btn sm" data-act="about">${esc(t('More about it'))}</button>`)
         + starBanner()
-        + group(t('Support'), row(t('Support RecompLauncher'), t('Help keep it running and growing'), `<button type="button" class="btn" data-act="url" data-url="${SUPPORT}">${HEART}${esc(t('Support Us'))}</button>`))
+        + group(t('Support'), row(t('Support RecompDeck'), t('Help keep it running and growing'), `<button type="button" class="btn" data-act="url" data-url="${SUPPORT}">${HEART}${esc(t('Support Us'))}</button>`))
         // Making achievements is on the website; the launcher only has the way there.
         + group(t('Community'), (discordUrl() ? row(t('Discord'), t('News, help with a game, and a place to send your logs.'), `<button type="button" class="btn" data-act="url" data-url="${esc(discordUrl())}">${DISCORD}${esc(t('Join the Discord'))}</button>`) : '')
           + row(t('Make Achievements'), t('Pick a game, team up with other makers and build its achievements together.'), `<button type="button" class="btn" data-act="url" data-url="${SITE}/achievements/make">${esc(t('On recomplauncher.com'))}</button>`))
@@ -6178,12 +6233,34 @@ function sideRows() {
 }
 
 // The sidebar: which page is on, counts, and the pinned games.
-// The theme (dark, OLED black or light), as every layout reads it.
+// The theme (dark, OLED black or light), as every layout reads it, and the player's own accent
+// and corner roundness over it.
 function paintTheme() {
   const ui = S.settings.ui || {};
   document.body.classList.toggle('oled', !!ui.oled && ui.theme !== 'light');
   document.body.classList.toggle('light', ui.theme === 'light');
+  const root = document.documentElement.style;
+  const accent = String(ui.accent || '');
+  if (/^#[0-9a-f]{6}$/i.test(accent)) {
+    root.setProperty('--cyan', accent);
+    root.setProperty('--grad', accent);
+  } else {
+    root.removeProperty('--cyan');
+    root.removeProperty('--grad');
+  }
+  const r = Number(ui.radius);
+  if ([4, 8, 12].includes(r)) {
+    root.setProperty('--r', r + 'px');
+    root.setProperty('--r-l', r + 'px');
+    root.setProperty('--r-m', Math.max(2, r - 4) + 'px');
+    root.setProperty('--r-s', Math.max(2, r - 6) + 'px');
+  } else {
+    for (const k of ['--r', '--r-l', '--r-m', '--r-s']) root.removeProperty(k);
+  }
 }
+
+// What a game card shows: the player can turn each kind of badge off (Settings → Appearance).
+const cardOpts = () => Object.assign({ source: true, status: true }, (S.settings.ui || {}).card_opts || {});
 function renderSide() {
   const v = S.view, ui = S.settings.ui || {};
   applySide();
@@ -6710,6 +6787,13 @@ T.event.listen('mine-merged', async (e) => {
 });
 // A recomp's releases came in fresh in the background.
 T.event.listen('releases-fresh', ({ payload }) => { const repo = payload && payload.repo; if (repo && S.rels[repo] && !S.rels[repo].loading) { delete S.rels[repo]; loadRels(repo); } });
+// The player's download sources were fetched again in the background: the list is read again
+// (and the sources page, if it's open, shows the new ages).
+T.event.listen('sources-fresh', async () => {
+  S.sources = undefined;
+  try { await loadCatalog(false); } catch (err) { /* the next look shows it */ }
+  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+});
 
 async function loadRels(repo, force) {
   if (!repo || (S.rels[repo] && S.rels[repo].loading)) return;
@@ -6900,8 +6984,8 @@ function redrawCheckAll() {
   if (S.view === 'downloads') render(true);
   if (window.tvRedraw) window.tvRedraw();
 }
-// Downloads' Check for Updates: every game and RecompLauncher in one press. For a few seconds the
-// button says how many game updates there are; a new RecompLauncher shows only as the title bar's
+// Downloads' Check for Updates: every game and RecompDeck in one press. For a few seconds the
+// button says how many game updates there are; a new RecompDeck shows only as the title bar's
 // Update pill, as it always does. GitHub and the site are asked again once a minute at most.
 async function checkAll() {
   if (S.updBtn && S.updBtn.busy) return;
@@ -6986,14 +7070,14 @@ async function startAtLogin(on) {
   let now = !!S.settings.start_at_login;
   try { now = await invoke('set_start_at_login', { on }); } catch (e) { fail(e); return now; }
   S.settings = Object.assign({}, S.settings, { start_at_login: now });
-  if (on && !now) toast(t('Your desktop didn\'t allow RecompLauncher to start when you sign in.'), true);
+  if (on && !now) toast(t('Your desktop didn\'t allow RecompDeck to start when you sign in.'), true);
   return now;
 }
 
 // A Mac opens the window at login; elsewhere it waits by the clock.
 function startAtLoginNote() {
-  if (S.os === 'macos') return t('RecompLauncher opens when you log in. It also shows in System Settings under Login Items.');
-  return t('RecompLauncher starts when you sign in and waits by the clock. It also shows in your system\'s startup apps.');
+  if (S.os === 'macos') return t('RecompDeck opens when you log in. It also shows in System Settings under Login Items.');
+  return t('RecompDeck starts when you sign in and waits by the clock. It also shows in your system\'s startup apps.');
 }
 
 function saveSettings(patch, quiet) {
@@ -7560,8 +7644,8 @@ function setUpByYou(id) {
 // a player who skipped Easy Setup knows why the launcher doesn't ask for their copy.
 function setUpByYouPill(id) {
   if (!setUpByYou(id)) return '';
-  const ownTip = t('You set up this game yourself, not RecompLauncher. Play starts the executable you picked, as it is. The launcher only installs its updates and backs up and syncs its saves.');
-  const skipTip = t('You set up this game yourself, not RecompLauncher: Easy Setup is skipped for it. The launcher only starts it, installs its updates and backs up and syncs its saves.');
+  const ownTip = t('You set up this game yourself, not RecompDeck. Play starts the executable you picked, as it is. The launcher only installs its updates and backs up and syncs its saves.');
+  const skipTip = t('You set up this game yourself, not RecompDeck: Easy Setup is skipped for it. The launcher only starts it, installs its updates and backs up and syncs its saves.');
   const tip = selfManaged(id) ? ownTip : skipTip;
   return `<span class="own-pill" title="${esc(tip)}">${esc(t('Set Up by You'))}</span>`;
 }
@@ -7694,7 +7778,7 @@ function gameMenu(id) {
       '-',
       { label: t('Troubleshoot'), icon: 'wrench', sub: [
         { act: 'troubleshoot', id, label: t('Check What\'s Wrong…'), icon: 'info' },
-        { act: 'report', id, label: t('Report to RecompLauncher…'), icon: 'page' },
+        { act: 'report', id, label: t('Report to RecompDeck…'), icon: 'page' },
         ...devReportItem(x),
       ] },
       ...(hasOwnPlaytime(id) ? [{ act: 'play-reset', id, label: t('Reset Play Time…'), icon: 'history' }] : []),
@@ -7716,7 +7800,7 @@ function projectItem(x) {
   return [{ act: 'url', url: repoHome(x.repo), label: t('On GitHub'), icon: 'github' }];
 }
 // A new issue on its project's own page, for the recomp's developer (the catalog can name another
-// page). Report to RecompLauncher is the launcher's own form.
+// page). Report to RecompDeck is the launcher's own form.
 function devReportItem(x) {
   if (!x || !x.repo || noReports(x)) return [];
   return [{ act: 'url', url: reportUrl(x), label: t('Report to the Game\'s Developer'), icon: 'page' }];
@@ -7959,7 +8043,82 @@ async function packInstalled(id, name, games, open) {
   const ready = su && (su.inputs?.length ? su.inputs_ready : su.copy);
   if (su && su.needs && !ready) setupModal(from);
 }
+// A game from a download source, once it's in: which installed recomp its files fit is checked
+// against each manifest (a verified dump first), and the player picks one to set up. Nothing is
+// matched silently: a recomp only gets the files the player chose.
+async function matchSource(id, name) {
+  let hits = [];
+  try { hits = await invoke('source_match', { id }); } catch (e) { return; }
+  if (!hits.length) { toast(tf('{name} is installed. No recomp of it is installed yet.', { name })); return; }
+  const top = hits.slice(0, 3);
+  // Three levels, said as they are: verified by the manifest, a name to confirm, or nothing to
+  // check by (its files are picked by hand in Easy Setup).
+  const level = (h) => h.level === 'verified' ? (h.points >= 3 ? t('Its files check out') : t('A file it needs is there'))
+    : h.level === 'metadata' ? t('The name matches: confirm it')
+      : t('Nothing to check it by: pick its files yourself');
+  const v = await ask(t('Set It Up with a Recomp?'),
+    `<p>${esc(tf('{name} is installed. These recomp builds are on this PC, checked against your files:', { name }))}</p><ul class="lacks">${top.map((h) => `<li>${esc(h.name)} - ${esc(level(h))}</li>`).join('')}</ul>`,
+    // Its prepare step runs a program of the recomp's: said here, so picking one agrees to it.
+    top.map((h, i) => ({ label: h.name, sub: [level(h), h.prepare ? tf('Runs its setup step: {what}', { what: h.prepare }) : ''].filter(Boolean).join(' · '), v: i, main: i === 0 }))
+      .concat([{ label: t('Not Now'), v: -1 }]));
+  const hit = top[v];
+  if (!hit) return;
+  // Nothing checked it: its page's Easy Setup takes the files, one by one.
+  if (!hit.file) { toast(t('Pick its files in Easy Setup.')); return go('game', hit.recomp); }
+  try {
+    await invoke('source_setup', { recomp: hit.recomp, input: hit.input, file: hit.file });
+    toast(tf('{name} is set up. Press Play.', { name: hit.name }));
+    refreshState();
+  } catch (e) { fail(e); }
+}
+
+// What one source holds: its games, searched and sorted here (the list can be thousands long,
+// so only the first 300 are drawn), each opening its page to install it.
+async function sourceBrowser(url) {
+  let games = [];
+  try { games = await invoke('source_games', { url }); } catch (e) { return fail(e); }
+  const title = url.startsWith('file://') ? url.slice(7).split(/[\\/]/).pop() : (url.split('/')[2] || url);
+  const st = { q: '', sort: 'name' };
+  const rows = () => {
+    const q = st.q.toLowerCase();
+    const list = games.filter((g) => !q || g.name.toLowerCase().includes(q));
+    list.sort((a, b) => st.sort === 'hosts' ? b.hosts - a.hosts : st.sort === 'date' ? String(b.date).localeCompare(String(a.date)) : a.name.localeCompare(b.name));
+    if (!list.length) return `<p class="muted">${esc(t('No game matches.'))}</p>`;
+    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+  };
+  const m = modal(`<h2>${esc(title)}</h2><p>${esc(tf('{n} games in this source.', { n: games.length }))}</p>
+    <div class="acts"><input class="field sm" id="sb-q" type="search" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><select class="sel" id="sb-sort" aria-label="${esc(t('Sort'))}"><option value="name">${esc(t('By name'))}</option><option value="hosts">${esc(t('By sites'))}</option><option value="date">${esc(t('By date'))}</option></select></div>
+    <div class="choices" id="sb-list">${rows()}</div>
+    <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, async (x, close) => {
+    if (x.dataset.x === 'open') { close(); go('game', x.dataset.id); }
+  }, t('Source'));
+  const redraw = () => { const l = $('#sb-list', m); if (l) l.innerHTML = rows(); };
+  $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; redraw(); });
+  $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; redraw(); });
+}
+
+// A game from a download source: which download (each lists the sites it's on), then the usual
+// job and progress, installing from that link instead of a release.
+async function startSourceInstall(id) {
+  let opts = [];
+  try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
+  if (!opts.length) return toast(t('That game has no download left.'), true);
+  const hosts = (o) => (o.hosts || []).map((h) => `${h.host}${h.links > 1 ? ` (${h.links})` : ''}`).join(' · ');
+  let pick = opts[0].index;
+  if (opts.length > 1) {
+    const v = await ask(t('Which Download?'), `<p>${esc(t('Each one is a copy of the game on other sites. All of a copy\'s files are downloaded.'))}</p>`,
+      opts.map((o) => ({ label: o.title || tf('Download {n}', { n: o.index + 1 }), sub: [o.fileSize, hosts(o)].filter(Boolean).join(' · '), v: o.index, main: o.index === opts[0].index })));
+    if (v === null || v === undefined) return;
+    pick = v;
+  }
+  dlArgs(id, { id, srcOption: pick });
+  S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
+  render(true);
+  invoke('install_source', { id, option: pick }).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
+}
+
 async function startInstall(id, dir, tag, anyway) {
+  if (byId(id) && byId(id).source) return startSourceInstall(id);
   // A game of a recomp that carries several: the recomp installs (once), whichever game it's from.
   const from = subOf(id) ? id : '';
   id = parentId(id);
@@ -8038,7 +8197,8 @@ function resumeDl(id) {
   delete S.paused[id];
   S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
   render(true);
-  invoke('install', args).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
+  const call = args.srcOption != null ? invoke('install_source', { id, option: args.srcOption }) : invoke('install', args);
+  call.catch((e) => { delete S.jobs[id]; fail(e); render(true); });
 }
 
 // Play, closing another game first if one is running (after asking).
@@ -8099,22 +8259,22 @@ function missingModal(id) {
 }
 window.missingModal = missingModal;
 
-// Players who had RecompLauncher before sharing was asked about: asked once, both off unless they
+// Players who had RecompDeck before sharing was asked about: asked once, both off unless they
 // say yes. Big Picture mode asks with a sheet of its own (tv.js).
 function askData() {
   if (S.settings.data_asked || !S.settings.setup_done) return;
   if (document.body.classList.contains('tv-on') && window.tvAskData) return window.tvAskData();
   const pick = { share_usage: false, share_stats: false };
   const swr = (k, b, s) => `<div class="set-row"><div class="k"><b>${esc(b)}</b><span>${esc(s)}</span></div><button type="button" class="switch" role="switch" aria-checked="false" aria-label="${esc(b)}" data-x="sw" data-k="${k}"></button></div>`;
-  modal(`<h2>${esc(t('Help Improve RecompLauncher?'))}</h2>
-    <p>${esc(t('RecompLauncher can send a little information to help fix problems and see what players use. Both are off unless you turn them on, and you can change this any time in Settings.'))}</p>
+  modal(`<h2>${esc(t('Help Improve RecompDeck?'))}</h2>
+    <p>${esc(t('RecompDeck can send a little information to help fix problems and see what players use. Both are off unless you turn them on, and you can change this any time in Settings.'))}</p>
     <div class="set-rows">${swr('share_usage', t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. No names, no files.'))}
     ${swr('share_stats', t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'))}</div>
     <div class="acts grid2"><button type="button" class="btn" data-x="what">${esc(t('What\'s sent'))}</button><button type="button" class="btn main" data-x="save">${esc(t('Save'))}</button></div>`, async (x, close) => {
     if (x.dataset.x === 'sw') { const k = x.dataset.k; pick[k] = !pick[k]; x.setAttribute('aria-checked', String(pick[k])); }
     if (x.dataset.x === 'what') invoke('open_url', { url: 'https://recompstore.com/privacy#launcher' }).catch(fail);
     if (x.dataset.x === 'save') { close(); await saveSettings(Object.assign({ data_asked: true }, pick), true); if (S.view === 'settings') render(true); }
-  }, t('Help Improve RecompLauncher?'));
+  }, t('Help Improve RecompDeck?'));
 }
 window.askData = askData;
 
@@ -8298,8 +8458,8 @@ const cleanMsg = (m) => {
 function libraryUnreadNotice(f) {
   const title = t('Your Game List Couldn\'t Be Read');
   const said = f.kept
-    ? t('RecompLauncher couldn\'t read its list of your games, so your Library is empty for now. Your games are still in their folders. Close any program that may be using the list, like a cloud sync or an antivirus, then restart RecompLauncher: your games come back by themselves once it reads.')
-    : t('RecompLauncher couldn\'t read its list of your games, so your Library is empty for now. Your games are still in their folders, and the list is left as it is. Close any program that may be using it, like a cloud sync or an antivirus, then restart RecompLauncher. Until then, changes you make aren\'t kept.');
+    ? t('RecompDeck couldn\'t read its list of your games, so your Library is empty for now. Your games are still in their folders. Close any program that may be using the list, like a cloud sync or an antivirus, then restart RecompDeck: your games come back by themselves once it reads.')
+    : t('RecompDeck couldn\'t read its list of your games, so your Library is empty for now. Your games are still in their folders, and the list is left as it is. Close any program that may be using it, like a cloud sync or an antivirus, then restart RecompDeck. Until then, changes you make aren\'t kept.');
   const where = f.kept ? t('The list was set aside here:') : t('The list is here:');
   const body = `<p>${esc(said)}</p><p>${esc(where)}<br><code>${esc(f.file)}</code></p>`;
   ask(title, body, [{ label: t('OK'), icon: 'check', v: 'ok', main: true }], null, `<h2>${esc(title)}</h2>${body}`);
@@ -8310,14 +8470,14 @@ function updateFailedModal(f) {
   // Twice from the same file: it's the file, not the PC. It isn't offered again; a fixed one is.
   if (f.bad) {
     S.launcherUpd = null; renderSide();
-    modal(`<h2>${esc(t('This Update Looks Wrong'))}</h2><p>${esc(tf('RecompLauncher {to} didn\'t install twice, so its update file looks wrong. It won\'t be offered again, and a fixed one shows up on its own once it\'s out. Nothing on your PC needs changing.', { to: verName(f.to) }))}</p>
+    modal(`<h2>${esc(t('This Update Looks Wrong'))}</h2><p>${esc(tf('RecompDeck {to} didn\'t install twice, so its update file looks wrong. It won\'t be offered again, and a fixed one shows up on its own once it\'s out. Nothing on your PC needs changing.', { to: verName(f.to) }))}</p>
     <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('OK'))}</button></div>`, () => {}, t('This Update Looks Wrong'));
     return;
   }
   // On a Mac there's no installer: the new app was put in place, didn't start, and this one was
   // put back. Downloading it again is the only thing to offer.
   if (S.os === 'macos') {
-    modal(`<h2>${esc(t('The Update Didn\'t Start'))}</h2><p>${esc(tf('RecompLauncher {to} was put in place but didn\'t start, so {now} was put back. You can try the update again, or download it from recomplauncher.com.', { to: verName(f.to), now: verName(S.version) }))}</p>
+    modal(`<h2>${esc(t('The Update Didn\'t Start'))}</h2><p>${esc(tf('RecompDeck {to} was put in place but didn\'t start, so {now} was put back. You can try the update again, or download it from recomplauncher.com.', { to: verName(f.to), now: verName(S.version) }))}</p>
     <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Not Now'))}</button><button type="button" class="btn main" data-x="go">${esc(t('Try Again'))}</button></div>`, (x, close) => {
       if (x.dataset.x !== 'go') return;
       close();
@@ -8328,7 +8488,7 @@ function updateFailedModal(f) {
   // On Linux there's no installer: a helper swaps the AppImage once the launcher closes. This is
   // still the old version, so the swap didn't happen or the new one didn't start and was put back.
   if (S.os === 'linux') {
-    modal(`<h2>${esc(t('The Update Didn\'t Start'))}</h2><p>${esc(tf('RecompLauncher {to} didn\'t go in or didn\'t start, so this is still {now}. You can try the update again, or download it from recomplauncher.com.', { to: verName(f.to), now: verName(S.version) }))}</p>
+    modal(`<h2>${esc(t('The Update Didn\'t Start'))}</h2><p>${esc(tf('RecompDeck {to} didn\'t go in or didn\'t start, so this is still {now}. You can try the update again, or download it from recomplauncher.com.', { to: verName(f.to), now: verName(S.version) }))}</p>
     <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Not Now'))}</button><button type="button" class="btn main" data-x="go">${esc(t('Try Again'))}</button></div>`, (x, close) => {
       if (x.dataset.x !== 'go') return;
       close();
@@ -8336,7 +8496,7 @@ function updateFailedModal(f) {
     }, t('The Update Didn\'t Start'));
     return;
   }
-  modal(`<h2>${esc(t('The Update Didn\'t Install'))}</h2><p>${esc(tf('RecompLauncher {to} was downloaded, but it didn\'t install, so this is still {now}. Run its installer the usual way to see what\'s stopping it, like an antivirus or a folder Windows protects.', { to: verName(f.to), now: verName(S.version) }))}</p>
+  modal(`<h2>${esc(t('The Update Didn\'t Install'))}</h2><p>${esc(tf('RecompDeck {to} was downloaded, but it didn\'t install, so this is still {now}. Run its installer the usual way to see what\'s stopping it, like an antivirus or a folder Windows protects.', { to: verName(f.to), now: verName(S.version) }))}</p>
     <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Not Now'))}</button><button type="button" class="btn main" data-x="go">${esc(f.there ? t('Run the Installer') : t('Download It Again'))}</button></div>`, async (x, close) => {
     if (x.dataset.x !== 'go') return;
     close();
@@ -8352,7 +8512,7 @@ function updateFailedModal(f) {
 async function selfUpdate(win) {
   if (S.selfUpdating) return false;
   S.selfUpdating = true;
-  const busyMsg = t('Downloading the new RecompLauncher…');
+  const busyMsg = t('Downloading the new RecompDeck…');
   if (!win) toast(busyMsg);
   let r;
   try {
@@ -8378,8 +8538,8 @@ function cantReplace(err) {
   const m = String(err && err.message ? err.message : err).match(/^CANT_REPLACE\|([^]*)$/);
   if (!m) return false;
   const url = (S.launcherUpd && S.launcherUpd.url) || `${S.site}/download`;
-  const title = t('RecompLauncher Can\'t Update Itself Here');
-  modal(`<h2>${esc(title)}</h2><p>${esc(tf('It can\'t replace itself in {folder}, because this account can\'t change that folder. Move RecompLauncher to a folder you own, like Applications in your home folder, or download the new version and use that one.', { folder: m[1] }))}</p>
+  const title = t('RecompDeck Can\'t Update Itself Here');
+  modal(`<h2>${esc(title)}</h2><p>${esc(tf('It can\'t replace itself in {folder}, because this account can\'t change that folder. Move RecompDeck to a folder you own, like Applications in your home folder, or download the new version and use that one.', { folder: m[1] }))}</p>
     <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Not Now'))}</button><button type="button" class="btn main" data-x="go">${esc(t('Download It'))}</button></div>`, (x, close) => {
     if (x.dataset.x !== 'go') return;
     close();
@@ -8509,13 +8669,13 @@ function steamSyncLine() {
   if (!st) return t('Every game that\'s installed and set up, with its art.');
   const n = (st.add || 0) + (st.remove || 0);
   if (n) return tn(n, '1 change waits for Steam to close. Sync Now restarts Steam to put it in.', '{n} changes wait for Steam to close. Sync Now restarts Steam to put them in.');
-  if (st.collection) return t('The RecompLauncher collection goes in the next time Steam is closed.');
+  if (st.collection) return t('The RecompDeck collection goes in the next time Steam is closed.');
   return tn(st.games || 0, 'Steam has your 1 installed game.', 'Steam has all {n} of your installed games.');
 }
 
 function steamSyncGroup(group, row, sw) {
   const on = !!S.settings.steam_sync;
-  const main = row(t('Keep Steam in Sync'), t('Every game that\'s installed and set up goes in your Steam library with its art, in a RecompLauncher collection, and leaves it when you uninstall it. Games you added to Steam yourself stay. Turning it off leaves Steam as it is.'), sw('steam_sync', on, t('Keep Steam in Sync')));
+  const main = row(t('Keep Steam in Sync'), t('Every game that\'s installed and set up goes in your Steam library with its art, in a RecompDeck collection, and leaves it when you uninstall it. Games you added to Steam yourself stay. Turning it off leaves Steam as it is.'), sw('steam_sync', on, t('Keep Steam in Sync')));
   const now = on ? row(t('Sync Now'), steamSyncLine(), `<button type="button" class="btn sm" data-act="steam-sync">${esc(t('Sync Now'))}</button>`) : '';
   return group(t('Steam'), main + now + steamRemoveRow(row));
 }
@@ -8527,9 +8687,9 @@ function steamRemoveRow(row) {
   const st = S.steamSyncState || {};
   const n = st.ours || 0;
   const none = S.steamSyncState && !n && !st.launcher;
-  const line = none ? t('Steam has no games from RecompLauncher.')
-    : n ? tn(n, 'Takes out the 1 game RecompLauncher put in Steam, and its collection. Games you added to Steam yourself stay.', 'Takes out the {n} games RecompLauncher put in Steam, and its collection. Games you added to Steam yourself stay.')
-      : t('Takes out the games RecompLauncher put in Steam, and its collection. Games you added to Steam yourself stay.');
+  const line = none ? t('Steam has no games from RecompDeck.')
+    : n ? tn(n, 'Takes out the 1 game RecompDeck put in Steam, and its collection. Games you added to Steam yourself stay.', 'Takes out the {n} games RecompDeck put in Steam, and its collection. Games you added to Steam yourself stay.')
+      : t('Takes out the games RecompDeck put in Steam, and its collection. Games you added to Steam yourself stay.');
   const off = S.settings.steam_sync ? ' ' + t('Keep Steam in Sync turns off too, or they\'d come back.') : '';
   return row(t('Remove from Steam'), line + off, `<button type="button" class="btn sm danger" data-act="steam-remove"${none ? ' disabled' : ''}>${esc(t('Remove All'))}</button>`);
 }
@@ -8537,8 +8697,8 @@ function steamRemoveRow(row) {
 // Asks first: on the desktop with a box for the launcher's own entry; in Big Picture, which has no
 // boxes in its dialogs, as a third button. null: cancelled, else whether the launcher goes too.
 async function askSteamRemove(n, launcherIn) {
-  const title = n ? tn(n, 'Remove 1 game from Steam?', 'Remove {n} games from Steam?') : t('Remove RecompLauncher from Steam?');
-  const what = t('The games RecompLauncher added leave your Steam library, with their art and the RecompLauncher collection. Your games, saves and play time here aren\'t touched.');
+  const title = n ? tn(n, 'Remove 1 game from Steam?', 'Remove {n} games from Steam?') : t('Remove RecompDeck from Steam?');
+  const what = t('The games RecompDeck added leave your Steam library, with their art and the RecompDeck collection. Your games, saves and play time here aren\'t touched.');
   const notes = [S.settings.steam_sync ? t('Keep Steam in Sync turns off too, or they\'d come back.') : '', t('Games you added to Steam yourself stay.')].filter(Boolean);
   const body = `<p>${esc(what)}</p><ul class="muted">${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
   const go = n ? tn(n, 'Remove 1 Game', 'Remove {n} Games') : t('Remove It');
@@ -8546,13 +8706,13 @@ async function askSteamRemove(n, launcherIn) {
   if (tv || !n || !launcherIn) {
     // Big Picture's dialog shows only its buttons, so the notes go under them.
     const sub = notes.join(' ');
-    const both = n && launcherIn ? [{ label: t('Remove Them and RecompLauncher'), sub, v: 'both', last: true }] : [];
+    const both = n && launcherIn ? [{ label: t('Remove Them and RecompDeck'), sub, v: 'both', last: true }] : [];
     const v = await (window.ask || ask)(title, body, [{ label: t('Cancel'), v: null, focus: true }, { label: go, sub, v: n ? 'games' : 'both', main: true }, ...both]);
     return v == null ? null : v === 'both';
   }
   return new Promise((res) => {
     let picked = null;
-    const box = modal(`<h2>${esc(title)}</h2>${body}<label><input type="checkbox" id="sr-self"> ${esc(t('Also remove RecompLauncher itself from Steam'))}</label>
+    const box = modal(`<h2>${esc(title)}</h2>${body}<label><input type="checkbox" id="sr-self"> ${esc(t('Also remove RecompDeck itself from Steam'))}</label>
       <div class="acts"><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn danger" data-x="yes">${esc(go)}</button></div>`, (x, close) => {
       if (x.dataset.x !== 'yes') return;
       picked = !!($('#sr-self', box) || {}).checked;
@@ -8568,7 +8728,7 @@ async function steamRemoveAll(launcher, restart) {
   if (launcher == null) {
     // Big Picture never shows the desktop line, so the count may not be looked up yet.
     const st = S.steamSyncState || (await invoke('steam_sync_state').catch(() => null)) || {};
-    if (!st.ours && !st.launcher) return toast(t('Steam has no games from RecompLauncher.'));
+    if (!st.ours && !st.launcher) return toast(t('Steam has no games from RecompDeck.'));
     launcher = await askSteamRemove(st.ours || 0, !!st.launcher);
     if (launcher == null) return;
   }
@@ -8581,7 +8741,7 @@ async function steamRemoveAll(launcher, restart) {
     return;
   }
   S.steamSyncState = undefined;
-  if (r === 'none') toast(t('Steam has no games from RecompLauncher.'));
+  if (r === 'none') toast(t('Steam has no games from RecompDeck.'));
   else if (r === 'busy') toast(t('Steam is being synced right now. Try again in a moment.'));
   else if (String(r).startsWith('removed:')) {
     const [, n, self] = String(r).split(':');
@@ -8590,7 +8750,7 @@ async function steamRemoveAll(launcher, restart) {
     S.settings.steam_sync = false;
     if (self === '1') await saveUi({ in_steam: false }, true);
     if (games) toast(tn(games, '1 game removed from Steam.', '{n} games removed from Steam.'));
-    else toast(t('RecompLauncher is out of your Steam library.'));
+    else toast(t('RecompDeck is out of your Steam library.'));
   }
   if (S.view === 'settings') render(true);
 }
@@ -8636,7 +8796,7 @@ function listedFor(link) {
 }
 window.listedFor = listedFor;
 function requestModal() {
-  const m = modal(`<h2>${esc(t('Request a Recomp'))}</h2><p>${esc(t('Know of a recomp the launcher doesn\'t have? Paste the link to its project page, and it goes to RecompLauncher for a look.'))}</p>
+  const m = modal(`<h2>${esc(t('Request a Recomp'))}</h2><p>${esc(t('Know of a recomp the launcher doesn\'t have? Paste the link to its project page, and it goes to RecompDeck for a look.'))}</p>
     <input class="field" id="rq-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Request a Recomp'))}">
     <textarea class="field" id="rq-note" rows="3" maxlength="500" placeholder="${esc(t('Anything to add? Which game it is, or why you\'d like it (optional)'))}" aria-label="${esc(t('Note'))}"></textarea>
     <p class="err" id="rq-err" hidden></p>
@@ -8664,13 +8824,13 @@ window.requestModal = requestModal;
 
 // The Screenshots line names the folder the Windows way in every language. Linux and macOS write
 // their paths with a forward slash, so the folder reads as it does in their file manager.
-const shotsWhere = (line) => (S.os === 'windows' ? line : line.replace('Pictures\\RecompLauncher', 'Pictures/RecompLauncher'));
+const shotsWhere = (line) => (S.os === 'windows' ? line : line.replace('Pictures\\RecompDeck', 'Pictures/RecompDeck'));
 function pageShots() {
   if (!S.allShots) return `<div class="loading">${esc(t('Loading your screenshots…'))}</div>`;
   const all = S.allShots, list = shotList();
   const games = uniq(all.map((x) => x.id)).map((id) => ({ id, name: (all.find((x) => x.id === id) || {}).game, n: all.filter((x) => x.id === id).length }));
   if (S.shotsGame && !games.some((g) => g.id === S.shotsGame) && S.library[S.shotsGame]) games.push({ id: S.shotsGame, name: S.library[S.shotsGame].name, n: 0 });
-  return `<div class="page"><div class="head"><div><h1>${esc(t('Screenshots'))}</h1><p>${esc(shotsWhere(t('F12, or View + RB on a controller, while you play. They\'re kept in Pictures\\RecompLauncher.')))}</p></div>
+  return `<div class="page"><div class="head"><div><h1>${esc(t('Screenshots'))}</h1><p>${esc(shotsWhere(t('F12, or View + RB on a controller, while you play. They\'re kept in Pictures\\RecompDeck.')))}</p></div>
       ${all.length ? `<button type="button" class="btn" data-act="shots-root">${esc(t('Open the folder'))}</button>` : ''}</div>
     ${games.length ? `<div class="chips"><button type="button" class="chip${!S.shotsGame ? ' on' : ''}" data-act="shots-game" data-g="">${esc(t('All'))} ${fmtNum(all.length)}</button>${games.map((g) => `<button type="button" class="chip${S.shotsGame === g.id ? ' on' : ''}" data-act="shots-game" data-g="${esc(g.id)}">${esc(g.name)} ${fmtNum(g.n)}</button>`).join('')}</div>` : ''}
     ${list.length ? `<div class="shotgrid">${list.map((x, i) => `<button type="button" class="shot" data-act="shot-open" data-i="${i}" data-path="${esc(x.path)}"><img src="${esc(fileSrc(x.path))}" alt="" loading="lazy"><span><b>${esc(x.game)}</b><small>${esc(when(x.time))}</small></span></button>`).join('')}</div>`
@@ -8731,8 +8891,8 @@ function viewShot(i, list = shotList()) {
   draw();
 }
 
-// A newer RecompLauncher: one click downloads it, checks it and runs its installer.
-// A new RecompLauncher, announced while the launcher is open: looked for when it opens (an answer
+// A newer RecompDeck: one click downloads it, checks it and runs its installer.
+// A new RecompDeck, announced while the launcher is open: looked for when it opens (an answer
 // from the last hour is reused); after that the core looks every six hours or so, and sooner when
 // the website pushes a new build ('launcher-update' in more.js). Each new version is announced once.
 const LL = { told: '' };
@@ -8745,7 +8905,7 @@ async function lookForLauncher(atStart, force = false) {
   if (v && v.version && v.version !== LL.told) {
     LL.told = v.version;
     // When the launcher opens: the update window (unless it was opened for something else). With
-    // Update RecompLauncher Automatically on, the window opens already downloading. Only here, at
+    // Update RecompDeck Automatically on, the window opens already downloading. Only here, at
     // start: a version found later waits for the next start, so the launcher never restarts itself
     // in the middle of something.
     if (atStart && startUpdateDue(v)) setTimeout(() => { if (startUpdateDue(v)) updateStart(v, { auto: selfAuto() }); else updateToast(v); }, 1200);
@@ -8806,11 +8966,11 @@ function noteItems(src) {
   }
   return out;
 }
-// A newer RecompLauncher: a window over the app with its notes, the version it goes from and to,
+// A newer RecompDeck: a window over the app with its notes, the version it goes from and to,
 // and one bar at the bottom with Update Now. Update Now stays where it is and fills up as the
 // download goes (self-update events, in more.js), so it's clear something started. Clicking
 // outside does nothing; Escape is Later. A required version has no Later. `auto`: it opens
-// already downloading (Update RecompLauncher Automatically).
+// already downloading (Update RecompDeck Automatically).
 function updateStart(v, opts = {}) {
   if ($('.upd-start')) return;
   const el = document.createElement('div');
@@ -8824,10 +8984,10 @@ function updateStart(v, opts = {}) {
   const jump = `<span class="uw-jump"><span class="from">${esc(verName(S.version))}</span>${ARROW_R}<span class="to">${esc(verName(v.version))}</span>${counts ? `<span class="uw-counts">${esc(counts)}</span>` : ''}</span>`;
   const lead = v.required ? `<p class="uw-lead">${esc(tf('You have {version}, which is too old to keep up with the recomps. Update to keep playing. It only takes a moment.', { version: verName(S.version) }))}</p>` : '';
   const notes = v.notes ? `<div class="md">${md(v.notes, true)}</div>` : `<p class="muted">${esc(t('The notes for this version are on recomplauncher.com.'))}</p>`;
-  const sub = [fmtB(v.size), t('RecompLauncher opens again by itself')].filter(Boolean).join(' · ');
+  const sub = [fmtB(v.size), t('RecompDeck opens again by itself')].filter(Boolean).join(' · ');
   const auto = S.flatpak ? '' : `<button type="button" class="uw-auto" role="switch" data-x="auto" aria-checked="${selfAuto()}"><span class="switch"></span>${esc(t('Update automatically from now on'))}</button>`;
   const later = v.required ? '' : `<button type="button" class="btn link" data-x="later">${esc(t('Later'))}</button>`;
-  el.innerHTML = `<div class="upd-win"><div class="uw-ban"><img class="uw-art" src="img/mark.svg" alt=""><div class="uw-t">${jump}<h2 id="upd-start-h">${esc(tf('RecompLauncher {version} is ready', { version: verName(v.version) }))}</h2></div></div>
+  el.innerHTML = `<div class="upd-win"><div class="uw-ban"><img class="uw-art" src="img/mark.svg" alt=""><div class="uw-t">${jump}<h2 id="upd-start-h">${esc(tf('RecompDeck {version} is ready', { version: verName(v.version) }))}</h2></div></div>
     <div class="uw-body">${lead}${notes}</div>
     <div class="uw-bar"><div class="k"><b data-t>${esc(tf('Update to {version}', { version: verName(v.version) }))}</b><span data-s>${esc(sub)}</span>${auto}</div>
       ${later}<button type="button" class="btn main uw-go" data-x="now">${DOWN}<span data-l>${esc(t('Update Now'))}</span></button></div></div>`;
@@ -8874,7 +9034,7 @@ function updWinProgress(el, p) {
     btn.style.setProperty('--f', 1);
     lbl.textContent = t('Installing…');
     if (ttl) ttl.textContent = tf('Installing {version}', { version: verName(el.dataset.version) });
-    sub.textContent = t('Installing. RecompLauncher opens again in a moment.');
+    sub.textContent = t('Installing. RecompDeck opens again in a moment.');
     return;
   }
   const pct = p.total ? Math.floor((p.done / p.total) * 100) : 0;
@@ -8886,7 +9046,7 @@ function updWinProgress(el, p) {
     el.dataset.amountW = String(Math.ceil(sub.firstChild.getBoundingClientRect().width));
   }
   const amount = tf('{done} of {total}', { done: fmtB(p.done), total: fmtB(p.total) });
-  sub.innerHTML = `<span class="uw-num" style="min-width:${el.dataset.amountW}px">${esc(amount)}</span> · ${esc(t('RecompLauncher opens again by itself'))}`;
+  sub.innerHTML = `<span class="uw-num" style="min-width:${el.dataset.amountW}px">${esc(amount)}</span> · ${esc(t('RecompDeck opens again by itself'))}`;
 }
 // The download didn't go (the error says why): Update Now is a button again, and Later is back.
 function updWinReset(el) {
@@ -8896,7 +9056,7 @@ function updWinReset(el) {
   if (btn) btn.style.removeProperty('--f');
   if (lbl) lbl.textContent = t('Update Now');
   if (ttl) ttl.textContent = tf('Update to {version}', { version: verName(el.dataset.version) });
-  if (sub) sub.textContent = t('RecompLauncher opens again by itself');
+  if (sub) sub.textContent = t('RecompDeck opens again by itself');
 }
 
 // A version too old to keep up (older than the list's "min"): a window, once each time the
@@ -8916,7 +9076,7 @@ function updateToast(v) {
     requiredShown = true;
     // On the desktop it's the update window; Big Picture keeps its own small window.
     if (!document.body.classList.contains('tv-on')) return updateStart(v);
-    modal(`<h2>${esc(t('Time to Update'))}</h2><p>${esc(v.required ? tf('This version of RecompLauncher is too old to keep up with the recomps. Update to {version} to keep playing. It only takes a moment.', { version: verName(v.version) }) : tf('You\'re a few updates behind. {version} has fixes for crashes and setup problems people ran into on this one. It only takes a moment.', { version: verName(v.version) }))}</p>
+    modal(`<h2>${esc(t('Time to Update'))}</h2><p>${esc(v.required ? tf('This version of RecompDeck is too old to keep up with the recomps. Update to {version} to keep playing. It only takes a moment.', { version: verName(v.version) }) : tf('You\'re a few updates behind. {version} has fixes for crashes and setup problems people ran into on this one. It only takes a moment.', { version: verName(v.version) }))}</p>
       <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Not now'))}</button><button type="button" class="btn main" data-x="yes">${esc(t('Update now'))}</button></div>`, (x, close) => { close(); if (x.dataset.x === 'yes') selfUpdate(); }, t('Time to Update'));
   }
   // Otherwise no toast: the start window and the Update pill in the title bar already announce it.
@@ -8939,10 +9099,10 @@ function resetModal(what) {
 }
 
 function aboutModal() {
-  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompLauncher</h2><img class="about-wm" src="img/wordmark.svg" alt="" height="26">
+  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompDeck</h2><img class="about-wm" src="img/wordmark.svg" alt="" height="26">
     <p class="muted">${esc(tf('Version {v}', { v: verName(S.version) }))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
     <p>${esc(t('Recompiled and decompiled PC games: find, install, update and play them, straight from each developer\'s own GitHub.'))}</p>
-    <p class="muted" style="font-size:14px">${esc(t('RecompLauncher has no game files and never downloads any. Every recomp runs with your own copy of the game. RecompLauncher is free software under the GPL-3.0; each recomp has its own license, set by its developer.'))}</p>
+    <p class="muted" style="font-size:14px">${esc(t('RecompDeck has no game files and never downloads any. Every recomp runs with your own copy of the game. RecompDeck is free software under the GPL-3.0; each recomp has its own license, set by its developer.'))}</p>
     ${discordUrl() ? `<div class="acts grid2"><button type="button" class="btn" data-x="site">recomplauncher.com</button><button type="button" class="btn dc-btn" data-x="discord" aria-label="Discord" title="Discord">${DISCORD}</button>
       <button type="button" class="btn" data-x="me">${esc(t('Made by Ripalda'))}</button><button type="button" class="btn" data-x="update">${esc(t('Check for updates'))}</button>
       <button type="button" class="btn span2" data-x="support">${HEART}${esc(t('Support Us'))}</button><button type="button" class="btn main span2" data-x="no">${esc(t('Close'))}</button></div>` : `<div class="acts grid2"><button type="button" class="btn" data-x="site">recomplauncher.com</button><button type="button" class="btn" data-x="me">${esc(t('Made by Ripalda'))}</button>
@@ -8952,7 +9112,7 @@ function aboutModal() {
     if (x.dataset.x === 'me') invoke('open_url', { url: 'https://www.elripalda.com' }).catch(fail);
     if (x.dataset.x === 'support') invoke('open_url', { url: SUPPORT }).catch(fail);
     if (x.dataset.x === 'update') checkLauncher(x);
-  }, t('About RecompLauncher'));
+  }, t('About RecompDeck'));
 }
 
 async function loadPads() {
@@ -9211,7 +9371,7 @@ function evenActs(btns) {
   if (btns.length % 2) { let i = btns.findIndex((x) => /class="btn main"/.test(x)); if (i < 0) i = 0; const [m] = btns.splice(i, 1); btns.unshift(m.replace('class="btn', 'class="span2 btn')); }
   return btns.join('');
 }
-// A new issue on RecompLauncher's GitHub for a crash, filled in: the versions, the PC, the game and
+// A new issue on RecompDeck's GitHub for a crash, filled in: the versions, the PC, the game and
 // the end of its log. Home folders become "~" and the excerpt loses lines from the top until the
 // address fits in 8 KB, which is about what GitHub and browsers take. This PC's home folder comes
 // from Rust in every form a log shows it (c.home: /var/home/me on Bazzite and Silverblue, Z:\home\me
@@ -9234,7 +9394,7 @@ const ghCrashUrl = (c) => {
   const reason = String(c.reason || '').replace(/\s+/g, ' ').trim();
   const title = `Crash: ${reason.length > 80 ? `${reason.slice(0, 79)}…` : reason}`;
   const head = [c.note ? `**What happened:** ${c.note}` : '**What happened:** ', '',
-    `- RecompLauncher: ${c.version}`, `- System: ${c.os}`, `- Graphics card: ${c.gpu || 'unknown'}`,
+    `- RecompDeck: ${c.version}`, `- System: ${c.os}`, `- Graphics card: ${c.gpu || 'unknown'}`,
     ...(c.game ? [`- Game: ${c.game}`] : []), ...(c.exit ? [`- ${c.exit}`] : [])];
   const ask = 'Please attach the full log too: drag the file into this box. Open its folder in the crash window shows where it is.';
   const base = 'https://github.com/elripalda/RecompLauncher/issues/new';
@@ -9301,7 +9461,7 @@ async function crashModal(p) {
   if (p.secs > 20 && /destruct ResourceManager|shutting down|shutdown complete|clean exit|exiting\.\.\./i.test(tail)) return;
   const meaning = codeMeaning(p.code, p.secs);
   const codeShown = meaning ? `${p.code}: ${meaning}` : String(p.code);
-  const details = `${g.name} ${g.tag || ''} closed with code ${codeShown} after ${p.secs} s on ${OS_NAME[S.os]} (RecompLauncher ${S.version}).` + (log ? `\n\n${log[0]}:\n${log[1]}` : '');
+  const details = `${g.name} ${g.tag || ''} closed with code ${codeShown} after ${p.secs} s on ${OS_NAME[S.os]} (RecompDeck ${S.version}).` + (log ? `\n\n${log[0]}:\n${log[1]}` : '');
   // The game said it couldn't open one of its own files (the player's copy isn't where it looks).
   const EXT = '(?:xex|rpx|rpl|elf|dol|iso|wbfs|rvz|gcm|xci|nsp|nca|z64|n64|v64|bin|cue|chd|cso|pbp|xbe|self|sprx|szs|arc|pak|rarc|cpk|afs)';
   // ReXGlue recomps ask for the game's files with --game_data_root: the player picks the folder once.
@@ -9500,7 +9660,7 @@ async function crashModal(p) {
       const note = String(($('#c-note', m) || {}).value || '').trim();
       const tail = log ? String(log[1]).split('\n').slice(-40).join('\n').slice(-1800) : '';
       const title = `Crash: closed with code ${codeShown} after ${p.secs} s`;
-      const body = [note ? `**What happened:** ${note}` : '**What happened:** ', '', `- Game: ${g.name} ${g.tag || ''}`, `- System: ${OS_NAME[S.os]} (${S.arch || ''})`, `- Started from RecompLauncher ${S.version}`, `- Closed with code ${codeShown} after ${p.secs} s`, ...(tail ? ['', `From ${log[0]}:`, '```', tail, '```'] : [])].join('\n');
+      const body = [note ? `**What happened:** ${note}` : '**What happened:** ', '', `- Game: ${g.name} ${g.tag || ''}`, `- System: ${OS_NAME[S.os]} (${S.arch || ''})`, `- Started from RecompDeck ${S.version}`, `- Closed with code ${codeShown} after ${p.secs} s`, ...(tail ? ['', `From ${log[0]}:`, '```', tail, '```'] : [])].join('\n');
       // SourceForge, or a report link from the catalog: its page, with the details on the clipboard.
       if (isSF(a.repo) || /^https:\/\//i.test(String(a.report_url || ''))) {
         try { await navigator.clipboard.writeText(`${title}\n\n${body}`); } catch (e) { /* the window has the details anyway */ }
@@ -9767,7 +9927,7 @@ const TS_FIX = {
 };
 // What Troubleshoot can say (from troubleshoot in lib.rs), so they get translated.
 const TS_TEXT = [
-  N_('Set it up again: RecompLauncher\'s older setup for it couldn\'t be kept'),
+  N_('Set it up again: RecompDeck\'s older setup for it couldn\'t be kept'),
   N_('It hasn\'t been built from your copy yet'),
   N_('Press Play and pick your copy. The launcher builds the game from it before it starts.'),
   N_('The game built from your copy isn\'t there anymore'),
@@ -9887,7 +10047,7 @@ const TS_TEXT = [
   N_('No updates in 1 year'),
   N_('No updates in {n} years'),
   N_('This build comes as a Flatpak, and Flatpak isn\'t on this PC. Install Flatpak from your system\'s software center, or switch to another build on the game\'s page.'),
-  N_('This build comes as a Flatpak, and the RecompLauncher Flatpak is not allowed to install it. Allow it with: flatpak override --user --talk-name=org.freedesktop.Flatpak com.recomplauncher.RecompLauncher. Or switch to another build on the game page.'),
+  N_('This build comes as a Flatpak, and the RecompDeck Flatpak is not allowed to install it. Allow it with: flatpak override --user --talk-name=org.freedesktop.Flatpak com.recompdeck.RecompDeck. Or switch to another build on the game page.'),
   N_('This Flatpak file doesn\'t say which app it holds, so it can\'t be installed. Switch to another build on the game\'s page.'),
   N_('Installing its Flatpak for the first time. It can take a few minutes; the game starts when it\'s done.'),
   N_('Unpacking the game into your Recomp Library. This happens once; it starts when it\'s done.'),
@@ -10159,6 +10319,149 @@ async function act(el, e) {
     case 'troubleshoot': return troubleshootModal(id);
     case 'edit-info': return editInfo(id);
     case 'proxy-save': return saveProxy('custom');
+    case 'source-add': {
+      const input = document.getElementById('src-url');
+      const url = input ? input.value.trim() : '';
+      if (!url) return;
+      try {
+        const r = await invoke('source_add', { url });
+        S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+        S.sources = await invoke('source_list');
+        await loadCatalog(true);
+        toast(tf('{n} games added from the source.', { n: r.games }));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'debrid-signin': {
+      const cidEl = document.getElementById('db-client');
+      const cid = cidEl ? cidEl.value.trim() : '';
+      if (!cid) return toast(t('Paste the app\'s client id first.'), true);
+      try {
+        const c = await invoke('debrid_device_start', { clientId: cid });
+        const v = await ask(t('Sign In to Real-Debrid'), `<p>${esc(tf('Enter this code on {url}:', { url: c.url }))}</p><p class="big-code">${esc(c.user_code)}</p>`,
+          [{ label: t('I Entered It'), v: 'go', main: true }, { label: t('Cancel'), v: null }]);
+        if (v !== 'go') return;
+        for (;;) {
+          const r = await invoke('debrid_device_poll', { clientId: cid, deviceCode: c.device_code });
+          if (r.done) {
+            S.debrid = await invoke('debrid_state');
+            toast(t('Signed in to Real-Debrid.'));
+            if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+            break;
+          }
+          await new Promise((res) => setTimeout(res, Math.max(2, c.interval || 5) * 1000));
+        }
+      } catch (err) { fail(err); }
+      return;
+    }
+    // One source's own name, colour and place (Settings' sources_meta, kept by the core).
+    case 'source-save': {
+      const url = el.dataset.url;
+      const find = (attr) => Array.from(document.querySelectorAll(`[${attr}]`)).find((x) => x.getAttribute(attr) === url);
+      const nameEl = find('data-src-name');
+      const colEl = find('data-src-color');
+      try {
+        S.sources = await invoke('source_meta_set', { url, patch: { name: nameEl ? nameEl.value.trim() : '', color: colEl ? colEl.value : '' } });
+        await loadCatalog(true);
+        toast(t('Saved.'));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-toggle': {
+      const url = el.dataset.url;
+      const cur = (S.sources || []).find((s) => s.url === url);
+      try {
+        S.sources = await invoke('source_meta_set', { url, patch: { enabled: !(cur && cur.enabled) } });
+        await loadCatalog(true);
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    // Its place in the list: every source's order is written down at once, so a swap is one step.
+    case 'source-up':
+    case 'source-down': {
+      const list = (S.sources || []).map((s) => s.url);
+      const i = list.indexOf(el.dataset.url), j = a === 'source-up' ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      try {
+        for (let k = 0; k < list.length; k++) S.sources = await invoke('source_meta_set', { url: list[k], patch: { order: k } });
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-browse': return sourceBrowser(el.dataset.url);
+    case 'source-export': {
+      // No save dialog everywhere: the file goes in a folder the player picks.
+      const dir = await pickFile({ title: t('A folder for the saved list'), directory: true }).catch(fail);
+      if (!dir) return;
+      try {
+        const path = String(dir).replace(/[\\/]+$/, '') + (String(dir).includes('\\') ? '\\' : '/') + 'download-sources.json';
+        const n = await invoke('source_export', { path });
+        toast(tf('{n} sources saved to {path}.', { n, path }));
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-import-list': {
+      const path = await pickFile({ title: t('A saved list of sources (JSON)'), directory: false, filters: [{ name: 'JSON', extensions: ['json'] }] }).catch(fail);
+      if (!path) return;
+      try {
+        const r = await invoke('source_import', { path });
+        S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+        S.sources = await invoke('source_list');
+        await loadCatalog(true);
+        toast(tf('{n} sources added.', { n: r.added.length }));
+        if ((r.failed || []).length) toast(tf('{n} sources couldn\'t be read.', { n: r.failed.length }), true);
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-import': {
+      const path = await pickFile({ title: t('A list of games (JSON)'), directory: false, filters: [{ name: 'JSON', extensions: ['json'] }] }).catch(fail);
+      if (!path) return;
+      try {
+        const r = await invoke('source_add_file', { path });
+        S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+        S.sources = await invoke('source_list');
+        await loadCatalog(true);
+        toast(tf('{n} games added from the source.', { n: r.games }));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-remove':
+      try {
+        const left = await invoke('source_remove', { url: el.dataset.url });
+        S.settings.ui = Object.assign({}, S.settings.ui, { sources: left });
+        S.sources = await invoke('source_list');
+        await loadCatalog(true);
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    case 'debrid-save': {
+      const sel = document.getElementById('db-service');
+      const keyEl = document.getElementById('db-key');
+      const key = keyEl ? keyEl.value.trim() : '';
+      try {
+        // No key typed: the one saved for that service stays (the backend keeps it).
+        await invoke('debrid_set', { service: sel ? sel.value : '', key: key || null });
+        S.debrid = await invoke('debrid_state');
+        toast(t('Saved.'));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-refresh':
+      try {
+        await invoke('source_refresh', { url: el.dataset.url || null });
+        S.sources = await invoke('source_list');
+        await loadCatalog(true);
+        toast(t('Sources read again.'));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
     case 'move-listing': return moveListing(id, el.dataset.to);
     case 'dlss-remove': try { await invoke('dlss_remove'); S.dlssState = { applies: true, have: false }; toast(t('NVIDIA DLSS file removed.')); if (S.view === 'settings') setSection('library', false); } catch (e) { fail(e); } return;
     case 'umu-repair': try { toast(t(await invoke('umu_repair'))); S.protonNow = await invoke('proton_now').catch(() => S.protonNow); if (S.view === 'settings') setSection(S.setTab); } catch (e) { fail(e); } return;
@@ -10425,6 +10728,10 @@ async function act(el, e) {
     case 'start-page': { await saveUi({ start_page: el.dataset.k || '' }); return render(true); }
     case 'ui-scale': return setUiScale(Number(el.dataset.k));
     case 'theme': { const k = el.dataset.k; await saveUi({ theme: k === 'light' ? 'light' : '', oled: k === 'oled' }); return render(true); }
+    case 'accent-save': { const box = document.getElementById('accent'); await saveUi({ accent: box ? box.value : '' }); paintTheme(); return render(true); }
+    case 'accent-reset': await saveUi({ accent: '' }); paintTheme(); return render(true);
+    case 'radius': await saveUi({ radius: Number(el.dataset.r) }); paintTheme(); return render(true);
+    case 'card-opt': { const o = Object.assign({}, cardOpts()); o[el.dataset.k] = !o[el.dataset.k]; await saveUi({ card_opts: o }); return render(true); }
     case 'hide-name': { await saveSettings({ hide_name: el.dataset.k || '' }, true); return setSection('network', false); }
     case 'skip-backup': return invoke('skip_backup').catch(() => {});
     case 'check-all': return checkAll();
@@ -10462,7 +10769,7 @@ async function act(el, e) {
       const f = await pickFile({ title: t('Where to put the portable copy'), directory: true }).catch(fail);
       const path = f && (typeof f === 'string' ? f : f.path);
       if (!path) return;
-      try { const at = await invoke('make_portable', { target: path }); toast(tf('Portable copy made in {folder}. Start RecompLauncher from there.', { folder: at })); invoke('open_folder', { id: null, path: at }).catch(() => {}); } catch (err) { fail(err); }
+      try { const at = await invoke('make_portable', { target: path }); toast(tf('Portable copy made in {folder}. Start RecompDeck from there.', { folder: at })); invoke('open_folder', { id: null, path: at }).catch(() => {}); } catch (err) { fail(err); }
       return;
     }
     case 'setexe':
@@ -10685,7 +10992,7 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (document.querySelector('.scrim, .viewer') || document.body.classList.contains('tv-on')) return;
   const at = { x: e.clientX, y: e.clientY };
-  if (e.target.closest('#brand')) return menu(at, [{ act: 'about', label: t('About RecompLauncher'), icon: 'info' }, { act: 'refresh', label: t('Refresh'), icon: 'refresh' }]);
+  if (e.target.closest('#brand')) return menu(at, [{ act: 'about', label: t('About RecompDeck'), icon: 'info' }, { act: 'refresh', label: t('Refresh'), icon: 'refresh' }]);
   const shot = e.target.closest('.shot[data-path]');
   if (shot) {
     const p = esc(shot.dataset.path);
@@ -10696,7 +11003,7 @@ document.addEventListener('contextmenu', (e) => {
   const g = e.target.closest('[data-id]');
   const id = g && g.dataset.id;
   if (id && (byId(id) || S.library[id])) return openGameMenu(at, id);
-  menu(at, [{ act: 'refresh', label: t('Refresh'), icon: 'refresh' }, { act: 'go-settings', label: t('Settings'), icon: 'gear' }, { act: 'about', label: t('About RecompLauncher'), icon: 'info' }]);
+  menu(at, [{ act: 'refresh', label: t('Refresh'), icon: 'refresh' }, { act: 'go-settings', label: t('Settings'), icon: 'gear' }, { act: 'about', label: t('About RecompDeck'), icon: 'info' }]);
 });
 $('#brand').addEventListener('click', () => aboutModal());
 // The art at the top of a game's page is drawn far wider than some pictures are (a small header,
@@ -11089,6 +11396,9 @@ onInstall(({ payload: p }) => {
       // Auto-Install off (Settings → Updates): nothing opens by itself; Set Up on its page starts it.
       const auto = autoInstall();
       const after = () => {
+        // A game from a download source: which installed recomp its files fit is checked against
+        // each manifest, and the player picks one to set up.
+        if (byId(id) && byId(id).source) return matchSource(id, name);
         // An update never opens the setup by itself: its files were asked for when it was first set up, and Play asks again if they're missing.
         if (S.easy.has(id) && wasInstalled) afterUpdate(id, name);
         else if (S.easy.has(id) && !busy) loadSetup(id).then(async () => { const su = S.setup[id]; if (su && su.needs && su.status && !su.status.ready && !auto) toast(tf('{name} is installed. Set it up from its page.', { name })); else if (su && su.needs && su.status && !su.status.ready) await setupModal(id); else toast(tf('{name} is ready to play.', { name })); });
@@ -11155,7 +11465,7 @@ async function enjoyAsk(why) {
   await saveUi({ enjoy_done: why }, true).catch(() => {});
   const UP = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11H4V10zM7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 8A2 2 0 0 1 18.2 21H7"/></svg>';
   const DOWN = UP.replace('<svg ', '<svg style="transform:rotate(180deg)" ');
-  const first = `<h2>${esc(t('How Are You Enjoying RecompLauncher?'))}</h2><p>${esc(t('You\'ve been playing for a while. One tap tells us how it\'s going.'))}</p>
+  const first = `<h2>${esc(t('How Are You Enjoying RecompDeck?'))}</h2><p>${esc(t('You\'ve been playing for a while. One tap tells us how it\'s going.'))}</p>
     <div class="acts grid2 enjoy-pick"><button type="button" class="btn enjoy" data-x="up" aria-label="${esc(t('I Like It'))}">${UP}<span>${esc(t('I Like It'))}</span></button><button type="button" class="btn enjoy" data-x="down" aria-label="${esc(t('Not Really'))}">${DOWN}<span>${esc(t('Not Really'))}</span></button></div>`;
   const m = modal(first, async (x, close) => {
     const k = x.dataset.x, box = $('.modal', m);
@@ -11167,7 +11477,7 @@ async function enjoyAsk(why) {
         <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Close'))}</button></div>`;
         return;
       }
-      box.innerHTML = `<h2>${esc(t('Thank You for Supporting the Project'))}</h2><p>${esc(t('A star on GitHub helps more players find RecompLauncher.'))}</p>
+      box.innerHTML = `<h2>${esc(t('Thank You for Supporting the Project'))}</h2><p>${esc(t('A star on GitHub helps more players find RecompDeck.'))}</p>
         <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Maybe Later'))}</button><button type="button" class="btn main" data-x="star">${esc(t('Star on GitHub'))}</button></div>`;
       return;
     }
@@ -11224,19 +11534,19 @@ function starOpen() {
 }
 // Most players have never starred anything: the window shows where GitHub's Star button is.
 function starModal() {
-  const why = t('RecompLauncher is free and made in the open. A star takes a second and helps more players find it, and shows the developers that their recomps matter.');
-  const html = `<div class="star-m"><h2>${esc(t('Star RecompLauncher on GitHub'))}</h2><p>${esc(why)}</p>
+  const why = t('RecompDeck is free and made in the open. A star takes a second and helps more players find it, and shows the developers that their recomps matter.');
+  const html = `<div class="star-m"><h2>${esc(t('Star RecompDeck on GitHub'))}</h2><p>${esc(why)}</p>
     <ol class="star-steps"><li><span>1</span>${esc(t('Star on GitHub opens the project\'s page in your browser.'))}</li><li><span>2</span>${esc(t('Sign in to GitHub, then press Star at the top right.'))}</li></ol>
-    <div class="star-fake" aria-hidden="true"><span class="sf-repo">${GH_SVG(16)}<b>elripalda</b> / RecompLauncher</span><span class="sf-btn">${STAR_SVG(14)}Star</span></div>
+    <div class="star-fake" aria-hidden="true"><span class="sf-repo">${GH_SVG(16)}<b>elripalda</b> / RecompDeck</span><span class="sf-btn">${STAR_SVG(14)}Star</span></div>
     <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Maybe Later'))}</button><button type="button" class="btn star-go" data-x="yes">${STAR_SVG(18)}${esc(t('Star on GitHub'))}</button></div></div>`;
   modal(html, (x, close) => {
     if (x.dataset.x !== 'yes') return;
     close();
     starOpen().then((ok) => { if (ok) toast(t('Thanks! Press Star at the top right.')); });
-  }, t('Star RecompLauncher on GitHub'));
+  }, t('Star RecompDeck on GitHub'));
 }
 function starBanner() {
-  return `<div class="star-banner"><span class="star-badge">${GH_SVG(26)}</span><div class="k"><b>${esc(t('Enjoying RecompLauncher?'))}</b><span>${esc(t('A star on GitHub helps more players find RecompLauncher.'))}</span></div><button type="button" class="btn star-go" data-act="star">${STAR_SVG(17)}${esc(t('Star on GitHub'))}</button></div>`;
+  return `<div class="star-banner"><span class="star-badge">${GH_SVG(26)}</span><div class="k"><b>${esc(t('Enjoying RecompDeck?'))}</b><span>${esc(t('A star on GitHub helps more players find RecompDeck.'))}</span></div><button type="button" class="btn star-go" data-act="star">${STAR_SVG(17)}${esc(t('Star on GitHub'))}</button></div>`;
 }
 
 // Which program starts the game, when the launcher couldn't tell: its download's programs, the
@@ -11272,7 +11582,7 @@ T.event.listen('goto', ({ payload: p }) => {
   if (p.view === 'shots') { S.shotsGame = p.id || ''; go('shots'); }
 });
 T.event.listen('toast', ({ payload }) => toast(t(String(payload)), true));
-// A game link from the website (recomplauncher://game/<id>): that game's page, once the catalog is
+// A game link from the website (recompdeck://game/<id>): that game's page, once the catalog is
 // in and the first-time setup is done. A game the catalog doesn't have: Discover, with a word on why.
 // Only the page opens: installing and playing stay the player's own presses.
 let linkWait = 0;
@@ -11297,7 +11607,7 @@ function openLinkedGame(id) {
     }
     if (known()) { if (tv) window.tvGoto('game', id); else go('game', id); return; }
     if (tv) window.tvGoto('discover'); else go('discover');
-    toast(t('That game isn\'t in RecompLauncher yet'), true);
+    toast(t('That game isn\'t in RecompDeck yet'), true);
   };
   tryOpen();
 }
@@ -11341,7 +11651,7 @@ T.event.listen('bigpicture', () => { if (window.startTV && !document.body.classL
 // Something new from a developer the player follows: Home shows it.
 T.event.listen('followed', () => { if (S.view === 'home') render(true); });
 // The icon by the clock: its menu in the launcher's language, and where its items go.
-const TRAY_WORDS = [N_('Open RecompLauncher'), N_('Playing'), N_('Library'), N_('Catalog'), N_('Screenshots'), N_('Settings'), N_('Big Picture mode'), N_('Quit RecompLauncher'), N_('RecompLauncher is still running'), N_('It\'s by the clock. Right-click its icon to quit.')];
+const TRAY_WORDS = [N_('Open RecompDeck'), N_('Playing'), N_('Library'), N_('Catalog'), N_('Screenshots'), N_('Settings'), N_('Big Picture mode'), N_('Quit RecompDeck'), N_('RecompDeck is still running'), N_('It\'s by the clock. Right-click its icon to quit.')];
 const trayWords = () => invoke('tray_words', { words: Object.fromEntries(TRAY_WORDS.map((k) => [k, t(k)])) }).catch(() => {});
 T.event.listen('tray', ({ payload: p }) => {
   const tv = document.body.classList.contains('tv-on');

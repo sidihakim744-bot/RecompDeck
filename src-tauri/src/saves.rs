@@ -38,7 +38,7 @@ const NOT_SAVES: [&str; 37] = [
 /// sets aside), which a save place around them would otherwise take in.
 const NOT_SAVE_DIRS: [&str; 19] = [
     "mods", "shadercache", "shader_cache", "shaders", "cache", "caches", "logs", "log", "crashdumps", "dumps", "screenshots", ".backups",
-    "texture_packs", "textures", "packs", "temp", "tmp", crate::setup_temp::FOLDER, ".recomplauncher-game-update",
+    "texture_packs", "textures", "packs", "temp", "tmp", crate::setup_temp::FOLDER, ".recompdeck-game-update",
 ];
 
 /// A place a game keeps its saves.
@@ -51,7 +51,7 @@ pub struct Spot {
 }
 
 /// Where a game's saves are: the developer's file, else the catalog, else the player's folders.
-/// A folder the developer or RecompLauncher named is the right one (the launcher never moves where
+/// A folder the developer or RecompDeck named is the right one (the launcher never moves where
 /// a game saves, it only reads that folder), so a folder the player picked before one was named
 /// isn't used anymore. Empty when nobody says: the launcher doesn't know where this game saves.
 pub fn spots(dev: &[String], catalog: &[String], g: &Installed) -> Vec<Spot> {
@@ -76,7 +76,7 @@ pub fn spots(dev: &[String], catalog: &[String], g: &Installed) -> Vec<Spot> {
     mine.into_iter().map(|template| Spot { template, from: "player" }).collect()
 }
 
-/// The player may put their own folder in place of the one the developer or RecompLauncher named
+/// The player may put their own folder in place of the one the developer or RecompDeck named
 /// (a recomplauncher.json that names an old folder) only for a game they set up themselves: Easy
 /// Setup is hands-off. Only over one named folder: restore matches a copy's folders by position,
 /// so one folder standing in for several would put files in the wrong place.
@@ -315,7 +315,7 @@ pub(crate) const OVERRIDE_TOO_BIG: &str = "That folder holds far too much to be 
 
 fn is_save_file(name: &str, size: u64) -> bool {
     let n = name.to_lowercase();
-    if n.starts_with(".recomplauncher-input-") { return false; }
+    if n.starts_with(".recompdeck-input-") { return false; }
     if n.ends_with(".bin") && size > BIN_SAVE_MAX {
         return false;
     }
@@ -1501,7 +1501,7 @@ pub fn share_save(app_dir: &Path, id: &str, spot: &Spot, g: &Installed, source: 
         }
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let temp = target.path.with_file_name(format!(".recomplauncher-save-{}-{n}.tmp", std::process::id()));
+        let temp = target.path.with_file_name(format!(".recompdeck-save-{}-{n}.tmp", std::process::id()));
         let mut file = fs::File::create_new(&temp)?;
         let staged = (|| -> Result<(), Error> {
             file.write_all(&bytes)?;
@@ -1531,7 +1531,7 @@ pub fn share_save(app_dir: &Path, id: &str, spot: &Spot, g: &Installed, source: 
         if source_root.starts_with(&target_root) || target_root.starts_with(&source_root) { return Err(changed()); }
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let temp_dir = target.path.with_file_name(format!(".recomplauncher-savedir-{}-{n}.tmp", std::process::id()));
+        let temp_dir = target.path.with_file_name(format!(".recompdeck-savedir-{}-{n}.tmp", std::process::id()));
         fs::create_dir(&temp_dir)?;
         let mut keep_previous = false;
         let staged = (|| -> Result<(), Error> {
@@ -1692,14 +1692,14 @@ mod tests {
     fn data_as_a_save_place_leaves_out_caches_and_the_launchers_work_folders() {
         let d = tmp("data-skip");
         let data = d.join("recompdata");
-        for sub in ["saves", "cache/shaders", ".recomplauncher-tmp", ".recomplauncher-game-update/old", "tmp"] {
+        for sub in ["saves", "cache/shaders", ".recompdeck-tmp", ".recompdeck-game-update/old", "tmp"] {
             fs::create_dir_all(data.join(sub)).unwrap();
         }
         fs::write(data.join("saves/slot1.sav"), b"save").unwrap();
         fs::write(data.join("settings.toml"), b"x = 1").unwrap();
         fs::write(data.join("cache/shaders/a.bin"), b"cache").unwrap();
-        fs::write(data.join(".recomplauncher-tmp/part.bin"), b"temp").unwrap();
-        fs::write(data.join(".recomplauncher-game-update/old/old.sav"), b"old").unwrap();
+        fs::write(data.join(".recompdeck-tmp/part.bin"), b"temp").unwrap();
+        fs::write(data.join(".recompdeck-game-update/old/old.sav"), b"old").unwrap();
         fs::write(data.join("tmp/x.sav"), b"temp").unwrap();
         let g = game(&d);
         let s = vec![Spot { template: "{data}".into(), from: "developer" }];
@@ -1712,8 +1712,8 @@ mod tests {
     #[test]
     fn the_whole_game_folder_as_a_save_place_leaves_out_the_setup_temp_folder() {
         let d = tmp("install-skip");
-        fs::create_dir_all(d.join(".recomplauncher-tmp")).unwrap();
-        fs::write(d.join(".recomplauncher-tmp/half.sav"), b"temp").unwrap();
+        fs::create_dir_all(d.join(".recompdeck-tmp")).unwrap();
+        fs::write(d.join(".recompdeck-tmp/half.sav"), b"temp").unwrap();
         fs::write(d.join("slot1.sav"), b"save").unwrap();
         let g = game(&d);
         let s = vec![Spot { template: "{install}".into(), from: "player" }];
@@ -1932,7 +1932,7 @@ mod tests {
     }
 
     #[test]
-    fn recomplaunchers_folder_comes_before_one_the_player_picked() {
+    fn recompdecks_folder_comes_before_one_the_player_picked() {
         let mut g = game(Path::new("/games/test"));
         g.save_place = Some("{install}/mine".into());
         let s = spots(&[], &["{local}/Test/saves".into()], &g);
@@ -1956,7 +1956,7 @@ mod tests {
     }
 
     #[test]
-    fn the_override_replaces_recomplaunchers_folder_when_the_player_sets_up() {
+    fn the_override_replaces_recompdecks_folder_when_the_player_sets_up() {
         let g = game(Path::new("/games/test"));
         let named = spots(&[], &["{local}/Test/saves".into()], &g);
         let s = with_override(named, Some("{install}/real"), true);

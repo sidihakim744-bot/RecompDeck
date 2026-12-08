@@ -18,7 +18,7 @@ test('it copies the record with the version and the phone', () => {
   assert.match(c, /await invoke\('android_log'\)/);
   assert.match(c, /if \(!log\) return toast\(t\('Nothing logged yet\.'\)\);/);
   assert.match(c, /navigator\.clipboard\.writeText\(head \+ log\)/);
-  assert.match(c, /RecompLauncher \$\{S\.version \|\| ''\} · \$\{engine\(\)\}/);
+  assert.match(c, /RecompDeck \$\{S\.version \|\| ''\} · \$\{engine\(\)\}/);
 });
 
 test('the record is only read on Android', () => {

@@ -374,12 +374,12 @@ mod tests {
     #[test]
     fn a_request_carries_the_program_as_the_launcher_made_it() {
         let mut cmd = std::process::Command::new("game.exe");
-        cmd.args(["--fullscreen", "two words"]).current_dir("C:/Games/Game").env("RECOMPLAUNCHER", "1").env_remove("PYTHONHOME");
+        cmd.args(["--fullscreen", "two words"]).current_dir("C:/Games/Game").env("RECOMPDECK", "1").env_remove("PYTHONHOME");
         let req = Request::of(&cmd, Some(Path::new("C:/data/game-output/game.log")), "tok").unwrap();
         assert_eq!(req.program, "game.exe");
         assert_eq!(req.args, ["--fullscreen", "two words"]);
         assert_eq!(req.cwd.as_deref(), Some("C:/Games/Game"));
-        assert!(req.env.contains(&("RECOMPLAUNCHER".into(), Some("1".into()))));
+        assert!(req.env.contains(&("RECOMPDECK".into(), Some("1".into()))));
         assert!(req.env.contains(&("PYTHONHOME".into(), None)));
         assert_eq!(req.output.as_deref(), Some("C:/data/game-output/game.log"));
         let again = req.command();
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(again.get_args().collect::<Vec<_>>(), ["--fullscreen", "two words"]);
         assert_eq!(again.get_current_dir(), Some(Path::new("C:/Games/Game")));
         let envs: Vec<_> = again.get_envs().collect();
-        assert!(envs.contains(&(std::ffi::OsStr::new("RECOMPLAUNCHER"), Some(std::ffi::OsStr::new("1")))));
+        assert!(envs.contains(&(std::ffi::OsStr::new("RECOMPDECK"), Some(std::ffi::OsStr::new("1")))));
         assert!(envs.contains(&(std::ffi::OsStr::new("PYTHONHOME"), None)));
         let line = serde_json::to_string(&req).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), req);

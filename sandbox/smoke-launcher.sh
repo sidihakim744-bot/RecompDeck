@@ -34,7 +34,7 @@ descendants() {
 launcher_of_sandbox() {
     local pid
     for pid in $(descendants "$1"); do
-        [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "recomplauncher" ] && echo "$pid" && return 0
+        [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "recompdeck" ] && echo "$pid" && return 0
     done
     return 1
 }
@@ -59,7 +59,7 @@ if ! kill -0 "$bwrap_pid" 2>/dev/null; then
 fi
 
 if [ -z "$launcher_pid" ]; then
-    fail "no recomplauncher process appeared"
+    fail "no recompdeck process appeared"
 else
     pass "launcher is running (inside pid $launcher_pid)"
     sleep 10

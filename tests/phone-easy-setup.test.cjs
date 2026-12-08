@@ -11,8 +11,8 @@ const css = read('ui/phone.css');
 const lib = read('src-tauri/src/lib.rs');
 const android = read('src-tauri/src/android.rs');
 const copies = read('src-tauri/src/phone_copies.rs');
-const plugin = read('src-tauri/gen/android/app/src/main/java/com/recomplauncher/app/ApkPlugin.kt');
-const provider = read('src-tauri/gen/android/app/src/main/java/com/recomplauncher/app/CopiesProvider.kt');
+const plugin = read('src-tauri/gen/android/app/src/main/java/com/recompdeck/app/ApkPlugin.kt');
+const provider = read('src-tauri/gen/android/app/src/main/java/com/recompdeck/app/CopiesProvider.kt');
 const manifest = read('src-tauri/gen/android/app/src/main/AndroidManifest.xml');
 
 // copyBox and what it needs, out of phone.js.
@@ -30,7 +30,7 @@ test('a game with a copy found shows it, ready for its file picker', () => {
   const h = copyBox({ id: 'mm', name: 'MM', game: "Majora's Mask" });
   assert.match(h, /Your Copy Is Ready/);
   assert.match(h, /mm\.z64 · Download/);
-  assert.match(h, /choose RecompLauncher/);
+  assert.match(h, /choose RecompDeck/);
 });
 
 test('a game that needs a copy says so, with Look Again or Allow Access', () => {

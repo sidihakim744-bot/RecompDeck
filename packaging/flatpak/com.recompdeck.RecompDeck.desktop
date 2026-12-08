@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories=Game;
+Comment=Recompiled and decompiled PC games
+Exec=recompdeck %u
+StartupWMClass=com.recompdeck.RecompDeck
+Icon=com.recompdeck.RecompDeck
+Name=RecompDeck
+Terminal=false
+Type=Application
+MimeType=x-scheme-handler/recompdeck;

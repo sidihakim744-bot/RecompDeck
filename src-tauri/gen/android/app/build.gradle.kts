@@ -14,17 +14,17 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// Releases are signed with RecompLauncher's own key (release.yml passes it in). Android only
+// Releases are signed with RecompDeck's own key (release.yml passes it in). Android only
 // installs an update signed with the same key as the app already on the phone, so it never changes.
 // Without it (test builds), the build machine's debug key is used.
 val releaseKeystore: String? = System.getenv("RL_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
 
 android {
     compileSdk = 37
-    namespace = "com.recomplauncher.app"
+    namespace = "com.recompdeck.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.recomplauncher.app"
+        applicationId = "com.recompdeck.app"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -35,7 +35,7 @@ android {
             create("release") {
                 storeFile = file(releaseKeystore)
                 storePassword = System.getenv("RL_ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("RL_ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "recomplauncher"
+                keyAlias = System.getenv("RL_ANDROID_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "recompdeck"
                 keyPassword = System.getenv("RL_ANDROID_KEYSTORE_PASSWORD")
             }
         }

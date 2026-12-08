@@ -1,5 +1,5 @@
 //! Save doors on Android. Most Android builds keep their saves in their own private folders, which
-//! Android keeps from every other app. A game can carry RecompLauncher's save door
+//! Android keeps from every other app. A game can carry RecompDeck's save door
 //! (docs/android/RecompSaveDoor.java): it answers only this launcher, and reads and writes the save
 //! folders the game names. Such a game's save places are `{door}/0`, `{door}/1`, ... (one per
 //! folder), which `saves::resolve` puts in a copy the launcher keeps in the game's folder in its own

@@ -36,7 +36,7 @@ const MINE = { own_program: 'F:\\Library\\hookshot\\Hookshot\\bin\\hookshot.exe'
 
 test('once Play starts the player\'s executable: Set Up by You, and no second button (the Easy Setup switch is the way back)', () => {
   const html = row(MINE, true);
-  assert.match(html, /<span class="own-pill" title="You set up this game yourself, not RecompLauncher\. Play starts the executable you picked, as it is\. [^"]+">Set Up by You<\/span>/);
+  assert.match(html, /<span class="own-pill" title="You set up this game yourself, not RecompDeck\. Play starts the executable you picked, as it is\. [^"]+">Set Up by You<\/span>/);
   assert.match(html, /You manage this install, and Easy Setup is skipped\./);
   assert.doesNotMatch(html, /forget-program|easy-again|easy-skip/);
 });
@@ -99,7 +99,7 @@ test('with Easy Setup off for new games, the way back is still the game\'s own s
 
 test('Easy Setup skipped on a game it can do: Set Up by You, saying what the launcher still does', () => {
   const html = row({ own_program: null }, true, undefined, {}, false);
-  assert.match(html, /<span class="own-pill" title="You set up this game yourself, not RecompLauncher: Easy Setup is skipped for it\. The launcher only starts it, installs its updates and backs up and syncs its saves\.">Set Up by You<\/span>/);
+  assert.match(html, /<span class="own-pill" title="You set up this game yourself, not RecompDeck: Easy Setup is skipped for it\. The launcher only starts it, installs its updates and backs up and syncs its saves\.">Set Up by You<\/span>/);
 });
 
 test('Easy Setup skipped for every game: Set Up by You too', () => {

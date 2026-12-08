@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://recomplauncher.com/schema/recomplauncher.json",
   "title": "recomplauncher.json",
-  "description": "How RecompLauncher sets up, starts and configures a recomp. See docs/DEVELOPERS.md.",
+  "description": "How RecompDeck sets up, starts and configures a recomp. See docs/DEVELOPERS.md.",
   "type": "object",
   "required": [
     "format"
@@ -57,7 +57,7 @@
               "wiiu.common-key",
               "nvidia.dlss"
             ],
-            "description": "Shared across games, kept once by the launcher: wiiu.common-key and nvidia.dlss. switch.prod-keys and switch.title-keys are still read in older files, as a .keys file the player picks for that game (nothing kept for every game); new files write a role key input with formats instead. nvidia.dlss is downloaded from NVIDIA on Windows and Linux PCs with an NVIDIA RTX card (first in RecompLauncher 0.90 Beta 37); launchers from then on skip optional inputs with a shared type or role they don't know."
+            "description": "Shared across games, kept once by the launcher: wiiu.common-key and nvidia.dlss. switch.prod-keys and switch.title-keys are still read in older files, as a .keys file the player picks for that game (nothing kept for every game); new files write a role key input with formats instead. nvidia.dlss is downloaded from NVIDIA on Windows and Linux PCs with an NVIDIA RTX card (first in RecompDeck 0.90 Beta 37); launchers from then on skip optional inputs with a shared type or role they don't know."
           },
           "destination": {
             "type": "string",
@@ -270,8 +270,8 @@
     "game": {
       "type": "object",
       "deprecated": true,
-      "deprecationMessage": "The top-level game FIELD is deprecated; the INPUT named game is the new way. Write the player's copy as an entry in inputs with id \"game\" (a game on several discs: disc1..discN with role disc). This field still reads, as that input, until RecompLauncher 1.0, which drops it.",
-      "description": "Deprecated: the top-level game FIELD, from before named inputs; the INPUT named game is the new way. The player's copy of the game. It reads as the input \"game\" (and \"update\"), with every option, until RecompLauncher 1.0, which drops it: write it as one of inputs instead. The Developer tab shows your file converted.",
+      "deprecationMessage": "The top-level game FIELD is deprecated; the INPUT named game is the new way. Write the player's copy as an entry in inputs with id \"game\" (a game on several discs: disc1..discN with role disc). This field still reads, as that input, until RecompDeck 1.0, which drops it.",
+      "description": "Deprecated: the top-level game FIELD, from before named inputs; the INPUT named game is the new way. The player's copy of the game. It reads as the input \"game\" (and \"update\"), with every option, until RecompDeck 1.0, which drops it: write it as one of inputs instead. The Developer tab shows your file converted.",
       "properties": {
         "kind": {
           "enum": [
@@ -350,7 +350,7 @@
         },
         "env": {
           "type": "object",
-          "description": "Environment variables for your game, like SDL hints. Paths such as {install} and {data} fill in. RECOMPLAUNCHER_ names and system ones like PATH are left out.",
+          "description": "Environment variables for your game, like SDL hints. Paths such as {install} and {data} fill in. RECOMPDECK_ names and system ones like PATH are left out.",
           "propertyNames": {
             "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
           },
@@ -385,7 +385,7 @@
         },
         "env": {
           "type": "object",
-          "description": "Environment variables for the step, like start.env. Paths such as {data} and {input:<id>} fill in. RECOMPLAUNCHER_ names and system ones like PATH, TEMP and TMP are left out: the step gets a temp folder of its own.",
+          "description": "Environment variables for the step, like start.env. Paths such as {data} and {input:<id>} fill in. RECOMPDECK_ names and system ones like PATH, TEMP and TMP are left out: the step gets a temp folder of its own.",
           "propertyNames": {
             "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
           },
@@ -743,7 +743,7 @@
     },
     "android_saves": {
       "type": "array",
-      "description": "Where the game's Android build keeps its saves, for cloud saves in RecompLauncher on Android. Folders or files in the phone's shared storage, each starting {storage}/ (the folder a file manager opens at). A game's private folders, Android/data and Android/obb can't be read by any other app, so they aren't allowed: keep saves in shared storage to use this. A * matches files in the last part of the path only.",
+      "description": "Where the game's Android build keeps its saves, for cloud saves in RecompDeck on Android. Folders or files in the phone's shared storage, each starting {storage}/ (the folder a file manager opens at). A game's private folders, Android/data and Android/obb can't be read by any other app, so they aren't allowed: keep saves in shared storage to use this. A * matches files in the last part of the path only.",
       "items": {
         "type": "string",
         "pattern": "^\\{storage\\}/"
@@ -756,7 +756,7 @@
     },
     "android_saves_shared": {
       "type": "boolean",
-      "description": "The Android build saves the same files as the PC build, in the same number of save places as \"saves\", in the same order. RecompLauncher on a phone then uses the PC's cloud saves, so players carry one save between phone and PC. Needs android_saves.",
+      "description": "The Android build saves the same files as the PC build, in the same number of save places as \"saves\", in the same order. RecompDeck on a phone then uses the PC's cloud saves, so players carry one save between phone and PC. Needs android_saves.",
       "default": false
     },
     "games": {
@@ -979,7 +979,7 @@
     },
     "retroachievements": {
       "type": "boolean",
-      "description": "The game signs in to RetroAchievements itself, in casual mode, through the RetroAchievements part of the Recomp Achievements library (github.com/elripalda/RecompAchievements). Its page on recomplauncher.com then shows a small \"Works with RetroAchievements (casual)\" note. Only set it when the release really does this. RetroAchievements progress is never shown in RecompLauncher.",
+      "description": "The game signs in to RetroAchievements itself, in casual mode, through the RetroAchievements part of the Recomp Achievements library (github.com/elripalda/RecompAchievements). Its page on recomplauncher.com then shows a small \"Works with RetroAchievements (casual)\" note. Only set it when the release really does this. RetroAchievements progress is never shown in RecompDeck.",
       "default": false
     }
   },

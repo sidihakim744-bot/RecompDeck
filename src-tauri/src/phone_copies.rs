@@ -2,7 +2,7 @@
 //! shared storage (Download, Documents, a ROMs folder...) and matched to the Android list's games
 //! the way the PC matches the player's ROMs (`roms`). The games are apps of their own that the
 //! launcher can't set up from the inside, so it does what works for any of them: the copies are
-//! offered in Android's file picker (`CopiesProvider.kt`), under RecompLauncher in its menu, so a
+//! offered in Android's file picker (`CopiesProvider.kt`), under RecompDeck in its menu, so a
 //! game that asks for its file gets the player's copy in a tap. Nothing is moved, copied or sent.
 //!
 //! Only the looking and matching are here, so they're tested on every system; `android.rs` asks

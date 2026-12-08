@@ -1,6 +1,6 @@
 //! A game's desktop shortcut, and adding it to Steam as a non-Steam game with its art.
 //!
-//! Both start RecompLauncher with `--play <id>`, so play time, backups and the quick menu still work.
+//! Both start RecompDeck with `--play <id>`, so play time, backups and the quick menu still work.
 //! Steam keeps non-Steam games in a binary file (userdata/<user>/config/shortcuts.vdf) that it only
 //! reads when it starts, so it has to be closed while the launcher adds to it.
 
@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn launcher_exe() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("recomplauncher"))
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("recompdeck"))
 }
 
 fn safe_name(s: &str) -> String {
@@ -40,7 +40,7 @@ pub fn desktop_shortcut(id: &str, name: &str, icon: Option<&Path>, direct: Optio
         let _ = std::fs::create_dir_all(&desk);
         let lnk = desk.join(format!("{}.lnk", safe_name(name)));
         let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
-        let description = if direct.is_some() { format!("Play {name}") } else { format!("Play {name} with RecompLauncher") };
+        let description = if direct.is_some() { format!("Play {name}") } else { format!("Play {name} with RecompDeck") };
         crate::win::make_shortcut(crate::win::Shortcut { file: lnk.clone(), target: target.clone(), args, dir, icon: icon.map(Path::to_path_buf), description })
             .map_err(|e| Error::Msg(format!("Windows couldn't make the shortcut: {e}")))?;
         Ok(lnk)
@@ -242,7 +242,7 @@ pub fn add_shortcut(old: Option<&[u8]>, name: &str, exe: &str, start_dir: &str, 
         ("DevkitOverrideAppID".into(), Node::Int(0)),
         ("LastPlayTime".into(), Node::Int(0)),
         ("FlatpakAppID".into(), Node::Str(String::new())),
-        ("tags".into(), Node::Map(vec![("0".into(), Node::Str("RecompLauncher".into()))])),
+        ("tags".into(), Node::Map(vec![("0".into(), Node::Str("RecompDeck".into()))])),
     ]);
     for (k, v) in top.iter_mut() {
         if !k.eq_ignore_ascii_case("shortcuts") {
@@ -368,10 +368,10 @@ pub fn cant_restart_steam() -> Option<&'static str> {
     {
         let gaming_mode = std::env::var("XDG_CURRENT_DESKTOP").map(|d| d.eq_ignore_ascii_case("gamescope")).unwrap_or(false) || std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some() && std::env::var_os("SteamDeck").is_some();
         if gaming_mode {
-            return Some("Steam can't restart in Gaming Mode. Switch to Desktop Mode, open RecompLauncher from the desktop, then press Add to Steam.");
+            return Some("Steam can't restart in Gaming Mode. Switch to Desktop Mode, open RecompDeck from the desktop, then press Add to Steam.");
         }
         if started_by_steam() {
-            return Some("RecompLauncher was opened from Steam, so closing Steam would close it too. Open RecompLauncher from your desktop or app menu instead, then press Add to Steam.");
+            return Some("RecompDeck was opened from Steam, so closing Steam would close it too. Open RecompDeck from your desktop or app menu instead, then press Add to Steam.");
         }
         None
     }
@@ -421,7 +421,7 @@ fn steam_cmd(steam: &Path, args: &[&str], link: &str, scoped: bool) -> std::proc
     } else if scoped && on_path("steam") && on_path("systemd-run") && user_systemd() {
         // Steam started as our child would stay in the launcher's systemd scope, and desktop
         // portals name an app after its scope: Steam's own screen-capture request (Remote Play,
-        // recording) then asked players to share their screen "with RecompLauncher". Its own
+        // recording) then asked players to share their screen "with RecompDeck". Its own
         // app-steam scope, as the desktop's menu would give it, names Steam instead.
         let mut c = std::process::Command::new("systemd-run");
         c.args(["--user", "--scope", "--quiet", "--collect"]).arg(format!("--unit={}", steam_scope_name())).arg("steam").args(args);
@@ -592,7 +592,7 @@ pub fn write_steam_script(data: &Path, name: &str, id: &str, appimage: &Path) ->
     }
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let body = format!(
-        "#!/bin/sh\n# {name} from Steam, through RecompLauncher. Made by the launcher; it's made again when the game\n# is added to Steam again.\n# The AppImage drops Steam's LD_PRELOAD and Vulkan layer variables on its way in, so Steam's\n# overlay is kept aside here for the game (Steam Link and Remote Play find its window through it).\nRL_STEAM_OVERLAY=\"$(printf '%s' \"$LD_PRELOAD\" | tr ': ' '\\n\\n' | grep gameoverlayrenderer | tr '\\n' ' ')\"\nexport RL_STEAM_OVERLAY\nexec {} --play {} \"$@\"\n",
+        "#!/bin/sh\n# {name} from Steam, through RecompDeck. Made by the launcher; it's made again when the game\n# is added to Steam again.\n# The AppImage drops Steam's LD_PRELOAD and Vulkan layer variables on its way in, so Steam's\n# overlay is kept aside here for the game (Steam Link and Remote Play find its window through it).\nRL_STEAM_OVERLAY=\"$(printf '%s' \"$LD_PRELOAD\" | tr ': ' '\\n\\n' | grep gameoverlayrenderer | tr '\\n' ' ')\"\nexport RL_STEAM_OVERLAY\nexec {} --play {} \"$@\"\n",
         q(&appimage.to_string_lossy()),
         q(id),
         name = name.replace(['\n', '\r'], " "),
@@ -606,10 +606,10 @@ pub fn write_steam_script(data: &Path, name: &str, id: &str, appimage: &Path) ->
     Ok(file)
 }
 
-/// RecompLauncher itself in Steam, opening in Big Picture mode (for a Steam Deck's Gaming Mode, or
+/// RecompDeck itself in Steam, opening in Big Picture mode (for a Steam Deck's Gaming Mode, or
 /// Steam's own Big Picture).
 pub fn launcher_to_steam(steam: &Path, art: &[(&str, Vec<u8>, &str)]) -> Result<usize, Error> {
-    write_entry(steam, "RecompLauncher", "--bigpicture", &launcher_icon(), art)
+    write_entry(steam, "RecompDeck", "--bigpicture", &launcher_icon(), art)
 }
 
 /// How a shortcut starts the launcher: the program and the arguments that go before its own.
@@ -650,7 +650,7 @@ fn launcher_icon() -> String {
 fn nix_icon() -> Option<String> {
     let wrapper = PathBuf::from(std::env::var_os("RL_START_PATH")?);
     let profile = wrapper.parent()?.parent()?;
-    let icon = profile.join("share/icons/hicolor/512x512/apps/recomplauncher.png");
+    let icon = profile.join("share/icons/hicolor/512x512/apps/recompdeck.png");
     icon.is_file().then(|| icon.to_string_lossy().to_string())
 }
 
@@ -787,7 +787,7 @@ fn write_entry_with(steam: &Path, name: &str, start: (PathBuf, Vec<String>), lau
 
 /// The shortcuts file as it was before the launcher first touched it stays as the backup.
 pub fn keep_backup(cfg: &Path, old: &[u8]) {
-    let backup = cfg.join("shortcuts.vdf.recomplauncher-backup");
+    let backup = cfg.join("shortcuts.vdf.recompdeck-backup");
     if !backup.exists() {
         let _ = fs::write(backup, old);
     }
@@ -849,21 +849,21 @@ mod tests {
 
     #[test]
     fn a_flatpak_starts_with_flatpak_run() {
-        let pre = vec!["run".to_string(), "com.recomplauncher.RecompLauncher".to_string()];
-        assert_eq!(with_start_args(&pre, "--play abc"), "run com.recomplauncher.RecompLauncher --play abc");
+        let pre = vec!["run".to_string(), "com.recompdeck.RecompDeck".to_string()];
+        assert_eq!(with_start_args(&pre, "--play abc"), "run com.recompdeck.RecompDeck --play abc");
         assert_eq!(with_start_args(&[], "--bigpicture"), "--bigpicture");
-        assert_eq!(with_start_args(&pre, ""), "run com.recomplauncher.RecompLauncher");
+        assert_eq!(with_start_args(&pre, ""), "run com.recompdeck.RecompDeck");
     }
 
     #[test]
     fn the_launcher_icon_outside_the_sandbox() {
-        let id = "com.recomplauncher.RecompLauncher";
+        let id = "com.recompdeck.RecompDeck";
         let user = "[Instance]
-app-path=/home/a/.local/share/flatpak/app/com.recomplauncher.RecompLauncher/x86_64/master/0f3a/files
+app-path=/home/a/.local/share/flatpak/app/com.recompdeck.RecompDeck/x86_64/master/0f3a/files
 ";
-        assert_eq!(icon_in(user, id).as_deref(), Some("/home/a/.local/share/flatpak/exports/share/icons/hicolor/512x512/apps/com.recomplauncher.RecompLauncher.png"));
+        assert_eq!(icon_in(user, id).as_deref(), Some("/home/a/.local/share/flatpak/exports/share/icons/hicolor/512x512/apps/com.recompdeck.RecompDeck.png"));
         let system = "[Instance]
-app-path=/var/lib/flatpak/app/com.recomplauncher.RecompLauncher/x86_64/stable/9/files
+app-path=/var/lib/flatpak/app/com.recompdeck.RecompDeck/x86_64/stable/9/files
 ";
         assert!(icon_in(system, id).unwrap().starts_with("/var/lib/flatpak/exports/"));
         assert_eq!(icon_in("[Instance]
@@ -900,7 +900,7 @@ app-path=/var/lib/flatpak/app/com.recomplauncher.RecompLauncher/x86_64/stable/9/
 
     #[test]
     fn vdf_round_trip_and_add() {
-        let (first, id) = add_shortcut(None, "Zelda 64: Recompiled", r"C:\RL\recomplauncher.exe", r"C:\RL", "--play zelda64recomp", "");
+        let (first, id) = add_shortcut(None, "Zelda 64: Recompiled", r"C:\RL\recompdeck.exe", r"C:\RL", "--play zelda64recomp", "");
         let top = parse_vdf(&first).unwrap();
         assert_eq!(write_vdf(&top), first);
         let Node::Map(list) = &top[0].1 else { panic!() };
@@ -908,8 +908,8 @@ app-path=/var/lib/flatpak/app/com.recomplauncher.RecompLauncher/x86_64/stable/9/
         assert_eq!(list[0].1.str("AppName"), "Zelda 64: Recompiled");
         assert!(id & 0x8000_0000 != 0);
         // A second game goes in as entry "1"; adding the first again doesn't duplicate it.
-        let (two, _) = add_shortcut(Some(&first), "Banjo", r"C:\RL\recomplauncher.exe", r"C:\RL", "--play banjo", "");
-        let (again, _) = add_shortcut(Some(&two), "Zelda 64: Recompiled", r"C:\RL\recomplauncher.exe", r"C:\RL", "--play zelda64recomp", "");
+        let (two, _) = add_shortcut(Some(&first), "Banjo", r"C:\RL\recompdeck.exe", r"C:\RL", "--play banjo", "");
+        let (again, _) = add_shortcut(Some(&two), "Zelda 64: Recompiled", r"C:\RL\recompdeck.exe", r"C:\RL", "--play zelda64recomp", "");
         let Node::Map(list) = &parse_vdf(&again).unwrap()[0].1 else { panic!() };
         assert_eq!(list.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["0", "1"]);
     }
@@ -943,13 +943,13 @@ app-path=/var/lib/flatpak/app/com.recomplauncher.RecompLauncher/x86_64/stable/9/
     fn steam_starts_a_script_that_keeps_its_overlay_for_the_game() {
         let d = std::env::temp_dir().join(format!("rl-steam-script-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        let f = write_steam_script(&d, "It's a Game", "metroidprime2port", Path::new("/home/me/Apps/Recomp Launcher's.AppImage")).unwrap();
+        let f = write_steam_script(&d, "It's a Game", "metroidprime2port", Path::new("/home/me/Apps/Recomp Deck's.AppImage")).unwrap();
         let body = fs::read_to_string(&f).unwrap();
         assert!(body.starts_with("#!/bin/sh\n"));
         assert!(body.contains("grep gameoverlayrenderer"));
         assert!(body.contains("export RL_STEAM_OVERLAY"));
         // Quoted for the shell, even with a space and an apostrophe in the path.
-        assert!(body.contains("exec '/home/me/Apps/Recomp Launcher'\\''s.AppImage' --play 'metroidprime2port' \"$@\""), "{body}");
+        assert!(body.contains("exec '/home/me/Apps/Recomp Deck'\\''s.AppImage' --play 'metroidprime2port' \"$@\""), "{body}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

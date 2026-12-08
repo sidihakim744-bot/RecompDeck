@@ -34,7 +34,7 @@ pub fn ours_to_move(entry: &Value) -> bool {
 
 // Why a game can't be moved exactly, kept with it ("again: <why>") and shown by Troubleshoot once
 // the catalog stops carrying our profile, so each is said to the player.
-pub const NOT_OURS: &str = "Its setup isn't one of RecompLauncher's older profiles.";
+pub const NOT_OURS: &str = "Its setup isn't one of RecompDeck's older profiles.";
 pub const SEVERAL: &str = "This recomp has several games, and launch options can't be kept for each one.";
 pub const HAS_VARS: &str = "Your launch options for it already set variables.";
 pub const NOT_SET_UP: &str = "It wasn't set up yet.";

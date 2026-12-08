@@ -337,7 +337,7 @@ function migLook() {
     return `<h2>${esc(t('Which Game Is This?'))}</h2>
       <p class="mig-what"><b>${esc(f.name)}</b><small class="path">${esc(f.path)}</small>${f.link ? `<small>${esc(f.link)}</small>` : ''}</p>
       ${opts.length ? `<p>${esc(t('These look closest. Pick the one it is.'))}</p><div class="choices">${opts.map((a) => `<button type="button" class="choice" data-x="pick" data-id="${esc(a.id)}"><span><b>${esc(a.name)}</b><small>${esc(a.repo || '')}</small></span></button>`).join('')}</div>`
-        : `<p class="muted">${esc(t('No recomp in RecompLauncher has a name like this one.'))}</p>`}
+        : `<p class="muted">${esc(t('No recomp in RecompDeck has a name like this one.'))}</p>`}
       <div class="acts mig-look-acts">
         <button type="button" class="btn" data-x="search">${esc(t('Search All Recomps…'))}</button>
         ${f.link ? `<button type="button" class="btn" data-x="link">${esc(t('Add From Its Project'))}</button>` : ''}
@@ -370,7 +370,7 @@ function migLook() {
   $('.modal', m).classList.add('mig-look');
 }
 
-// Not on This PC: ones RecompLauncher has are saved to the Library to install whenever; the rest are
+// Not on This PC: ones RecompDeck has are saved to the Library to install whenever; the rest are
 // added from their project's link, one by one (GitHub may ask for a break on a long list).
 async function migAway() {
   const list = migGroups().away;

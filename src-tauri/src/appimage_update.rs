@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter};
 
 const HELPER: &str = include_str!("appimage_update.sh");
 const LIMIT: u64 = 512 * 1024 * 1024;
-const STAGING: &str = ".recomplauncher-update-";
+const STAGING: &str = ".recompdeck-update-";
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
 /// The Linux build on offer, once its metadata checks out.
@@ -37,7 +37,7 @@ fn metadata(entry: &Value, base: &str) -> Res<Offer> {
     if version.is_empty()
         || crate::version_key(version) <= crate::version_key(env!("CARGO_PKG_VERSION"))
     {
-        return Err(Error::Msg("RecompLauncher is already up to date.".into()));
+        return Err(Error::Msg("RecompDeck is already up to date.".into()));
     }
     let checksum = crate::str_of(entry, "sha256").to_ascii_lowercase();
     if checksum.len() != 64 || !checksum.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -98,7 +98,7 @@ async fn download(
     }
     let total = response.content_length().unwrap_or(0);
     let too_large =
-        || Error::Msg("The RecompLauncher update is too large. Try again later.".into());
+        || Error::Msg("The RecompDeck update is too large. Try again later.".into());
     if total > limit {
         return Err(too_large());
     }
@@ -167,7 +167,7 @@ impl Staged {
             .map_err(|e| Error::Msg(format!("Couldn't find the running AppImage: {e}")))?;
         if !target.is_file() {
             return Err(Error::Msg(
-                "Run RecompLauncher from its AppImage to update it.".into(),
+                "Run RecompDeck from its AppImage to update it.".into(),
             ));
         }
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -178,7 +178,7 @@ impl Staged {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::DirBuilder::new().mode(0o700).create(&work)
-            .map_err(|e| Error::Msg(format!("Couldn't save the update next to the AppImage: {e}. Move RecompLauncher to a folder you can write to, then try again.")))?;
+            .map_err(|e| Error::Msg(format!("Couldn't save the update next to the AppImage: {e}. Move RecompDeck to a folder you can write to, then try again.")))?;
         let staged = Self {
             work,
             target,
@@ -209,7 +209,7 @@ impl Staged {
             command.env("APPIMAGE_EXTRACT_AND_RUN", "1");
         }
         command
-            .args(["-c", HELPER, "recomplauncher-appimage-update"])
+            .args(["-c", HELPER, "recompdeck-appimage-update"])
             .arg(std::process::id().to_string())
             .arg(&self.target)
             .arg(&self.work)
@@ -248,7 +248,7 @@ pub async fn update(
     big_picture: bool,
 ) -> Res<()> {
     if UPDATING.swap(true, Ordering::SeqCst) {
-        return Err(Error::Msg("RecompLauncher is already updating.".into()));
+        return Err(Error::Msg("RecompDeck is already updating.".into()));
     }
     struct Guard(bool);
     impl Drop for Guard {

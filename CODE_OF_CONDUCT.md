@@ -1,6 +1,6 @@
 # Code of Conduct
 
-RecompLauncher is a community project, and everyone should feel welcome here, whatever their background or experience.
+RecompDeck is a community project, and everyone should feel welcome here, whatever their background or experience.
 
 ## What we expect
 

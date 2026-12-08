@@ -417,7 +417,7 @@ async fn download_with_api(
         if done > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={done}-"));
         }
-        // The RecompLauncher backup (recomplauncher.com) is asked with its name hidden when the
+        // The RecompDeck backup (recomplauncher.com) is asked with its name hidden when the
         // network blocks it by name (ech.rs); every other server the usual way.
         let send = crate::ech::send(req);
         tokio::pin!(send);
@@ -1503,7 +1503,7 @@ pub fn is_msi(p: &Path) -> bool {
 
 /// The installer or setup program in a download, relative to `dir`: a Windows Installer package,
 /// or a program named like one (MaddenNFL08-Recompiled-Setup.exe, "Instalar …"), in the folder or
-/// one down. RecompLauncher never runs it (lib.rs, own_program): with no game program beside it,
+/// one down. RecompDeck never runs it (lib.rs, own_program): with no game program beside it,
 /// the download has nothing to play.
 pub fn find_installer(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(usize, PathBuf)> = None;

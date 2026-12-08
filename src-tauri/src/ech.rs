@@ -473,6 +473,7 @@ mod tests {
         let covers = |url: &str| covered(&reqwest::Url::parse(url).unwrap());
         assert!(covers("https://recomplauncher.com/pc-catalog.json"));
         assert!(covers("https://api.recomplauncher.com/api/launcher.php?a=me"));
+        // The launcher's site keeps its name: the app was renamed, the backend domain wasn't.
         assert!(covers("https://RecompLauncher.com/"));
         assert!(covers("https://recompstore.com/api/thumb.php"));
         assert!(covers("https://www.recompstore.com/media/x.jpg"));

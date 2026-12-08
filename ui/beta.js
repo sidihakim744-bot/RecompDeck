@@ -47,7 +47,7 @@
   };
 
   window.betaSection = (group, row) => {
-    const hero = `<div class="beta-hero"><div class="bh-t"><span class="bh-tag">${esc(t('Beta'))}</span><h2>${esc(tf('RecompLauncher {version}', { version: verName(S.version) }))}</h2>
+    const hero = `<div class="beta-hero"><div class="bh-t"><span class="bh-tag">${esc(t('Beta'))}</span><h2>${esc(tf('RecompDeck {version}', { version: verName(S.version) }))}</h2>
       <p>${esc(t('Thanks for testing. Tell us what breaks, what feels off and what you\'d change. Every report is read, and it decides what gets fixed first.'))}</p></div>
       <div class="bh-acts"><button type="button" class="btn" data-b="notes">${esc(t('What\'s new in this beta'))}</button><button type="button" class="btn" data-url="${esc(link('discord_beta'))}">${DISCORD}${esc(t('Beta on Discord'))}</button></div></div>`;
     return hero

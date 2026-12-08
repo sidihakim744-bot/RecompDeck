@@ -12,7 +12,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 // A one-line const of app.js, as a global the sandbox can see (vm keeps a const to its own script).
 const constLine = (name) => app.match(new RegExp(`^const ${name} = .*$`, 'm'))[0].replace(/^const /, 'globalThis.');
 
-// Lines as RecompLauncher's release notes write them.
+// Lines as RecompDeck's release notes write them.
 const NOTES = [
   '**This is a beta.** Things may change or break while we\'re in beta.',
   '',
@@ -93,7 +93,7 @@ function groupContext(launcherUpd) {
 }
 
 test('the launcher\'s own updates are a group of their own', () => {
-  assert.match(groupContext(null)(), /^<group>RecompLauncher Updates:/);
+  assert.match(groupContext(null)(), /^<group>RecompDeck Updates:/);
 });
 
 test('the group says which version this PC runs', () => {
@@ -102,7 +102,7 @@ test('the group says which version this PC runs', () => {
 
 test('a version that is ready shows with Update Now', () => {
   const html = groupContext({ version: '0.90.0-beta.67' })();
-  assert.match(html, /RecompLauncher 0\.90\.0-beta\.67 is ready/);
+  assert.match(html, /RecompDeck 0\.90\.0-beta\.67 is ready/);
   assert.match(html, /data-act="self-upd-open"/);
 });
 
@@ -117,7 +117,7 @@ test('updating the launcher by itself starts off', () => {
 
 // The Changelog page with the launcher's releases already loaded.
 function changelogContext(count) {
-  const list = Array.from({ length: count }, (_, i) => ({ tag_name: `v0.90.0-beta.${66 - i}`, name: `RecompLauncher 0.90 Beta ${66 - i}`, body: '- **A change.**', published_at: '2026-11-20T10:00:00Z' }));
+  const list = Array.from({ length: count }, (_, i) => ({ tag_name: `v0.90.0-beta.${66 - i}`, name: `RecompDeck 0.90 Beta ${66 - i}`, body: '- **A change.**', published_at: '2026-11-20T10:00:00Z' }));
   const c = vm.createContext({
     S: { version: '0.90.0-beta.65', rels: { 'elripalda/RecompLauncher': { list } } },
     t: (s) => s, esc: String, md: (s) => s, date: () => 'Nov 20, 2026', verName: (v) => v,

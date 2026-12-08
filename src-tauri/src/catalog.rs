@@ -567,7 +567,7 @@ pub fn deck_scores(scores: &Value) -> Value {
     Value::Object(out)
 }
 
-/// The list says this recomp's releases come from the RecompLauncher backup (its project is down).
+/// The list says this recomp's releases come from the RecompDeck backup (its project is down).
 pub fn backup_on(entry: &Value) -> bool {
     entry.get("backup").and_then(Value::as_bool).unwrap_or(false)
 }
@@ -594,7 +594,7 @@ pub fn backup_release_from(v: &Value, os: &str) -> Option<Release> {
     (!assets.is_empty()).then(|| Release { tag_name: version, name: None, published_at: None, prerelease: false, draft: false, body: None, html_url: None, assets, project_id: None })
 }
 
-/// The recomp's release from the RecompLauncher backup.
+/// The recomp's release from the RecompDeck backup.
 pub async fn backup_release(http: &reqwest::Client, id: &str, os: &str) -> Result<Release, Error> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
         return Err(Error::Msg("That recomp isn't in the backup.".into()));
@@ -602,10 +602,10 @@ pub async fn backup_release(http: &reqwest::Client, id: &str, os: &str) -> Resul
     let url = format!("{}/api/backup.php?id={id}", base());
     let r = crate::net::send(http.get(&url).timeout(crate::net::QUICK), &url, true).await?;
     if !r.status().is_success() {
-        return Err(Error::Net(format!("The RecompLauncher backup answered {}", r.status().as_u16())));
+        return Err(Error::Net(format!("The RecompDeck backup answered {}", r.status().as_u16())));
     }
     let v: Value = r.json().await?;
-    backup_release_from(&v, os).ok_or_else(|| Error::Msg("The RecompLauncher backup has no checked file for this PC.".into()))
+    backup_release_from(&v, os).ok_or_else(|| Error::Msg("The RecompDeck backup has no checked file for this PC.".into()))
 }
 
 /// Today's date in Phoenix (the site's weekly chart turns over at midnight there), as YYYY-MM-DD.

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.recomplauncher.RecompLauncher</id>
-  <name>RecompLauncher</name>
+  <id>com.recompdeck.RecompDeck</id>
+  <name>RecompDeck</name>
   <summary>Recompiled and decompiled PC games</summary>
-  <developer id="com.recomplauncher">
+  <developer id="com.recompdeck">
     <name>Ripalda</name>
   </developer>
   <metadata_license>CC0-1.0</metadata_license>
@@ -13,9 +13,9 @@
   <url type="bugtracker">https://github.com/elripalda/RecompLauncher/issues</url>
   <url type="contact">https://discord.gg/FUzqGM2cvf</url>
   <url type="donation">https://ko-fi.com/recomp</url>
-  <launchable type="desktop-id">com.recomplauncher.RecompLauncher.desktop</launchable>
+  <launchable type="desktop-id">com.recompdeck.RecompDeck.desktop</launchable>
   <description>
-    <p>Recompilations and decompilations are native PC versions of console games, rebuilt by their developers from the original game. RecompLauncher finds, installs, updates and starts them, straight from each developer's own GitHub release.</p>
+    <p>Recompilations and decompilations are native PC versions of console games, rebuilt by their developers from the original game. RecompDeck finds, installs, updates and starts them, straight from each developer's own GitHub release.</p>
     <ul>
       <li>Discover every project, with what it needs and how it runs for other players</li>
       <li>Install and update in one click, with every download checked against GitHub's checksum</li>
@@ -38,7 +38,7 @@
     <control>gamepad</control>
   </supports>
   <provides>
-    <binary>recomplauncher</binary>
+    <binary>recompdeck</binary>
   </provides>
   <content_rating type="oars-1.1"/>
   <screenshots>
@@ -63,7 +63,7 @@
   <releases>
     <release version="0.95.0-beta.1" date="2026-12-02">
       <description>
-        <p>RecompLauncher is now on Android, released together with Windows, Mac and Linux. A new look across the launcher, Recomp Achievements in open beta, Easy Setup that now comes from each game's developer, Linux and Mac builds from their own release, and many fixes.</p>
+        <p>RecompDeck is now on Android, released together with Windows, Mac and Linux. A new look across the launcher, Recomp Achievements in open beta, Easy Setup that now comes from each game's developer, Linux and Mac builds from their own release, and many fixes.</p>
       </description>
     </release>
     <release version="0.90.0-beta.70" date="2026-11-28">
@@ -243,7 +243,7 @@
     </release>
     <release version="0.90.0-beta.35" date="2026-11-10">
       <description>
-        <p>New versions show up when RecompLauncher opens, smoother updates and more accurate play time.</p>
+        <p>New versions show up when RecompDeck opens, smoother updates and more accurate play time.</p>
       </description>
     </release>
     <release version="0.90.0-beta.34" date="2026-11-10">

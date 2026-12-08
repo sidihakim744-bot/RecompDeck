@@ -8,7 +8,7 @@ const app = read('app.js'), phone = read('phone.js'), tv = read('tv.js');
 // Support Us opens one address on our website, which sends people on to wherever we take support.
 // That way it can change for everyone from the website, without a launcher update.
 test('every Support Us button opens recomplauncher.com/support', () => {
-  assert.match(app, /const SUPPORT = 'https:\/\/recomplauncher\.com\/support';/);
+  assert.match(app, /const SUPPORT = 'https:\/\/recompdeck\.com\/support';/);
   // Desktop Settings and About.
   assert.match(app, /data-act="url" data-url="\$\{SUPPORT\}">\$\{HEART\}\$\{esc\(t\('Support Us'\)\)\}/);
   assert.equal((app.match(/data-x="support"/g) || []).length, 2);
@@ -18,7 +18,7 @@ test('every Support Us button opens recomplauncher.com/support', () => {
   assert.match(phone, /case 'support': return invoke\('open_url', \{ url: SUPPORT \}\)/);
   // Big Picture: the Settings row, and the QR code's caption on About.
   assert.match(tv, /case 'support': sfx\('select'\); return invoke\('open_url', \{ url: SUPPORT \}\)/);
-  assert.match(tv, /<img src="img\/qr-support\.svg" alt="">.*<span>recomplauncher\.com\/support<\/span>/);
+  assert.match(tv, /<img src="img\/qr-support\.svg" alt="">.*<span>recompdeck\.com\/support<\/span>/);
 });
 
 test('no button names or links Ko-fi itself any more', () => {

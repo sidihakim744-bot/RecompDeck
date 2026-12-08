@@ -165,7 +165,7 @@ jobs:
             Windows) cp "$b"/nsis/*-setup.exe out/ ;;
             Linux) cp "$b"/deb/*.deb "$b"/appimage/*.AppImage out/ ;;
             macOS)
-              codesign --verify --deep --strict "$b/macos/RecompLauncher.app"
+              codesign --verify --deep --strict "$b/macos/RecompDeck.app"
               cp "$b"/dmg/*.dmg out/ ;;
           esac
           ls -l out
@@ -186,7 +186,7 @@ jobs:
       artifact-name: release-Arch
       upload: true
 
-  # The Android app, signed with RecompLauncher's own key (the ANDROID_KEYSTORE_BASE64 and
+  # The Android app, signed with RecompDeck's own key (the ANDROID_KEYSTORE_BASE64 and
   # ANDROID_KEYSTORE_PASSWORD secrets). Android installs an update only when it's signed with the
   # same key as the app on the phone, so a release is never signed with anything else: without the
   # key this fails, and so does the draft.
@@ -272,7 +272,7 @@ jobs:
           echo "$certs"
           if echo "$certs" | grep -qi "CN=Android Debug"; then echo "::error::The APK is signed with a debug key."; exit 1; fi
           mkdir -p out
-          cp "$apk" "out/RecompLauncher_${v}_arm64.apk"
+          cp "$apk" "out/RecompDeck_${v}_arm64.apk"
           ls -l out
 
       - uses: actions/upload-artifact@v6
@@ -301,7 +301,7 @@ jobs:
       - name: Source zip
         run: |
           v="${TAG#v}"
-          git archive --format=zip --prefix="RecompLauncher-$v/" HEAD -o "out/RecompLauncher-$v-source.zip"
+          git archive --format=zip --prefix="RecompDeck-$v/" HEAD -o "out/RecompDeck-$v-source.zip"
           ls -l out
 
       # Nothing is uploaded unless every built file is this tag's version and the app itself says so.
@@ -322,10 +322,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${TAG#v}"
-          # v0.90.0-beta.25 -> "RecompLauncher 0.90 Beta 25", notes from patch-notes/0.90-beta-25.md
+          # v0.90.0-beta.25 -> "RecompDeck 0.90 Beta 25", notes from patch-notes/0.90-beta-25.md
           major_minor=$(echo "$v" | cut -d. -f1-2)
           beta=$(echo "$v" | sed -n 's/.*-beta\.\([0-9]*\).*/\1/p')
-          title="RecompLauncher $major_minor${beta:+ Beta $beta}"
+          title="RecompDeck $major_minor${beta:+ Beta $beta}"
           notes="patch-notes/$major_minor${beta:+-beta-$beta}.md"
           # The notes file's own heading isn't repeated in the release.
           if [ -f "$notes" ]; then sed '1{/^# /d}' "$notes" | sed '/./,$!d' > body.md; else : > body.md; fi

@@ -165,7 +165,7 @@ test("a game downloaded several times is one Recent row, with nothing folded und
 test('Downloads is one page: no tabs and no launcher banner, even with a launcher update', () => {
   const html = desktopPage([{ id: 'lostodyssey', tag: 'v1.1.0', when: at(0, 10, 1) }], {}, { launcherUpd: { version: '0.90.0-beta.68' } });
   assert.doesNotMatch(html, /data-act="dl-tab"/);
-  assert.doesNotMatch(html, /self-update|RecompLauncher/);
+  assert.doesNotMatch(html, /self-update|RecompDeck/);
 });
 
 test('the totals line is gone: each download shows its own numbers', () => {

@@ -23,19 +23,19 @@ untracked, non-ignored source files), and writes a source archive and a rendered
 are downloaded during `prepare()`; compilation uses `--frozen` and the production
 `tauri/custom-protocol` feature. Node.js is not needed to build this package.
 
-The result is `dist/arch/recomplauncher-<pkgver>-1-x86_64.pkg.tar.zst`. For example,
+The result is `dist/arch/recompdeck-<pkgver>-1-x86_64.pkg.tar.zst`. For example,
 launcher version `0.90.0-beta.42` becomes Arch version `0.90.0beta.42`: makepkg does
 not allow hyphens in `pkgver`, and this spelling sorts before `0.90.0` in pacman.
 To rebuild the same version after local edits, pass `--force` to the helper.
 
 ```sh
 namcap dist/arch/PKGBUILD dist/arch/*.pkg.tar.zst
-sudo pacman -U dist/arch/recomplauncher-0.90.0beta.42-1-x86_64.pkg.tar.zst
+sudo pacman -U dist/arch/recompdeck-0.90.0beta.42-1-x86_64.pkg.tar.zst
 ```
 
-The package installs `/usr/bin/recomplauncher`, the application menu entry, the
-`recomplauncher://` URL handler and icons. Player data uses the existing
-`com.recomplauncher.app` data directory. Install a newer package with `pacman -U`;
+The package installs `/usr/bin/recompdeck`, the application menu entry, the
+`recompdeck://` URL handler and icons. Player data uses the existing
+`com.recompdeck.app` data directory. Install a newer package with `pacman -U`;
 the launcher's Update Now button opens the download page for native Linux installs.
 
 ## CI and releases

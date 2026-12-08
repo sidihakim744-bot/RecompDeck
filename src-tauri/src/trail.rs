@@ -11,7 +11,7 @@ const MAX: u64 = 300_000;
 
 pub fn start(data: &std::path::Path) {
     let _ = FILE.set(data.join("launcher-trail.log"));
-    note(format!("RecompLauncher {} started on {}", env!("CARGO_PKG_VERSION"), crate::assets::os_now()));
+    note(format!("RecompDeck {} started on {}", env!("CARGO_PKG_VERSION"), crate::assets::os_now()));
 }
 
 /// One line, with the time.
@@ -66,7 +66,7 @@ fn since_start(all: &str) -> &str {
     let mut at = None;
     let mut pos = 0;
     for l in all.split_inclusive('\n') {
-        if l.contains("  RecompLauncher ") && l.contains(" started on ") {
+        if l.contains("  RecompDeck ") && l.contains(" started on ") {
             at = Some(pos);
         }
         pos += l.len();
@@ -105,8 +105,8 @@ mod tests {
 
     #[test]
     fn everything_is_since_the_last_start() {
-        let all = "09:00:00 UTC  RecompLauncher 0.90.0 started on windows\n09:01:00 UTC  Play a: a.exe\n10:00:00 UTC  RecompLauncher 0.90.0 started on windows\n10:01:00 UTC  Play b: b.exe\n";
-        assert_eq!(since_start(all), "10:00:00 UTC  RecompLauncher 0.90.0 started on windows\n10:01:00 UTC  Play b: b.exe\n");
+        let all = "09:00:00 UTC  RecompDeck 0.90.0 started on windows\n09:01:00 UTC  Play a: a.exe\n10:00:00 UTC  RecompDeck 0.90.0 started on windows\n10:01:00 UTC  Play b: b.exe\n";
+        assert_eq!(since_start(all), "10:00:00 UTC  RecompDeck 0.90.0 started on windows\n10:01:00 UTC  Play b: b.exe\n");
         assert_eq!(since_start("x\ny\n"), "x\ny\n");
     }
 }

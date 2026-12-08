@@ -19,7 +19,7 @@ pub const COMMAND: &str = "%command%";
 pub const TWICE: &str = "Put %command% in your launch options only once.";
 pub const NOT_VARIABLE: &str = "Before %command%, launch options can only set variables, like NAME=value.";
 pub const BAD_NAME: &str = "A variable's name can only have letters, digits and _, and can't start with a digit.";
-pub const OWN_NAME: &str = "Names starting with RECOMPLAUNCHER are the launcher's own, so launch options can't set them.";
+pub const OWN_NAME: &str = "Names starting with RECOMPDECK are the launcher's own, so launch options can't set them.";
 /// Play, when the saved options can't be read (written by hand, or by another version).
 pub const UNREADABLE: &str = "This game's launch options can't be read. Change them on its Manage tab.";
 
@@ -50,7 +50,7 @@ fn variable(word: &str) -> Result<(String, String), String> {
         return Err(BAD_NAME.into());
     }
     // The launcher's own variables tell the game how it was started; a game must be able to trust them.
-    if name.to_ascii_uppercase().starts_with("RECOMPLAUNCHER") {
+    if name.to_ascii_uppercase().starts_with("RECOMPDECK") {
         return Err(OWN_NAME.into());
     }
     Ok((name.to_string(), value.to_string()))
@@ -168,8 +168,8 @@ mod tests {
 
     #[test]
     fn the_launchers_own_names_are_refused() {
-        assert_eq!(parse("RECOMPLAUNCHER_MODE=desktop %command%").unwrap_err(), OWN_NAME);
-        assert_eq!(parse("recomplauncher=1 %command%").unwrap_err(), OWN_NAME);
+        assert_eq!(parse("RECOMPDECK_MODE=desktop %command%").unwrap_err(), OWN_NAME);
+        assert_eq!(parse("recompdeck=1 %command%").unwrap_err(), OWN_NAME);
     }
 
     #[test]

@@ -1,14 +1,14 @@
 [package]
-name = "recomplauncher"
+name = "recompdeck"
 version = "0.95.0-beta.1"
-description = "RecompLauncher: recompiled and decompiled PC games"
+description = "RecompDeck: recompiled and decompiled PC games"
 authors = ["Ripalda"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.90"
 
 [lib]
-name = "recomplauncher_lib"
+name = "recompdeck_lib"
 crate-type = ["cdylib", "rlib"]
 
 [build-dependencies]

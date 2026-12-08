@@ -4,19 +4,19 @@
 
 use std::path::{Path, PathBuf};
 
-/// `<game>/.recomplauncher-tmp`: TMPDIR, TEMP and TMP for one setup run. On the game's drive, so a
+/// `<game>/.recompdeck-tmp`: TMPDIR, TEMP and TMP for one setup run. On the game's drive, so a
 /// builder unpacking gigabytes doesn't fill a small system drive (or the memory /tmp is on some
 /// Linux systems), and taken away when the run ends.
-pub const FOLDER: &str = ".recomplauncher-tmp";
+pub const FOLDER: &str = ".recompdeck-tmp";
 /// The file inside that says the launcher made the folder, so the launcher may empty it. A folder
 /// by that name without it (a release that ships one) is never touched.
-const MARK: &str = ".made-by-recomplauncher";
+const MARK: &str = ".made-by-recompdeck";
 
 /// Room a setup step needs on the game's drive before it starts.
 pub const ROOM: u64 = 1 << 30;
 
 pub const NO_ROOM: &str = "Setup needs at least 1 GB free on the game's drive. Free some up, or move the game to another drive, then try again.";
-pub const NOT_OURS: &str = "The game's folder has a .recomplauncher-tmp folder the launcher didn't make, so setup won't use it. Move it out of the game's folder, then try again.";
+pub const NOT_OURS: &str = "The game's folder has a .recompdeck-tmp folder the launcher didn't make, so setup won't use it. Move it out of the game's folder, then try again.";
 pub const CANT_MAKE: &str = "Couldn't make a temp folder for setup in the game's folder. Check the drive isn't full or read-only, then try again.";
 pub const TOO_LONG: &str = "A path in the game's folder is too long for Windows. Add a library folder with a shorter path in Settings → Games and Folders and move the game there, or turn on Windows' long paths setting (LongPathsEnabled), then try again. The launcher doesn't change that setting for you.";
 
@@ -28,7 +28,7 @@ pub struct SetupTemp {
 }
 
 impl SetupTemp {
-    /// An empty `<game>/.recomplauncher-tmp` for this run. One left by a run that couldn't clean up
+    /// An empty `<game>/.recompdeck-tmp` for this run. One left by a run that couldn't clean up
     /// (the launcher closed mid-setup) is emptied first, but only when the launcher made it.
     pub fn make(install: &Path) -> Result<SetupTemp, &'static str> {
         let dir = install.join(FOLDER);

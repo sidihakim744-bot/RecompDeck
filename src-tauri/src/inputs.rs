@@ -630,7 +630,7 @@ pub fn stage_cancellable(p: &Profile, g: &mut Installed, dir: &Path, stopped: &d
         destination(&g.path, &i.destination)?;
         if target.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink() || m.is_dir()) { return Err("Input destination isn't a regular file.".into()); }
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let temp = target.parent().unwrap().join(format!(".recomplauncher-input-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let temp = target.parent().unwrap().join(format!(".recompdeck-input-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         // A hard link shares the player's file itself: a game writing to it would change their
         // original. Only big disc images (read, never written) are linked; anything smaller is
         // copied.
@@ -1290,9 +1290,9 @@ mod tests {
         assert!(res.is_err());
         assert!(!dir.join("dlc.bin").exists());
         let has_temp = fs::read_dir(&dir).unwrap().flatten().any(|e| {
-            e.file_name().to_string_lossy().starts_with(".recomplauncher-input-")
+            e.file_name().to_string_lossy().starts_with(".recompdeck-input-")
         });
-        assert!(!has_temp, "Temporary .recomplauncher-input file was not cleaned up!");
+        assert!(!has_temp, "Temporary .recompdeck-input file was not cleaned up!");
         fs::remove_dir_all(dir).unwrap();
     }
 

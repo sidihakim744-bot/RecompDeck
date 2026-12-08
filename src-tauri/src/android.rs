@@ -21,7 +21,7 @@ static SCREEN: OnceLock<Handle> = OnceLock::new();
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("apk")
         .setup(|_app, api| {
-            let h = api.register_android_plugin("com.recomplauncher.app", "ApkPlugin")?;
+            let h = api.register_android_plugin("com.recompdeck.app", "ApkPlugin")?;
             let _ = APK.set(h);
             Ok(())
         })
@@ -32,7 +32,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 pub fn screen_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("screen")
         .setup(|_app, api| {
-            let h = api.register_android_plugin("com.recomplauncher.app", "ScreenPlugin")?;
+            let h = api.register_android_plugin("com.recompdeck.app", "ScreenPlugin")?;
             let _ = SCREEN.set(h);
             Ok(())
         })
@@ -185,7 +185,7 @@ pub async fn install(app: &AppHandle, st: &App, id: &str, want: Option<String>, 
     // Allowed to install apps before anything is downloaded (Android's settings open when not).
     let ok: Value = call_async("canInstall", json!({})).await?;
     if !ok.get("ok").and_then(Value::as_bool).unwrap_or(false) {
-        return Err(Error::Msg("Allow RecompLauncher to install apps in the settings that opened, then press Install again.".into()));
+        return Err(Error::Msg("Allow RecompDeck to install apps in the settings that opened, then press Install again.".into()));
     }
     let cache = st.dir.join("cache/apk");
     std::fs::create_dir_all(&cache)?;
@@ -366,7 +366,7 @@ pub async fn copies(st: &App, look: bool) -> Res<Value> {
         let _ = std::fs::create_dir_all(d);
     }
     let _ = std::fs::write(&kept, out.to_string());
-    // What Android's file picker offers under RecompLauncher: these files, and only these.
+    // What Android's file picker offers under RecompDeck: these files, and only these.
     let offer = json!({ "text": json!(files.iter().map(|c| json!({ "path": c.path, "name": c.name, "size": c.size })).collect::<Vec<_>>()).to_string() });
     let _ = call_async::<Value>("offerCopies", offer).await;
     Ok(json!({ "access": true, "looked": true, "files": files }))

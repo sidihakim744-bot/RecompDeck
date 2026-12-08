@@ -562,7 +562,7 @@ fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// Our own name for the Vulkan layer, so the loader can't mistake it for a ReShade installed for
 /// the whole PC.
-const LAYER: &str = "VK_LAYER_recomplauncher_reshade";
+const LAYER: &str = "VK_LAYER_recompdeck_reshade";
 
 /// What starting a game with a look needs: environment for the process, and a file to take away
 /// when it closes.
@@ -667,7 +667,7 @@ pub fn prepare(data: &Path, id: &str, exe: &Path, look: &LookDef, amount: u8, li
                 "library_path": p(&layer_lib),
                 "api_version": "1.3.268",
                 "implementation_version": "1",
-                "description": "ReShade, for RecompLauncher shaders"
+                "description": "ReShade, for RecompDeck shaders"
             }
         });
         let vk = base.join("vk");
@@ -759,7 +759,7 @@ pub fn prepare_vkbasalt(data: &Path, id: &str, look: &LookDef, amount: u8, lines
     }
     let p = |x: &Path| x.display().to_string();
     let conf = format!(
-        "# Written by RecompLauncher for the {} shader. It's written again when the game starts.\neffects = rl\nrl = {}\nreshadeIncludePath = {}\nreshadeTexturePath = {}\ndepthCapture = off\ntoggleKey = Home\nenableOnLaunch = True\n",
+        "# Written by RecompDeck for the {} shader. It's written again when the game starts.\neffects = rl\nrl = {}\nreshadeIncludePath = {}\nreshadeTexturePath = {}\ndepthCapture = off\ntoggleKey = Home\nenableOnLaunch = True\n",
         look.name,
         p(&dir.join(&look.fx)),
         p(&dir),

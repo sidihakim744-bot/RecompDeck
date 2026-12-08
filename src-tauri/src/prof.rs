@@ -258,7 +258,7 @@ pub async fn prof_picture(app: AppHandle, data: String) -> Res<Value> {
     picture_ok(&bytes).map_err(|e| Error::Msg(e.into()))?;
     let st = app.state::<App>();
     let token = crate::cloud::token(&st.dir).ok_or_else(|| Error::Msg("Sign in first.".into()))?;
-    let boundary = format!("----RecompLauncher{}", (0..12).map(|_| format!("{:02x}", crate::usage::rand_byte())).collect::<String>());
+    let boundary = format!("----RecompDeck{}", (0..12).map(|_| format!("{:02x}", crate::usage::rand_byte())).collect::<String>());
     let req = st
         .http
         .post(API)

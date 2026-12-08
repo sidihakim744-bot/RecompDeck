@@ -53,12 +53,12 @@ test('only what changed is sent, each in the website\'s words', () => {
   cz.S.showcase.push('fable2');
   cz.S.badges = [2, 1];
   cz.S.country = 'ES';
-  cz.S.socials.x = '  recomplauncher ';
+  cz.S.socials.x = '  recompdeck ';
   cz.S.socials.discord = 'ruben ';
   assert.deepEqual(CZ.czCalls(cz.S, cz.was), [
     ['equip', { slot: 'card', id: 4 }], ['equip', { slot: 'ring', id: 11 }],
     ['showcase', { games: ['halo3', 'fable2'] }], ['badges', { ids: [2, 1] }],
-    ['about', { country: 'ES', socials: { discord: 'ruben', x: 'recomplauncher' } }],
+    ['about', { country: 'ES', socials: { discord: 'ruben', x: 'recompdeck' } }],
   ]);
   // A link typed and cleared again, or only spaces, is no change.
   const same = open();

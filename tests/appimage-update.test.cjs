@@ -171,8 +171,8 @@ test('A folder the AppImage cannot replace itself in gets a window, not a bare e
   });
   vm.runInContext(app.match(/^function cantReplace\([^]*?^}/m)[0], ctx);
   assert.equal(ctx.cantReplace(new Error('Something else')), false);
-  assert.equal(ctx.cantReplace('CANT_REPLACE|/opt/Recomp Launcher'), true);
-  assert.match(shown, /\/opt\/Recomp Launcher/);
+  assert.equal(ctx.cantReplace('CANT_REPLACE|/opt/Recomp Deck'), true);
+  assert.match(shown, /\/opt\/Recomp Deck/);
   assert.deepEqual(opened, [['open_url', 'https://github.com/o/r/new.AppImage']]);
 });
 

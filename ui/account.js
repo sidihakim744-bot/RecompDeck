@@ -192,7 +192,7 @@ function reviewsSection(group, row) {
   const ask = group(t('Asking for Reviews'), row(label, t('After you play a game for a while, the launcher asks how it ran. Never again for a game you\'ve reviewed.'), sw));
   if (S.account && S.account.signedIn) return ask + myReportsGroup(group, row);
   const signIn = `<button type="button" class="btn sm main" data-act="acc-signin">${esc(t('Sign in'))}</button>`;
-  return ask + group(t('Your Reviews'), row(t('Sign In to Write Reviews'), t('Sign in to your RecompLauncher account to write a review. Your name isn\'t shown with it.'), signIn));
+  return ask + group(t('Your Reviews'), row(t('Sign In to Write Reviews'), t('Sign in to your RecompDeck account to write a review. Your name isn\'t shown with it.'), signIn));
 }
 // The name this PC goes by next to its save copies and in the cloud conflict prompt. Empty: the
 // computer's own name. Only copies made after a change carry the new name.
@@ -315,8 +315,8 @@ async function loadSaves(id) {
   // Whatever just changed the tab (Sync Now, Back Up Now, the cloud switch) changed the badge too.
   loadSaveStatus(saveIdOf(id));
 }
-const FROM = { player: N_('You picked this folder'), developer: N_('Set by its developer'), catalog: N_('Set by RecompLauncher') };
-// A folder its developer or RecompLauncher named is the right one: it's said in green, with a
+const FROM = { player: N_('You picked this folder'), developer: N_('Set by its developer'), catalog: N_('Set by RecompDeck') };
+// A folder its developer or RecompDeck named is the right one: it's said in green, with a
 // shield, so the player sees there's nothing to set up. One the player picked is said plainly.
 const SET_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>';
 const spotSet = (p) => p.from === 'developer' || p.from === 'catalog';
@@ -326,7 +326,7 @@ const spotSet = (p) => p.from === 'developer' || p.from === 'catalog';
 const FROM_CHANGED = N_('You changed this folder');
 const NAMED_UNUSED = {
   developer: N_('Its developer names this folder. Not used while you use your own.'),
-  catalog: N_('RecompLauncher names this folder. Not used while you use your own.'),
+  catalog: N_('RecompDeck names this folder. Not used while you use your own.'),
 };
 const USE_NAMED = N_('Use This Folder');
 const overrideOn = (s) => !!(s && s.override && s.override.on);
@@ -334,7 +334,7 @@ const spotFrom = (p, s) => (overrideOn(s) && p.from === 'player' ? FROM_CHANGED 
 // Picking the save folder: in place of the named one when the player may change it, otherwise
 // the player's folder for a game nobody named one for.
 const placeCommand = (s) => (s && s.override ? 'saves_set_override' : 'saves_set_place');
-// Nobody (the player, its developer or RecompLauncher) has said where this game saves. Nothing is
+// Nobody (the player, its developer or RecompDeck) has said where this game saves. Nothing is
 // guessed: the player picks the folder, and until then nothing of it is backed up.
 const SAVES_UNKNOWN = N_('The launcher doesn\'t know where this game saves');
 const SAVES_UNKNOWN_HELP = N_('Nothing is backed up or sent to the cloud until you pick the folder where it keeps its saves.');
@@ -581,7 +581,7 @@ function savesSettingsCard(id) {
   return `<div class="card"><h3 style="margin-bottom:6px">${esc(t('Settings'))}</h3><div class="set-row"><div class="k"><b>${esc(t(SHARE_SAVES))}</b><span>${esc(t(SHARE_SAVES_HELP))}</span></div><button type="button" class="switch" role="switch" aria-checked="${saveShareOn(shareTitle)}" aria-label="${esc(t(SHARE_SAVES))}" data-act="saves-share" data-id="${esc(id)}"></button></div></div>`;
 }
 
-// Where the game keeps its saves. A folder its developer (or RecompLauncher) named is only shown,
+// Where the game keeps its saves. A folder its developer (or RecompDeck) named is only shown,
 // with a way to open it: saying where is what recomplauncher.json is for, so there's nothing to
 // change, unless the player set the game up themselves (Easy Setup skipped), where Change puts
 // their folder in its place. More folders are for folders the player picked, which only count
@@ -607,7 +607,7 @@ function spotRow(id, p, s, many) {
   return `<div class="set-row"><div class="k"><b class="path">${esc(p.path)}</b><span>${said}</span></div><span class="acts">${acts}</span></div>`;
 }
 
-// The folder its developer or RecompLauncher names, while the player's own is used: greyed, with
+// The folder its developer or RecompDeck names, while the player's own is used: greyed, with
 // no shield (the player said it's not the right one), and the way back to it.
 function namedRow(id, o) {
   const text = NAMED_UNUSED[o.by] || NAMED_UNUSED.developer;
@@ -1050,7 +1050,7 @@ async function beforeCloudPlay(id) {
   try { r = await invoke('saves_check', { id }); } catch (e) { fail(e); return false; }
   if (r.action === 'restored') toast(tf('Your newer save from {device} is in place.', { device: r.cloud.device || t('another PC') }));
   else if (r.action === 'offline') toast(t('Cloud saves can\'t be reached right now. Playing with this PC\'s save.'), true);
-  else if (r.action === 'no-access') toast(t('Allow All files access for RecompLauncher so it can reach this game\'s saves.'), true);
+  else if (r.action === 'no-access') toast(t('Allow All files access for RecompDeck so it can reach this game\'s saves.'), true);
   // Its cloud save couldn't be written here (a read-only folder, say): the player says whether to
   // play with this PC's save instead. Nothing about the sync changes unless they do.
   else if (r.action === 'not-restored') {

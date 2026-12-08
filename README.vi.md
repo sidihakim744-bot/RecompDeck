@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.jpg" alt="RecompLauncher v0.95 Beta 1: mọi bản recomp, tất cả ở một nơi. Windows, macOS, Linux và Android." width="100%"></p>
+<p align="center"><img src="docs/images/banner.jpg" alt="RecompDeck v0.95 Beta 1: mọi bản recomp, tất cả ở một nơi. Windows, macOS, Linux và Android." width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/elripalda/RecompLauncher/releases/latest"><b>Tải bản beta</b></a> ·
@@ -29,7 +29,7 @@
 
 ---
 
-RecompLauncher tìm, cài đặt, cập nhật và chơi các bản recomp PC: những phiên bản PC native của
+RecompDeck tìm, cài đặt, cập nhật và chơi các bản recomp PC: những phiên bản PC native của
 game console, do chính nhà phát triển của chúng tạo ra từ game gốc. Bạn mang theo bản game của
 riêng mình và launcher sẽ lo phần cài đặt.
 
@@ -96,12 +96,12 @@ và chạy nó. Trong lúc bản beta còn mới, Windows có thể hiện "Wind
 bạn đang có đúng file thật.
 
 Trong **Settings > General > When you close the window**, tùy chọn **Close to tray** kiểm soát việc
-đóng cửa sổ có giữ RecompLauncher trong khay hệ thống hay không. Tắt nó đi để thoát launcher
-và công việc nền của nó khi bạn đóng cửa sổ. **Quit RecompLauncher** thì luôn thoát.
+đóng cửa sổ có giữ RecompDeck trong khay hệ thống hay không. Tắt nó đi để thoát launcher
+và công việc nền của nó khi bạn đóng cửa sổ. **Quit RecompDeck** thì luôn thoát.
 Tùy chọn này cũng có trong chế độ Big Picture. Nó tắt theo mặc định đối với các bản cài đặt mới;
 các lựa chọn đã lưu trước đó được giữ nguyên. Game đang chạy vẫn tiếp tục chơi.
 
-**Settings > General > Starting up > Start with your PC** khởi động RecompLauncher khi bạn đăng
+**Settings > General > Starting up > Start with your PC** khởi động RecompDeck khi bạn đăng
 nhập, chờ sẵn trong khay hệ thống. Mục này nằm trong danh sách khởi động riêng của hệ thống của bạn (Startup apps
 trên Windows, Autostart trên KDE Plasma và GNOME, Login Items trên Mac), nên bạn cũng có thể tắt nó
 ở đó. Bản Flatpak hỏi desktop của bạn thông qua Background portal của nó. Trên Mac (macOS 13 hoặc
@@ -109,7 +109,7 @@ mới hơn) cửa sổ sẽ mở ngay khi đăng nhập thay vào đó. Nó tắ
 
 ## Không có file game
 
-RecompLauncher không có file game nào và không bao giờ tải xuống bất kỳ file nào. Mọi bản recomp đều đến từ
+RecompDeck không có file game nào và không bao giờ tải xuống bất kỳ file nào. Mọi bản recomp đều đến từ
 GitHub của nhà phát triển của nó, và bạn cài đặt nó bằng bản game của riêng mình.
 
 ## Thấy lỗi? Có ý tưởng?
@@ -135,11 +135,11 @@ có thể đọc chính xác nó làm gì, hoặc tự build nó bằng các bư
 
 ## Số sao theo thời gian
 
-<a href="https://star-history.com/#elripalda/RecompLauncher&Date"><img src="https://api.star-history.com/svg?repos=elripalda/RecompLauncher&type=Date&theme=dark" alt="Số sao của RecompLauncher theo thời gian" width="100%"></a>
+<a href="https://star-history.com/#elripalda/RecompLauncher&Date"><img src="https://api.star-history.com/svg?repos=elripalda/RecompLauncher&type=Date&theme=dark" alt="Số sao của RecompDeck theo thời gian" width="100%"></a>
 
 ## Giới thiệu
 
 Được làm bởi [Ripalda](https://github.com/elripalda). Nếu bạn muốn ủng hộ dự án: [Ko-fi](https://ko-fi.com/recomp).
 
-RecompLauncher miễn phí để tải xuống và sử dụng. Nó không liên kết với, cũng không được xác nhận bởi, bất kỳ
+RecompDeck miễn phí để tải xuống và sử dụng. Nó không liên kết với, cũng không được xác nhận bởi, bất kỳ
 nhà sản xuất game hay chủ sở hữu nền tảng nào.

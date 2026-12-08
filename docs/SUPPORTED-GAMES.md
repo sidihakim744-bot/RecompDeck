@@ -14,7 +14,7 @@ The full, up-to-date list lives on **[recomplauncher.com](https://recomplauncher
 
 ## What every game needs
 
-Your own copy of the original game. RecompLauncher never includes or downloads game files. Each game's page says exactly which version of the game the recomp needs under **Before You Play**.
+Your own copy of the original game. RecompDeck never includes or downloads game files. Each game's page says exactly which version of the game the recomp needs under **Before You Play**.
 
 ## Your game isn't listed?
 

@@ -1,4 +1,4 @@
-package com.recomplauncher.app
+package com.recompdeck.app
 
 import android.content.Context
 import android.net.Uri
@@ -6,7 +6,7 @@ import android.os.Bundle
 import java.io.File
 
 // Save doors: a game that keeps its saves in its own private folders, which Android keeps from
-// every other app, can carry docs/android/RecompSaveDoor.java. It answers only RecompLauncher and
+// every other app, can carry docs/android/RecompSaveDoor.java. It answers only RecompDeck and
 // reads and writes the save folders the game names. The launcher keeps a copy of those folders in
 // its own storage (one folder per save folder: 0, 1, ...), brings it up to date before it looks at
 // the saves (pull) and sends it back after it puts a copy back (push), so the rest of cloud saves

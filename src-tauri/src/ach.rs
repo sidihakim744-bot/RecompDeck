@@ -840,7 +840,7 @@ const NEVER_CONNECTED_SECS: u64 = 15 * 60;
 
 #[cfg(windows)]
 fn open_channel(session: &str) -> std::io::Result<(String, Listener, Option<String>)> {
-    let name = format!(r"\\.\pipe\RecompLauncher-{session}");
+    let name = format!(r"\\.\pipe\RecompDeck-{session}");
     let server = tokio::net::windows::named_pipe::ServerOptions::new().first_pipe_instance(true).max_instances(2).create(&name)?;
     Ok((name, server, None))
 }
@@ -877,7 +877,7 @@ fn same_key(line: &[u8], key: &str) -> bool {
 #[cfg(all(unix, not(target_os = "android")))]
 fn open_channel(session: &str) -> std::io::Result<(String, Listener, Option<String>)> {
     // Short: a socket's path has to fit in about 100 characters (Mac's temp folder is long).
-    let dir = std::env::temp_dir().join("RecompLauncher");
+    let dir = std::env::temp_dir().join("RecompDeck");
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
     {
@@ -905,7 +905,7 @@ async fn serve(app: AppHandle, game: String, listener: Listener, mut stop: tokio
             // A new instance for a reconnect, before this one is read.
             let sid = live(|m| m.get(&game).map(|l| l.session.clone()));
             let Some(sid) = sid else { return };
-            let next = tokio::net::windows::named_pipe::ServerOptions::new().max_instances(2).create(format!(r"\\.\pipe\RecompLauncher-{sid}"));
+            let next = tokio::net::windows::named_pipe::ServerOptions::new().max_instances(2).create(format!(r"\\.\pipe\RecompDeck-{sid}"));
             if !talk(&app, &game, pipe, &mut stop).await {
                 return;
             }
@@ -2480,7 +2480,7 @@ pub fn toast(app: &AppHandle, mut card: Value) {
 
 fn build_toast(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let w = tauri::WebviewWindowBuilder::new(app, "toast", tauri::WebviewUrl::App("toast.html".into()))
-        .title("RecompLauncher achievements")
+        .title("RecompDeck achievements")
         .transparent(true)
         .decorations(false)
         .always_on_top(true)
@@ -3437,7 +3437,7 @@ mod tests {
     #[test]
     fn the_log_never_shows_a_phone_channels_key() {
         assert_eq!(shown_channel("tcp:40123:0123456789abcdef0123456789abcdef"), "127.0.0.1:40123");
-        assert_eq!(shown_channel("/tmp/RecompLauncher/abc.sock"), "/tmp/RecompLauncher/abc.sock");
+        assert_eq!(shown_channel("/tmp/RecompDeck/abc.sock"), "/tmp/RecompDeck/abc.sock");
     }
 
     use super::*;
@@ -3448,7 +3448,7 @@ mod tests {
 
     #[test]
     fn only_the_websites_own_no_sets_a_session_aside() {
-        let err = json!({"error": "That recomp isn't on RecompLauncher."});
+        let err = json!({"error": "That recomp isn't on RecompDeck."});
         assert_eq!(sent_of(&Ok((200, json!({})))), Sent::Ok);
         assert_eq!(sent_of(&Ok((404, err.clone()))), Sent::Refused);
         assert_eq!(sent_of(&Ok((400, err))), Sent::Refused);

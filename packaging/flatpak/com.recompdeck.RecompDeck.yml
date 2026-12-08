@@ -1,11 +1,11 @@
-# Flatpak manifest for RecompLauncher. See packaging/flatpak/README.md.
-app-id: com.recomplauncher.RecompLauncher
+# Flatpak manifest for RecompDeck. See packaging/flatpak/README.md.
+app-id: com.recompdeck.RecompDeck
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: recomplauncher
+command: recompdeck
 
 finish-args:
   - --share=network
@@ -31,8 +31,8 @@ finish-args:
   # Shortcuts on the desktop and in the PC's app menu.
   - --filesystem=xdg-desktop
   - --filesystem=xdg-data/applications:create
-  # In-game screenshots (Pictures/RecompLauncher).
-  - --filesystem=xdg-pictures/RecompLauncher:create
+  # In-game screenshots (Pictures/RecompDeck).
+  - --filesystem=xdg-pictures/RecompDeck:create
   # Rich presence for Discord (its socket, native or Flatpak).
   - --filesystem=xdg-run/app/com.discordapp.Discord:create
   - --filesystem=xdg-run/discord-ipc-0
@@ -40,7 +40,7 @@ finish-args:
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:
-    CARGO_HOME: /run/build/recomplauncher/cargo
+    CARGO_HOME: /run/build/recompdeck/cargo
     CARGO_NET_OFFLINE: 'true'
 
 modules:
@@ -48,17 +48,17 @@ modules:
   # (git submodule add https://github.com/flathub/shared-modules).
   - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
 
-  - name: recomplauncher
+  - name: recompdeck
     buildsystem: simple
     build-commands:
       # cargo build, not `tauri build`: no Node needed, and the web UI is embedded from ui/.
       - cargo build --release --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
-      - install -Dm755 src-tauri/target/release/recomplauncher -t /app/bin
-      - install -Dm644 packaging/flatpak/com.recomplauncher.RecompLauncher.desktop -t /app/share/applications
-      - install -Dm644 packaging/flatpak/com.recomplauncher.RecompLauncher.metainfo.xml -t /app/share/metainfo
-      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.recomplauncher.RecompLauncher.png
-      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/com.recomplauncher.RecompLauncher.png
-      - install -Dm644 src-tauri/icons/icon.svg /app/share/icons/hicolor/scalable/apps/com.recomplauncher.RecompLauncher.svg
+      - install -Dm755 src-tauri/target/release/recompdeck -t /app/bin
+      - install -Dm644 packaging/flatpak/com.recompdeck.RecompDeck.desktop -t /app/share/applications
+      - install -Dm644 packaging/flatpak/com.recompdeck.RecompDeck.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.recompdeck.RecompDeck.png
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/com.recompdeck.RecompDeck.png
+      - install -Dm644 src-tauri/icons/icon.svg /app/share/icons/hicolor/scalable/apps/com.recompdeck.RecompDeck.svg
     sources:
       - type: git
         url: https://github.com/elripalda/RecompLauncher.git

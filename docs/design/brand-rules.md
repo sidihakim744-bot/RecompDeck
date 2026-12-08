@@ -1,4 +1,4 @@
-# RecompLauncher brand rules
+# RecompDeck brand rules
 
 One page that the website, the launcher, Android and any future app all follow. Colours and fonts stay as they are; these rules are about shape, space and restraint.
 
@@ -38,7 +38,7 @@ One open-source line set (Lucide), one icon per feature, picked by plain word ru
 
 - Title Case on buttons, headings and short labels. First and last word always capital.
 - Sentences stay sentences.
-- RecompLauncher pages talk about RecompLauncher only.
+- RecompDeck pages talk about RecompDeck only.
 
 ## Do
 

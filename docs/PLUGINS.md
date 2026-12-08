@@ -1,4 +1,4 @@
-# Making a RecompLauncher Plugin
+# Making a RecompDeck Plugin
 
 A plugin adds a page to the launcher's sidebar, items to a game's right-click menu, or both. It's a small web page (HTML, CSS and JavaScript) packed in a `.rlplugin` file, which is a zip.
 

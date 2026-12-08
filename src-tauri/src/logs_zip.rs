@@ -31,7 +31,7 @@ fn destination() -> Res<PathBuf> {
     let folder = desktop.filter(|d| d.is_dir()).or_else(|| dirs::download_dir().filter(|d| d.is_dir()));
     let folder = folder.ok_or_else(|| Error::Msg("Couldn't find your desktop folder.".into()))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
-    Ok(folder.join(format!("RecompLauncher-logs-{stamp}.zip")))
+    Ok(folder.join(format!("RecompDeck-logs-{stamp}.zip")))
 }
 
 /// The files that go in the zip, as (name in the zip, contents).

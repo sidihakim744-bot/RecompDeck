@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run RecompLauncher inside a bubblewrap sandbox.
+"""Run RecompDeck inside a bubblewrap sandbox.
 
 The launcher is a program that downloads other programs, unpacks them and starts them. This
 script does not try to judge that: it makes the blast radius explicit. Outside the paths named in
@@ -16,8 +16,8 @@ without: /usr, /etc, /lib*, /bin, /sbin, /opt and /sys. Everything else comes fr
     rl-sandbox --list                   show the effective mounts
 
 Configuration (first one that exists):
-    $RL_SANDBOX_CONFIG, $XDG_CONFIG_HOME/recomplauncher/sandbox.json,
-    ~/.config/recomplauncher/sandbox.json
+    $RL_SANDBOX_CONFIG, $XDG_CONFIG_HOME/recompdeck/sandbox.json,
+    ~/.config/recompdeck/sandbox.json
 """
 
 import argparse
@@ -33,17 +33,17 @@ from pathlib import Path
 EXIT_CONFIG = 3
 
 # Where the launcher keeps its own things: app_data_dir() for an app with the
-# com.recomplauncher.app identifier (lib.rs:9528). The catalog and cover cache, the saves index and
+# com.recompdeck.app identifier (lib.rs:9528). The catalog and cover cache, the saves index and
 # the settings all live under it. Everything else in the home stays hidden.
 #
 # The runner's own config directory is deliberately NOT in this list: a sandboxed launcher has no
 # business rewriting the policy it is running under. The runner reads it outside the sandbox.
-AUTO_DIRS = ["~/.local/share/com.recomplauncher.app"]
+AUTO_DIRS = ["~/.local/share/com.recompdeck.app"]
 
 DEFAULT_CONFIG = {
     "version": 1,
     "_comment": [
-        "Paths the sandboxed RecompLauncher may reach. '~' and $HOME are expanded.",
+        "Paths the sandboxed RecompDeck may reach. '~' and $HOME are expanded.",
         "read_only  : visible, cannot be written (game folders, discs, ROM collections).",
         "read_write : visible and writable (where games are installed, save folders).",
         "Everything not listed here does not exist inside the sandbox.",
@@ -92,7 +92,7 @@ def config_path(explicit=None):
     if os.environ.get("RL_SANDBOX_CONFIG"):
         return Path(os.environ["RL_SANDBOX_CONFIG"])
     base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
-    return base / "recomplauncher" / "sandbox.json"
+    return base / "recompdeck" / "sandbox.json"
 
 
 def load_config(path):
@@ -170,10 +170,10 @@ class Mounts:
 def guess_binary(repo_hint):
     """Where the launcher might be, in the order a person would look."""
     candidates = [
-        repo_hint / "sandbox/out/artifacts/recomplauncher" if repo_hint else None,
-        repo_hint / "src-tauri/target/release/recomplauncher" if repo_hint else None,
-        Path("/usr/bin/recomplauncher"),
-        Path.home() / ".local/bin/recomplauncher",
+        repo_hint / "sandbox/out/artifacts/recompdeck" if repo_hint else None,
+        repo_hint / "src-tauri/target/release/recompdeck" if repo_hint else None,
+        Path("/usr/bin/recompdeck"),
+        Path.home() / ".local/bin/recompdeck",
     ]
     appimages = []
     if repo_hint:
@@ -223,7 +223,7 @@ def build_command(cfg, cmd, home, uid, repo_hint, create_missing=True, extra_arg
             )
         if not Path(binary).is_file():
             die(f"'{binary}' does not exist", EXIT_CONFIG)
-        # Extra arguments are what a desktop file hands over, such as a recomplauncher:// URL.
+        # Extra arguments are what a desktop file hands over, such as a recompdeck:// URL.
         cmd = [binary] + list(cfg.get("args", [])) + list(extra_args)
     if isinstance(cmd[0], str) and cmd[0].startswith("/"):
         exe_dir = str(Path(cmd[0]).resolve().parent)
@@ -356,7 +356,7 @@ def build_command(cfg, cmd, home, uid, repo_hint, create_missing=True, extra_arg
         env["WAYLAND_DISPLAY"] = os.environ["WAYLAND_DISPLAY"]
     if cfg["session_bus"]:
         env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={xdg_run}/bus"
-    is_launcher = "recomplauncher" in Path(cmd[0]).name.lower()
+    is_launcher = "recompdeck" in Path(cmd[0]).name.lower()
     if Path(cmd[0]).name.endswith(".AppImage"):
         # An AppImage wants FUSE; a sandbox has none, so it unpacks itself into /tmp instead.
         env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
@@ -454,7 +454,7 @@ def repo_hint():
 
 
 def main():
-    parser = argparse.ArgumentParser(add_help=True, description="Run RecompLauncher in a bubblewrap sandbox.")
+    parser = argparse.ArgumentParser(add_help=True, description="Run RecompDeck in a bubblewrap sandbox.")
     parser.add_argument("--config", help="path to sandbox.json")
     parser.add_argument("--init-config", action="store_true", help="write a starter config and stop")
     parser.add_argument("--print", action="store_true", dest="print_only", help="show the bwrap command")
@@ -479,7 +479,7 @@ def main():
 
     # `rl-sandbox -- <command>` runs that command in the sandbox instead of the launcher, which is
     # how you look around inside it. Anything else on the command line goes to the launcher, which
-    # is how a desktop file passes it a recomplauncher:// link.
+    # is how a desktop file passes it a recompdeck:// link.
     rest = list(opts.command)
     if "--" in rest:
         cmd = rest[rest.index("--") + 1:]

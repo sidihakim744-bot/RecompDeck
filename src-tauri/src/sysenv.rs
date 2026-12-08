@@ -1,4 +1,4 @@
-//! Programs RecompLauncher starts (games, their setups, Proton, Steam) get the PC's own
+//! Programs RecompDeck starts (games, their setups, Proton, Steam) get the PC's own
 //! environment, not the launcher's. Run as an AppImage, the launcher's environment points at the
 //! libraries inside it (LD_LIBRARY_PATH and friends), and a game that inherits that loads the
 //! launcher's OpenSSL or GTK instead of its own and quits at once.
@@ -692,12 +692,12 @@ mod tests {
         let root = d.join("squashfs-root");
         std::fs::create_dir_all(root.join("usr/bin")).unwrap();
         std::fs::create_dir_all(root.join("usr/lib")).unwrap();
-        let exe = root.join("usr/bin/recomp-launcher");
+        let exe = root.join("usr/bin/recomp-deck");
         assert!(!bundled_gstreamer(&exe));
         std::fs::write(root.join("usr/lib/libgstreamer-1.0.so.0"), b"").unwrap();
         assert!(bundled_gstreamer(&exe));
         // An ordinary install in /usr/bin isn't one.
-        assert!(!bundled_gstreamer(std::path::Path::new("/usr/bin/recomp-launcher")));
+        assert!(!bundled_gstreamer(std::path::Path::new("/usr/bin/recomp-deck")));
         // Sounds need GStreamer's appsink plugin somewhere.
         let plugins = d.join("gst");
         std::fs::create_dir_all(&plugins).unwrap();
@@ -764,7 +764,7 @@ mod tests {
     fn appimage_folders_are_taken_out() {
         let env: HashMap<&str, &str> = HashMap::from([
             ("APPDIR", "/tmp/.mount_RecompgbHmdl"),
-            ("APPIMAGE", "/home/a/RecompLauncher.AppImage"),
+            ("APPIMAGE", "/home/a/RecompDeck.AppImage"),
             ("LD_LIBRARY_PATH", "/tmp/.mount_RecompgbHmdl/usr/lib:/tmp/.mount_RecompgbHmdl/usr/lib/x86_64-linux-gnu"),
             ("PATH", "/tmp/.mount_RecompgbHmdl/usr/bin:/usr/bin:/bin"),
             ("XDG_DATA_DIRS", "/usr/share"),
@@ -783,7 +783,7 @@ mod tests {
 
     #[test]
     fn the_theme_and_python_setting_the_launchers_appimage_forces_never_reach_a_game() {
-        let forced: HashMap<&str, &str> = HashMap::from([("APPIMAGE", "/home/a/RecompLauncher.AppImage"), ("GTK_THEME", "Adwaita:dark"), ("PYTHONDONTWRITEBYTECODE", "1")]);
+        let forced: HashMap<&str, &str> = HashMap::from([("APPIMAGE", "/home/a/RecompDeck.AppImage"), ("GTK_THEME", "Adwaita:dark"), ("PYTHONDONTWRITEBYTECODE", "1")]);
         let c = changes_from(&|k| forced.get(k).map(|s| s.to_string()));
         assert!(c.contains(&("GTK_THEME", None)));
         assert!(c.contains(&("PYTHONDONTWRITEBYTECODE", None)));
@@ -791,7 +791,7 @@ mod tests {
 
     #[test]
     fn a_theme_the_player_set_reaches_a_game() {
-        let theirs: HashMap<&str, &str> = HashMap::from([("APPIMAGE", "/home/a/RecompLauncher.AppImage"), ("GTK_THEME", "Breeze-Dark")]);
+        let theirs: HashMap<&str, &str> = HashMap::from([("APPIMAGE", "/home/a/RecompDeck.AppImage"), ("GTK_THEME", "Breeze-Dark")]);
         let c = changes_from(&|k| theirs.get(k).map(|s| s.to_string()));
         assert!(!c.iter().any(|(k, _)| *k == "GTK_THEME"));
         // Not run as an AppImage, the launcher's own theme setting is the player's too.

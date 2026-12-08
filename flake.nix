@@ -1,5 +1,5 @@
 {
-  description = "RecompLauncher: find, install, update and play recompiled and decompiled PC games";
+  description = "RecompDeck: find, install, update and play recompiled and decompiled PC games";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -12,19 +12,19 @@
     in
     {
       overlays.default = final: prev: {
-        recomplauncher-unwrapped = final.callPackage ./packaging/nix/package.nix { };
-        recomplauncher = final.callPackage ./packaging/nix/fhs.nix { };
+        recompdeck-unwrapped = final.callPackage ./packaging/nix/package.nix { };
+        recompdeck = final.callPackage ./packaging/nix/fhs.nix { };
       };
 
       packages.${system} = rec {
-        recomplauncher-unwrapped = pkgs.callPackage ./packaging/nix/package.nix { };
-        recomplauncher = pkgs.callPackage ./packaging/nix/fhs.nix { inherit recomplauncher-unwrapped; };
-        default = recomplauncher;
+        recompdeck-unwrapped = pkgs.callPackage ./packaging/nix/package.nix { };
+        recompdeck = pkgs.callPackage ./packaging/nix/fhs.nix { inherit recompdeck-unwrapped; };
+        default = recompdeck;
       };
 
       # `npm run dev` / `cargo test --manifest-path src-tauri/Cargo.toml` work from here.
       devShells.${system}.default = pkgs.mkShell {
-        inputsFrom = [ self.packages.${system}.recomplauncher-unwrapped ];
+        inputsFrom = [ self.packages.${system}.recompdeck-unwrapped ];
         packages = [
           pkgs.nodejs
           pkgs.rust-analyzer

@@ -78,7 +78,7 @@ ensure_appimage_runtime() {
 
 mkdir -p "$HOME" "$CARGO_HOME" "$CARGO_TARGET_DIR" /work/src /work/tmp /out
 
-echo "===== RecompLauncher isolated build ====="
+echo "===== RecompDeck isolated build ====="
 echo "stage:   $stage"
 echo "extra:   $*"
 echo "info:"
@@ -148,8 +148,8 @@ collect() {
         done
     done
     # The plain binary too: it is what the bwrap runner starts when no bundle is wanted.
-    if [ -x "$release/recomplauncher" ]; then
-        cp -a "$release/recomplauncher" /out/artifacts/recomplauncher
+    if [ -x "$release/recompdeck" ]; then
+        cp -a "$release/recompdeck" /out/artifacts/recompdeck
         found=$((found + 1))
     fi
     if [ "$found" -eq 0 ]; then

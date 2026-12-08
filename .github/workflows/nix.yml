@@ -41,5 +41,5 @@ jobs:
 
       - name: The wrapper and the launcher are there
         run: |
-          test -x result/bin/recomplauncher
-          test -f result/share/applications/recomplauncher.desktop
+          test -x result/bin/recompdeck
+          test -f result/share/applications/recompdeck.desktop

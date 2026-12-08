@@ -24,14 +24,14 @@ const LABELS = {
   [L_LOOK]: ['fbca04', 'Might be the launcher: someone should read it'],
 };
 // Words in the player's own note that point at the launcher rather than the game.
-const OURS = /easy setup|setting (it )?up|set ?up|install|download|updat|the launcher|recomplauncher|won'?t (start|open|launch) from/i;
+const OURS = /easy setup|setting (it )?up|set ?up|install|download|updat|the launcher|recompdeck|won'?t (start|open|launch) from/i;
 // Lines in the game's log that mean the launcher's setup step didn't finish (a game built from the
 // player's copy that was never built): that's ours to look at.
 const SETUP_LOG = /not built yet|build it with|run (its|the) setup|set up your game copy/i;
 
 async function catalog(core) {
   try {
-    const r = await fetch(CATALOG, { headers: { 'User-Agent': 'RecompLauncher-issue-triage' } });
+    const r = await fetch(CATALOG, { headers: { 'User-Agent': 'RecompDeck-issue-triage' } });
     if (!r.ok) { core.warning(`Catalog answered ${r.status}`); return []; }
     const j = await r.json();
     return Array.isArray(j.apps) ? j.apps : [];

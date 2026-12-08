@@ -53,7 +53,7 @@ test('a crash report address stays under 8 KB by dropping log lines from the top
   // One huge line keeps its end, and no log at all still makes a report.
   assert.ok(ghCrashUrl(crash(['y'.repeat(50000) + 'END'])).length <= 8000);
   assert.ok(parts(ghCrashUrl(crash(['y'.repeat(50000) + 'END']))).body.includes('END'));
-  assert.match(parts(ghCrashUrl(crash([], { file: null, text: null }))).body, /RecompLauncher: 0\.90\.0-beta\.40/);
+  assert.match(parts(ghCrashUrl(crash([], { file: null, text: null }))).body, /RecompDeck: 0\.90\.0-beta\.40/);
   // A log with its own code fence can't end the excerpt early.
   assert.match(parts(ghCrashUrl(crash(['a', '```', 'b']))).body, /````text\na\n```\nb\n````/);
 });
@@ -74,9 +74,9 @@ test('light themes get their own grain so gradients stay smooth', () => {
 });
 
 test('a home folder under /var (Bazzite, Silverblue) becomes ~ as a whole', () => {
-  const file = '/var/home/someone/.local/share/com.recomplauncher.app/game-output/g.log';
+  const file = '/var/home/someone/.local/share/com.recompdeck.app/game-output/g.log';
   const { body } = parts(ghCrashUrl(crash(['Error while copying to "/var/home/someone/.local/share/x/a.dll"'], { file })));
-  assert.ok(body.includes('Last 1 lines of ~/.local/share/com.recomplauncher.app/game-output/g.log:'));
+  assert.ok(body.includes('Last 1 lines of ~/.local/share/com.recompdeck.app/game-output/g.log:'));
   assert.ok(body.includes('"~/.local/share/x/a.dll"'));
 });
 

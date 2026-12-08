@@ -1,5 +1,5 @@
 {
-  "about": "Easy Setup, one rule for RecompLauncher (Profile::easy_setup) and recomplauncher.com (rs_sdk_easy): a recomplauncher.json gives Easy Setup when it starts a program and takes the player's copy, as the game block or as a required input of role game or disc (no role means game) that isn't a shared key. Both test suites run every case here; change the rule only together with this file.",
+  "about": "Easy Setup, one rule for RecompDeck (Profile::easy_setup) and recomplauncher.com (rs_sdk_easy): a recomplauncher.json gives Easy Setup when it starts a program and takes the player's copy, as the game block or as a required input of role game or disc (no role means game) that isn't a shared key. Both test suites run every case here; change the rule only together with this file.",
   "cases": [
     { "name": "start and a game block", "easy": true, "profile": { "format": 1, "start": { "program": ["Game.exe"] }, "game": { "kind": "iso", "label": "Your disc" } } },
     { "name": "a game block, no start", "easy": false, "profile": { "format": 1, "game": { "kind": "iso", "label": "Your disc" } } },

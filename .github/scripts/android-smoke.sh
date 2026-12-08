@@ -20,7 +20,7 @@ a shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -v time > logcat.txt 2>&1 &
 # Shut any system dialog left from the emulator's start ("isn't responding").
 a shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
-a shell am start -n com.recomplauncher.app/.MainActivity
+a shell am start -n com.recompdeck.app/.MainActivity
 shot() {
   a exec-out screencap -p > "shot-$1.png" || return 1
   convert "shot-$1.png" -resize 960x -quality 60 "shot-$1.jpg" || return 1
@@ -40,5 +40,5 @@ for n in 1 2 3 4; do
   shot "$n" || { echo "Emulator stopped answering after shot $((n - 1))."; break; }
 done
 echo "=====LOG BEGIN====="
-grep -iE 'recomplauncher|RustStdoutStderr|chromium|Tauri|AndroidRuntime|FATAL|ActivityManager|lowmemory' logcat.txt | tail -400
+grep -iE 'recompdeck|RustStdoutStderr|chromium|Tauri|AndroidRuntime|FATAL|ActivityManager|lowmemory' logcat.txt | tail -400
 echo "=====LOG END====="

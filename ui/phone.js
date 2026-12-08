@@ -147,7 +147,7 @@
   // Arrows that point along the reading direction (back, and the chevron that opens a row) turn round
   // when the page reads right to left.
   const ic = (k, cls = '') => `<svg class="ph-ic ${cls}${k === 'back' || k === 'chev' ? ' ph-dir' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-  const MARK = '<svg width="W" height="W" viewBox="0 0 256 256" role="img" aria-label="RecompLauncher"><defs><linearGradient id="ph-mg" x1="0" y1="38" x2="0" y2="218" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#34f2e8"/><stop offset="1" stop-color="#377bb6"/></linearGradient></defs><g fill="url(#ph-mg)" transform="translate(4 -2)"><path d="M40 40H88V168H116L64 220L12 168H40Z"/><path d="M104 40H172L216 84V116L180 152H104V116H164L180 100V92L164 76H104Z"/><path d="M132 168H184L236 220H184Z"/></g></svg>';
+  const MARK = '<svg width="W" height="W" viewBox="0 0 256 256" role="img" aria-label="RecompDeck"><defs><linearGradient id="ph-mg" x1="0" y1="38" x2="0" y2="218" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#34f2e8"/><stop offset="1" stop-color="#377bb6"/></linearGradient></defs><g fill="url(#ph-mg)" transform="translate(4 -2)"><path d="M40 40H88V168H116L64 220L12 168H40Z"/><path d="M104 40H172L216 84V116L180 152H104V116H164L180 100V92L164 76H104Z"/><path d="M132 168H184L236 220H184Z"/></g></svg>';
   const mark = (w) => MARK.replace(/W/g, w);
   const RANK_COLORS = ['#f5c518', '#c0c8d4', '#d08a4e'];
   // Android and the web engine drawing this (Android System WebView), for telling what a phone has.
@@ -208,7 +208,7 @@
   // ---------- PC Discovery ----------
   // A switch in Settings: the Catalog gets a Phone | PC choice, and PC lists the recomps that play
   // on a computer, to look through, read about and save (a saved game follows the account to
-  // RecompLauncher on the computer). They come from the PC list (pc_list in lib.rs), kept apart
+  // RecompDeck on the computer). They come from the PC list (pc_list in lib.rs), kept apart
   // from the phone's own, and are joined to the catalog here marked pc_only, so their pages,
   // search and Save work as any game's; nothing installs them. A game the phone has shows once,
   // as its phone version, and a PC game with several versions once, as the website's pick.
@@ -438,13 +438,13 @@
     const all = pool();
     if (!all.length) {
       const why = S.listGate ? gate() : empty('home', esc(S.offline ? t("Can't reach recomplauncher.com right now.") : t('Loading…')));
-      return `<header class="ph-vhd" data-key="hd"><h1 class="ph-disp ph-vt">RecompLauncher</h1></header>${why}${continueRow()}`;
+      return `<header class="ph-vhd" data-key="hd"><h1 class="ph-disp ph-vt">RecompDeck</h1></header>${why}${continueRow()}`;
     }
     const feats = featured(), top = ranked(), genres = homeGenres();
     // Each row's See All opens that row's whole list.
     const seeAll = (k) => `<button type="button" data-sub="list" data-k="${k}">${esc(t('See All'))}</button>`;
     const chart = top.slice(0, 10).map((a, i) => `<button type="button" class="ph-rk ph-press" data-open="${esc(a.id)}" data-key="k:${esc(a.id)}" aria-label="${esc(a.name)}"><span class="num">${i + 1}</span>${coverBox(a)}</button>`).join('');
-    return `<div class="ph-hhd" data-key="hd"><div>${mark(30)}<img class="ph-wm" src="img/${pref.theme() === 'light' ? 'wordmark-dark' : 'wordmark'}.svg" alt="RecompLauncher" draggable="false"><span class="ph-grow"></span>
+    return `<div class="ph-hhd" data-key="hd"><div>${mark(30)}<img class="ph-wm" src="img/${pref.theme() === 'light' ? 'wordmark-dark' : 'wordmark'}.svg" alt="RecompDeck" draggable="false"><span class="ph-grow"></span>
       <button type="button" class="ph-ibtn glass ph-press" data-act="search" aria-label="${esc(t('Search'))}">${ic('search', 's')}</button>${avatarBtn()}</div></div>
       <div class="ph-hero" data-key="hero">${feats.map(heroSlide).join('')}</div>
       <div class="ph-dots" data-key="dots">${feats.map((a, i) => `<i class="${i === (P.slide || 0) ? 'on' : ''}"></i>`).join('')}</div>
@@ -476,7 +476,7 @@
     const sortBtn = `<button type="button" class="ph-sortb ph-press" data-act="sort" data-key="sortb" aria-label="${esc(t('Sort'))}">${ic('sort', 's')}${esc(sortName())}</button>`;
     const tail = shown.length < az.length ? `<div class="ph-gridmore" data-key="allmore"><span class="ph-spin"></span></div>` : '';
     return `${head}${sys}
-      ${pc ? `<div class="ph-padx" data-key="pcnote"><p class="ph-pcnote">${esc(t('These play on a computer. Save one and it\'s in your Library in RecompLauncher on your PC, signed in with the same account.'))}</p></div>` : ''}
+      ${pc ? `<div class="ph-padx" data-key="pcnote"><p class="ph-pcnote">${esc(t('These play on a computer. Save one and it\'s in your Library in RecompDeck on your PC, signed in with the same account.'))}</p></div>` : ''}
       <div class="ph-padx" data-key="find" style="margin-top:6px"><button type="button" class="ph-sfield ph-press" data-act="search">${ic('search')}<span>${esc(t('Search games, consoles, developers'))}</span></button></div>
       <section class="ph-sec" data-key="cons">${secHead(t('Consoles'), `<button type="button" data-sub="cons">${esc(t('See All'))}</button>`)}<div class="ph-cons">${cons.slice(0, 4).map((c) => conTile(c)).join('')}</div></section>
       <section class="ph-sec" data-key="all">${secHead(t('All Games'), sortBtn)}<div class="ph-grid long">${shown.map((a) => card(a)).join('')}</div>${tail}</section>`;
@@ -558,7 +558,7 @@
   }
   // ---------- Easy Setup: the player's own copies of their games ----------
   // Found anywhere on the phone (android_copies, phone_copies.rs) and offered in Android's file
-  // picker under RecompLauncher (CopiesProvider.kt). The games are apps of their own that the
+  // picker under RecompDeck (CopiesProvider.kt). The games are apps of their own that the
   // launcher can't set up from the inside, so a game that needs its file asks for it there and the
   // copy is a tap away. A game whose project sets up the player's copy on a PC (the website's
   // support.easy_setup) needs one, and its page says so until a copy is found.
@@ -588,7 +588,7 @@
     const mine = copiesOf(a.id), id = esc(a.id);
     if (mine.length) {
       const c = mine[0];
-      return `<div class="ph-panel ph-note ph-copy ok" data-key="copy:${id}"><span class="ib">${ic('check', 's')}</span><span class="ph-col ph-grow"><b>${esc(t('Your Copy Is Ready'))}</b><small dir="auto">${esc([c.name, c.folder || t('On this phone')].join(' · '))}</small><small>${esc(t('When the game asks for its file, open the menu in the file picker and choose RecompLauncher.'))}</small></span></div>`;
+      return `<div class="ph-panel ph-note ph-copy ok" data-key="copy:${id}"><span class="ib">${ic('check', 's')}</span><span class="ph-col ph-grow"><b>${esc(t('Your Copy Is Ready'))}</b><small dir="auto">${esc([c.name, c.folder || t('On this phone')].join(' · '))}</small><small>${esc(t('When the game asks for its file, open the menu in the file picker and choose RecompDeck.'))}</small></span></div>`;
     }
     if (!needsCopy(a)) return '';
     const game = a.game || a.name;
@@ -624,7 +624,7 @@
   // Settings > Your Game Copies: every copy found, and the games it's for.
   function copiesHTML() {
     const list = CP.files || [];
-    const how = `<div class="ph-panel ph-note ph-copyhow"><span class="ib">${ic('file', 's')}</span><span class="ph-col ph-grow"><b>${esc(t('How It Works'))}</b><small>${esc(t('Some games need your own copy of the original game, like its ROM. Keep it anywhere on this phone: the launcher finds it, and when a game asks for its file, choose RecompLauncher in the file picker\'s menu.'))}</small></span></div>`;
+    const how = `<div class="ph-panel ph-note ph-copyhow"><span class="ib">${ic('file', 's')}</span><span class="ph-col ph-grow"><b>${esc(t('How It Works'))}</b><small>${esc(t('Some games need your own copy of the original game, like its ROM. Keep it anywhere on this phone: the launcher finds it, and when a game asks for its file, choose RecompDeck in the file picker\'s menu.'))}</small></span></div>`;
     const row = (c) => {
       const games = (c.games || []).map(appOf).filter(Boolean), a = games[0];
       return `<div class="ph-srow" data-key="cp:${esc(c.path)}"><span class="thumb">${a ? img(coverUrl(a, 60)) : ''}</span><div class="t"><b dir="auto">${esc(c.name)}</b><span>${esc([c.folder || t('On this phone'), c.size ? fmtB(c.size) : ''].filter(Boolean).join(' · '))}</span>${games.length ? `<span>${esc(tf('For {games}', { games: games.map((g) => g.name).join(', ') }))}</span>` : ''}</div></div>`;
@@ -695,7 +695,7 @@
   }
   // ---------- Saves: what's in the cloud ----------
   // Everything the account keeps in cloud saves, from every device: this phone's games, and a PC's,
-  // which the phone only shows (they go back on a PC, from RecompLauncher there). A phone's copies
+  // which the phone only shows (they go back on a PC, from RecompDeck there). A phone's copies
   // are kept under `<id>.android`, apart from a PC's (cloud.rs, cloud_id). Asked for when Saves
   // shows, at most once a minute, and again after a copy goes up.
   const CL = { list: null, busy: false, at: 0, moved: false };
@@ -752,7 +752,7 @@
     const inner = (c, icon) => `${ic(icon, 's')}<span class="ph-col ph-grow" style="gap:2px"><b>${esc(agoCap(c.made))}</b><small class="ph-mut" dir="auto">${esc([c.device, fmtB(c.size)].filter(Boolean).join(' · '))}</small></span>`;
     const view = (c, icon) => `<div class="ph-step ph-clstep">${inner(c, icon)}</div>`;
     const take = (c) => `<button type="button" class="ph-step ph-press" data-act="restore" data-id="${esc(id)}" data-v="${esc(c.v)}">${inner(c, 'phone')}<span class="ph-mut" style="font-size:12.5px">${esc(t('Restore'))}</span></button>`;
-    const pc = e.pc.length ? `<p class="ph-eyebrow ph-cleye">${ic('pc', 'xs')}${esc(t('PC'))}</p>${e.pc.map((c) => view(c, 'pc')).join('')}<p class="ph-mut ph-clnote">${esc(t('Put these back from RecompLauncher on your PC.'))}</p>` : '';
+    const pc = e.pc.length ? `<p class="ph-eyebrow ph-cleye">${ic('pc', 'xs')}${esc(t('PC'))}</p>${e.pc.map((c) => view(c, 'pc')).join('')}<p class="ph-mut ph-clnote">${esc(t('Put these back from RecompDeck on your PC.'))}</p>` : '';
     const ph = e.phone.length ? `<p class="ph-eyebrow ph-cleye">${ic('phone', 'xs')}${esc(t('Phone'))}</p>${e.phone.map((c) => (here ? take(c) : view(c, 'phone'))).join('')}${here ? '' : `<p class="ph-mut ph-clnote">${esc(t('Install this game on the phone to put one back.'))}</p>`}` : '';
     sheet(head + ph + pc);
   }
@@ -853,7 +853,7 @@
         ${link('discord', 'Discord', t('Help, news and other players'), 'data-act="discord"')}
         ${link('heart', t('Support Us'), t('Help keep it running and growing'), 'data-act="support"')}
         ${link('globe', 'recomplauncher.com', '', 'data-act="site"')}
-        ${srow(tf('RecompLauncher {v}', { v: S.version || '' }), engine(), '')}</div></div>`;
+        ${srow(tf('RecompDeck {v}', { v: S.version || '' }), engine(), '')}</div></div>`;
   }
 
   // Achievements as a tab of its own, when it's picked for the menu (Settings, Menu Bar).
@@ -898,7 +898,7 @@
         ${stats.length ? `<div class="ph-stats ph-gstats">${stats.map(([v, k]) => `<div><b class="${v.length > 7 ? 'long' : ''}" dir="auto">${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>` : ''}
         <div class="ph-cta" data-cta="${id}">${ctaHTML(a)}</div>
         ${a.soon ? `<p class="ph-mut" style="font-size:13px;line-height:1.45">${esc(soonNoteText(a))}</p>` : ''}
-        ${a.pc_only ? `<p class="ph-mut" style="font-size:13px;line-height:1.45">${esc(S.account && S.account.signedIn ? t('Save it and it\'s in your Library in RecompLauncher on your PC, signed in with the same account.') : t('Sign in, then save it, and it\'s in your Library in RecompLauncher on your PC.'))}</p>` : ''}
+        ${a.pc_only ? `<p class="ph-mut" style="font-size:13px;line-height:1.45">${esc(S.account && S.account.signedIn ? t('Save it and it\'s in your Library in RecompDeck on your PC, signed in with the same account.') : t('Sign in, then save it, and it\'s in your Library in RecompDeck on your PC.'))}</p>` : ''}
         <div class="ph-copybox" data-copy="${id}">${copyBox(a)}</div>
         ${playBox(a)}
         <div class="ph-achbox" data-achbox="${id}">${achBox(a)}</div>
@@ -1594,7 +1594,7 @@
     } catch (e) {
       r.busy = false;
       const need = window.needSignIn(e);
-      if (need != null) { closeSheet(); return phoneSignInAsk(need || t('Sign in to your RecompLauncher account to write a review. Your name isn\'t shown with it.')); }
+      if (need != null) { closeSheet(); return phoneSignInAsk(need || t('Sign in to your RecompDeck account to write a review. Your name isn\'t shown with it.')); }
       const err = $('.ph-rverr', box);
       err.textContent = String(e && e.message ? e.message : e);
       err.hidden = false;
@@ -1732,11 +1732,11 @@
     const nav = (main, mainAct, skip) => `<div class="ph-ftsacts">${main ? `<button type="button" class="ph-btn pri wide ph-press" data-act="${mainAct}">${esc(main)}</button>` : ''}${skip ? `<button type="button" class="ph-btn sec wide ph-press" data-act="fts-next">${esc(skip)}</button>` : ''}</div>`;
     const swr = (key, title, sub, on) => `<div class="ph-srow"><div class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></div>${sw(key, on)}</div>`;
     let body = '';
-    if (k === 'hello') body = `<div class="ph-ftsmark">${mark(92)}</div><h1 class="ph-disp">${esc(t('Welcome to RecompLauncher'))}</h1><p>${esc(t('Recompiled games, running natively on your phone. A few things to get ready first. It takes a minute.'))}</p>${nav(t('Get Started'), 'fts-next')}`;
-    else if (k === 'installs') body = `<span class="ph-ei">${ic('shield')}</span><h1 class="ph-disp">${esc(t('Let RecompLauncher Install Games'))}</h1><p>${esc(t('Each game is its own app. Android asks once before RecompLauncher can install them: turn on Allow from this source, then come back here.'))}</p>${ok(info.installs, t('Allowed. Games install with one tap.'), t('Not allowed yet'))}${info.installs ? nav(t('Continue'), 'fts-next') : nav(t('Allow Installing Games'), 'perm-ask', t('Later'))}`;
+    if (k === 'hello') body = `<div class="ph-ftsmark">${mark(92)}</div><h1 class="ph-disp">${esc(t('Welcome to RecompDeck'))}</h1><p>${esc(t('Recompiled games, running natively on your phone. A few things to get ready first. It takes a minute.'))}</p>${nav(t('Get Started'), 'fts-next')}`;
+    else if (k === 'installs') body = `<span class="ph-ei">${ic('shield')}</span><h1 class="ph-disp">${esc(t('Let RecompDeck Install Games'))}</h1><p>${esc(t('Each game is its own app. Android asks once before RecompDeck can install them: turn on Allow from this source, then come back here.'))}</p>${ok(info.installs, t('Allowed. Games install with one tap.'), t('Not allowed yet'))}${info.installs ? nav(t('Continue'), 'fts-next') : nav(t('Allow Installing Games'), 'perm-ask', t('Later'))}`;
     else if (k === 'saves') body = `<span class="ph-ei">${ic('saves')}</span><h1 class="ph-disp">${esc(t('Back Up Your Saves'))}</h1><p>${esc(t('Some games keep their saves in your phone\'s shared folders. With file access, the launcher copies them after you play, and keeps them with your account when cloud saves are on.'))}</p>${ok(info.files, t('File access is on.'), t('File access is off'))}${info.files ? nav(t('Continue'), 'fts-next') : nav(t('Allow File Access'), 'files', t('Later'))}`;
     else if (k === 'found') body = `<span class="ph-ei">${ic('box')}</span><h1 class="ph-disp">${esc(t('Games Already on This Phone'))}</h1><p>${esc(t('Recomps you installed some other way show up in your Library by themselves, and get updates like any other.'))}</p>${info.found < 0 ? `<p class="ph-ftsok"><span class="ph-spin s"></span>${esc(t('Looking…'))}</p>` : ok(info.found > 0, tn(info.found, '1 recomp is in your Library.', '{n} recomps are in your Library.'), t('None yet. Install one from the Catalog.'))}${nav(t('Continue'), 'fts-next')}`;
-    else if (k === 'share') body = `<span class="ph-ei">${ic('bug')}</span><h1 class="ph-disp">${esc(t('Help improve RecompLauncher?'))}</h1><p>${esc(t('Both are off unless you turn them on, and you can change this any time in Settings.'))}</p>
+    else if (k === 'share') body = `<span class="ph-ei">${ic('bug')}</span><h1 class="ph-disp">${esc(t('Help improve RecompDeck?'))}</h1><p>${esc(t('Both are off unless you turn them on, and you can change this any time in Settings.'))}</p>
       <div class="ph-panel ph-set">${swr('usage', t('Share Usage and Diagnostics'), t('Your phone\'s model, which games you play and for how long, and what went wrong when one won\'t install. No names, no files.'), !!S.settings.share_usage)}${swr('stats', t('Share Anonymous Usage Stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'), !!S.settings.share_stats)}</div>${nav(t('Continue'), 'fts-next')}`;
     else if (k === 'account') {
       const user = (S.account || {}).signedIn && S.account.user;
@@ -1763,8 +1763,8 @@
     toast(t('Checking for updates…'));
     let v = null, bad = false;
     try { v = await invoke('launcher_update', { force: true }); } catch (e) { bad = true; }
-    if (!v) return toast(bad ? t('Couldn\'t check for updates right now.') : t('You have the newest RecompLauncher.'), bad);
-    sheet(`<p class="ph-eyebrow">${esc(t('Update'))}</p><h2 class="ph-disp">${esc(tf('RecompLauncher {v}', { v: v.version || '' }))}</h2>${v.notes ? `<div class="ph-md md">${md(String(v.notes))}</div>` : ''}
+    if (!v) return toast(bad ? t('Couldn\'t check for updates right now.') : t('You have the newest RecompDeck.'), bad);
+    sheet(`<p class="ph-eyebrow">${esc(t('Update'))}</p><h2 class="ph-disp">${esc(tf('RecompDeck {v}', { v: v.version || '' }))}</h2>${v.notes ? `<div class="ph-md md">${md(String(v.notes))}</div>` : ''}
       <p class="ph-mut" style="margin:12px 0;line-height:1.5">${esc(t('It downloads in your browser. Open the file when it\'s done and Android installs it over this one. Your games and settings stay.'))}</p>
       <button type="button" class="ph-btn pri wide ph-press" data-close="1" data-act="url" data-url="${esc(v.url || '')}">${ic('downloads', 's')}${esc(t('Download the Update'))}</button>`);
   }
@@ -1822,7 +1822,7 @@
   // Your Reviews: every review the account wrote, newest answers first, each opening its game.
   function myRevsSheet() {
     const acc = S.account || {};
-    if (!acc.signedIn) return phoneSignInAsk(t('Sign in to your RecompLauncher account to see your reviews.'));
+    if (!acc.signedIn) return phoneSignInAsk(t('Sign in to your RecompDeck account to see your reviews.'));
     const m = S.myReports;
     if (!m || (!m.list && !m.error)) {
       if (!m || !m.loading) window.loadMyReports && window.loadMyReports();
@@ -1906,7 +1906,7 @@
   let permWait = null;
   function permSheet() {
     sheet(`<span class="ph-ei" style="margin:10px 0 6px">${ic('shield')}</span><h2 class="ph-disp">${esc(t('Allow Installing Games'))}</h2>
-      <p class="ph-mut" style="line-height:1.5;margin:8px 0 18px">${esc(t('Android asks once before an app can install other apps. Turn on Allow from this source for RecompLauncher, then come back: the install carries on by itself.'))}</p>
+      <p class="ph-mut" style="line-height:1.5;margin:8px 0 18px">${esc(t('Android asks once before an app can install other apps. Turn on Allow from this source for RecompDeck, then come back: the install carries on by itself.'))}</p>
       <div class="ph-row" style="gap:10px"><button type="button" class="ph-btn sec ph-press" data-close="1">${esc(t('Not Now'))}</button><button type="button" class="ph-btn pri ph-press" data-act="perm-ask">${esc(t('Open Settings'))}</button></div>`);
     el.sheet.classList.add('ph-perm');
   }
@@ -1916,7 +1916,7 @@
     if (ok) return true;
     permWait = resume;
     if (P.on && !document.body.classList.contains('tv-on')) permSheet();
-    else { invoke('android_install_allowed', { ask: true }).catch(() => {}); toast(t('Allow RecompLauncher to install apps, then come back. The install carries on by itself.')); }
+    else { invoke('android_install_allowed', { ask: true }).catch(() => {}); toast(t('Allow RecompDeck to install apps, then come back. The install carries on by itself.')); }
     return false;
   };
   window.droidInstallOk = () => invoke('android_install_allowed', { ask: false }).catch(() => true);
@@ -2196,7 +2196,7 @@
   function boot() {
     const b = el.boot;
     b.hidden = false;
-    b.innerHTML = `<div class="ph-wall"></div><div class="veil"></div><div class="glow"></div><div class="mid">${mark(112)}<p class="ph-disp w">RecompLauncher</p></div><div class="ph-bootbar"><i></i></div><p class="ph-bootsay">${esc(t('Loading…'))}</p>`;
+    b.innerHTML = `<div class="ph-wall"></div><div class="veil"></div><div class="glow"></div><div class="mid">${mark(112)}<p class="ph-disp w">RecompDeck</p></div><div class="ph-bootbar"><i></i></div><p class="ph-bootsay">${esc(t('Loading…'))}</p>`;
     const t0 = performance.now();
     // The covers of the last start, kept on the phone: they come from the web engine's cache, so the
     // wall is there from the first frame instead of after the list and its pictures have come in.
@@ -2325,7 +2325,7 @@
         let log = '';
         try { log = await invoke('android_log'); } catch (e) { return fail(e); }
         if (!log) return toast(t('Nothing logged yet.'));
-        const head = `RecompLauncher ${S.version || ''} · ${engine()}\n\n`;
+        const head = `RecompDeck ${S.version || ''} · ${engine()}\n\n`;
         try { await navigator.clipboard.writeText(head + log); buzz('ok'); toast(t('Copied.')); } catch (e) { toast(t('Couldn\'t copy.'), true); }
         return;
       }
@@ -3183,7 +3183,7 @@
       ${go('discord', 'Discord', t('Help, news and other players'), 'data-act="discord" data-key="s-dc"')}
       ${go('heart', t('Support Us'), t('Help keep it running and growing'), 'data-act="support" data-key="s-support"')}
       ${go('globe', 'recomplauncher.com', '', 'data-act="site" data-key="s-site"')}
-      <div class="ph-bprow set" data-f data-key="s-ver"><span class="ph-col ph-grow"><span>${esc(tf('RecompLauncher {v}', { v: S.version || '' }))}</span><small>${esc(engine())}</small></span></div>
+      <div class="ph-bprow set" data-f data-key="s-ver"><span class="ph-col ph-grow"><span>${esc(tf('RecompDeck {v}', { v: S.version || '' }))}</span><small>${esc(engine())}</small></span></div>
       <button type="button" class="ph-bprow ph-press" data-bp="exit" data-key="exitrow">${ic('phone', 's')}<span>${esc(t('Leave Big Picture Mode'))}</span></button></div></div>`;
   }
   function bpHTML() {

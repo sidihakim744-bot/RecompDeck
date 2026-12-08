@@ -1,18 +1,18 @@
-# Works with RecompLauncher
+# Works with RecompDeck
 
 Adding support to a recomp? [ADD-SUPPORT.md](ADD-SUPPORT.md) has the steps, the rules and the
 report to finish with. [Not allowed](#not-allowed) lists the workarounds that get a release sent
 back.
 
 This guide is the standard. When your release doesn't fit it (its folder layout, an AppImage entry
-point, file names), the fix goes in your recomp, not in the launcher: RecompLauncher doesn't add
+point, file names), the fix goes in your recomp, not in the launcher: RecompDeck doesn't add
 special code for one recomp. If the guide is missing something many recomps need, open an issue.
 
 For multiple discs, DLC slots and keys asked for only by the formats that need them, see
 [Named Easy Setup inputs](SETUP-INPUTS.md). That extension is limited to game inputs, keys picked
 per game and two shared types (the Wii U common key and NVIDIA DLSS). BIOS/firmware management and multidisc hashing are explicitly deferred.
 
-RecompLauncher can set your recomp up for the player. They drop in their disc image, watch it get
+RecompDeck can set your recomp up for the player. They drop in their disc image, watch it get
 checked and set up, change your video settings on the game's page, and press Play. They never
 open a config file or your own launcher.
 
@@ -35,7 +35,7 @@ game has separate work to do before Play, like importing assets or recompiling f
 dump. Verification works with either.
 
 Game pages have a Launcher Support box. Each feature in it is marked as coming from your own
-`recomplauncher.json`, from RecompLauncher, or not there yet. Only the file in your release counts
+`recomplauncher.json`, from RecompDeck, or not there yet. Only the file in your release counts
 (see [Where the file goes](#where-the-file-goes)): one that is only in your repo doesn't reach
 players, on any host. Only what the launcher can use counts: a file that
 doesn't fit the format is skipped whole (the box says the launcher can't read it), Easy Setup
@@ -61,7 +61,7 @@ through us, and every release you publish reaches players the next time the laun
 - **One file per system.** Put the system and the processor in the name:
   `MyRecomp-v1.2.0-Windows-x64.zip`, `MyRecomp-v1.2.0-Linux-x64.AppImage`. The launcher picks the
   file for the player's PC from those words. Builds for ARM say `arm64`.
-- **Portable files, never an installer.** RecompLauncher doesn't run installers: not an `.msi`,
+- **Portable files, never an installer.** RecompDeck doesn't run installers: not an `.msi`,
   not a setup `.exe`. A release that's only an installer doesn't play by itself: players have to
   run it on their own and pick the program it installed. On Windows, ship a `.zip` (or `.7z`) of
   your folder. If the game has to be built from the player's copy, the program you ship builds it
@@ -109,12 +109,12 @@ goes along; what it writes anywhere else is left behind. So:
 
 - **Write only under `{install}` and `{data}`.** `{data}` is `recompdata` inside the game's folder,
   the one place for everything your game makes: saves, settings, caches, builds. The launcher
-  makes it before your game or your setup step starts, and passes it as `RECOMPLAUNCHER_DATA`.
+  makes it before your game or your setup step starts, and passes it as `RECOMPDECK_DATA`.
   Don't ship a `recompdata` folder in your release. A path in your file outside them is an error
   in the Developer tab ([Checking your file](#checking-your-file)), and so is one that climbs out
   with a `..` part, like `{data}/../logs` or `{install}/..`.
 - **Take one data path for everything, like portable emulators do.** A command-line option or
-  `RECOMPLAUNCHER_DATA` that moves all of it at once, not one option per kind of file. Without one,
+  `RECOMPDECK_DATA` that moves all of it at once, not one option per kind of file. Without one,
   keep your system's usual places. An AppImage or a `.app` writes to the system's usual places
   (`~/.local/share`, `~/Library/Application Support`) unless it's given a data path; given one,
   it's portable and the launcher looks after it. Your program's own files (an unpacked
@@ -134,22 +134,22 @@ goes along; what it writes anywhere else is left behind. So:
   program's path (`SDL_GetBasePath()`, `/proc/self/exe`, `argv[0]`, or `dirname $APPIMAGE` falling
   back to the program's folder) gets `{install}/usr/bin` under the launcher. An update replaces
   every file your release ships there, and only the files your manifest names (`saves`, `config`)
-  are kept by backups, cloud saves and Uninstall. Write to `RECOMPLAUNCHER_DATA` when it's set,
+  are kept by backups, cloud saves and Uninstall. Write to `RECOMPDECK_DATA` when it's set,
   otherwise to your game's usual per-user place.
   Not to `APPDIR` either: that's `{install}` itself, next to your release's own
-  files. What your game makes goes in `{data}` (`RECOMPLAUNCHER_DATA`), the one data path the
+  files. What your game makes goes in `{data}` (`RECOMPDECK_DATA`), the one data path the
   launcher moves, backs up and keeps through updates. The same goes for a portable mode marker
-  (`portable.txt` beside the program): when `RECOMPLAUNCHER_DATA` is set, it wins over portable
+  (`portable.txt` beside the program): when `RECOMPDECK_DATA` is set, it wins over portable
   mode.
 
   ```c
-  const char *data = SDL_getenv("RECOMPLAUNCHER_DATA");  /* set by the launcher */
+  const char *data = SDL_getenv("RECOMPDECK_DATA");  /* set by the launcher */
   char *dir;
   if (data && *data) dir = SDL_strdup(data);             /* wins over portable.txt */
   else if (portable) dir = portable_dir();               /* your own check and folder */
   else dir = SDL_GetPrefPath("MyStudio", "MyRecomp");    /* the usual per-user place */
   ```
-- **Never update yourself when `RECOMPLAUNCHER=1`.** Your game and your setup step both get it,
+- **Never update yourself when `RECOMPDECK=1`.** Your game and your setup step both get it,
   and the launcher brings players every release you publish, by itself once they turn on
   automatic updates. If only a flag turns your updater off, put it in `start.args`, like
   `"args": ["--no-update-check"]`.
@@ -184,7 +184,7 @@ These workarounds keep coming up. Each one breaks something for players, so a re
   one-time move goes stale.
 - **Needing administrator rights for anything.** A recomp is unzip and play, and the launcher never
   asks for them. See [On the player's PC](#on-the-players-pc).
-- **A self-updater or an update check that runs when `RECOMPLAUNCHER=1`.** The launcher installs
+- **A self-updater or an update check that runs when `RECOMPDECK=1`.** The launcher installs
   every release you publish, and a self-update replaces files under it. See
   [Where your game writes](#where-your-game-writes).
 - **Asking the launcher for a shared BIOS, firmware or key type.** The shared types are a closed
@@ -192,7 +192,7 @@ These workarounds keep coming up. Each one breaks something for players, so a re
   project reads ([`"role": "other"`](SETUP-INPUTS.md#a-file-or-folder-only-your-project-needs-role-other)):
   the launcher passes the path unchecked, for this game only. Keep a fallback where you can, so
   it's `"optional": true`.
-- **Per-game data on the RecompLauncher website or catalog, or in the launcher.** Everything about
+- **Per-game data on the RecompDeck website or catalog, or in the launcher.** Everything about
   how your game is set up and started comes from the `recomplauncher.json` in your release. If
   many recomps need something the file can't say yet, open an issue.
 - **A step that works on one system only, without saying so.** A `.bat` setup step, say, with no
@@ -224,7 +224,7 @@ the archive by hand each time. A release made by hand forgets the file or ships 
 For a game whose project won't ship a file (it declined, or it no longer updates), the store can
 turn on a profile of its own, by hand, for that game. It's tied to one release, and when your
 release does have a file, ours only fills in a part yours leaves out entirely (a save folder, say),
-never anything you wrote. Launcher Support marks those parts as RecompLauncher's.
+never anything you wrote. Launcher Support marks those parts as RecompDeck's.
 
 The Easy Setup tag (and the Easy Setup filter and rows) shows on a game the launcher sets up from
 your own file, or from a profile the store turned on by hand for it. A game still set up from an
@@ -244,14 +244,14 @@ AppImage is unpacked at install with the launcher's own reader (no FUSE, and not
 runs), the AppImage file is deleted, and the game starts from its `AppRun`. SquashFS AppImages and
 DwarFS ones (what pkgforge's Anylinux tooling and Tauri's portable AppImage write) both work. This is the
 same in the AppImage, .deb, Arch, Nix and Flatpak builds of the launcher (the sandbox's other
-differences are in [Your recomp in the RecompLauncher Flatpak](FLATPAK.md)).
+differences are in [Your recomp in the RecompDeck Flatpak](FLATPAK.md)).
 
 **Why a plain folder.** An AppImage normally runs by mounting itself, and that gets in the way of
 a game a launcher looks after:
 
 - **It needs FUSE, and the Flatpak can't mount at all.** An AppImage mounts its files through
   FUSE, which not every system has set up (older runtimes want FUSE 2, which many current
-  distributions no longer install). Inside the RecompLauncher Flatpak's sandbox nothing can be
+  distributions no longer install). Inside the RecompDeck Flatpak's sandbox nothing can be
   mounted. An unpacked folder needs neither.
 - **A mount is read-only and moves.** Every start mounts the image at a new `/tmp/.mount_*` path,
   and nothing can be written there. A game or setup step that writes next to itself (a settings
@@ -378,7 +378,7 @@ like a framework's `Versions/Current`, are kept. Name the app in `start.program`
 
 The first entry that exists on the player's system runs, so one file covers a Mac and Linux.
 
-If your game updates itself (Sparkle, say), skip that when `RECOMPLAUNCHER` is set: the
+If your game updates itself (Sparkle, say), skip that when `RECOMPDECK` is set: the
 launcher installs your releases over the app, and two updaters on one app fight.
 
 Two examples are worth reading:
@@ -392,7 +392,7 @@ Add `"$schema": "https://recomplauncher.com/schema/recomplauncher.json"` at the 
 editor will complete fields and flag mistakes as you type. The schema is also in this folder:
 [recomplauncher.schema.json](recomplauncher.schema.json).
 
-## Launch: plays from RecompLauncher
+## Launch: plays from RecompDeck
 
 ```json
 {
@@ -437,7 +437,7 @@ with Easy Setup on runs `bin/game.exe --iso <their disc>`; skipped, it runs `bin
 ### `inputs`: the player's copy
 
 Every file the launcher asks the player for is a named input. **The top-level `game` field is
-deprecated** (still read until RecompLauncher 1.0, as the input `game`); **the input named `game`
+deprecated** (still read until RecompDeck 1.0, as the input `game`); **the input named `game`
 is the new way.** The same word, two things: write the copy as an entry in `inputs`, never as
 `"game": { ... }`. The player's copy is the big box on the setup screen; the rest are rows under
 it. [SETUP-INPUTS.md](SETUP-INPUTS.md) has all of them.
@@ -600,7 +600,7 @@ Leave the inputs out if your recomp finds the game itself.
 
 A manifest from before may write the copy as `game` (with `kind`, `label`, `check`, `dumps` and
 `update`). It still reads, as the input `game` (and `update`), but it's no longer part of the SDK,
-and RecompLauncher 1.0 stops reading it: move it before then. The Developer tab shows your file
+and RecompDeck 1.0 stops reading it: move it before then. The Developer tab shows your file
 with it moved into `inputs`, ready to copy.
 
 **A second pick: the game's update.** When the game needs something beside the player's copy,
@@ -643,15 +643,15 @@ Every game the launcher starts also gets these, whether it has a `recomplauncher
 
 | | |
 | --- | --- |
-| `RECOMPLAUNCHER` | `1` |
-| `RECOMPLAUNCHER_VERSION` | The launcher's version, like `0.75.0-beta.1` |
-| `RECOMPLAUNCHER_MODE` | `bigpicture` when Play was pressed in Big Picture mode, else `desktop` |
-| `RECOMPLAUNCHER_PAD` | The controller plugged in: `xbox` or `playstation` |
+| `RECOMPDECK` | `1` |
+| `RECOMPDECK_VERSION` | The launcher's version, like `0.75.0-beta.1` |
+| `RECOMPDECK_MODE` | `bigpicture` when Play was pressed in Big Picture mode, else `desktop` |
+| `RECOMPDECK_PAD` | The controller plugged in: `xbox` or `playstation` |
 
 Use them to fit in: skip your own launcher window, open full screen with your controller menus
 when the mode is `bigpicture`, and show the right button glyphs from the first frame.
 
-A game with a `recomplauncher.json` also gets `RECOMPLAUNCHER_DATA`: its `{data}` folder, made
+A game with a `recomplauncher.json` also gets `RECOMPDECK_DATA`: its `{data}` folder, made
 before it starts (see [Where your game writes](#where-your-game-writes)). Through Proton on Linux
 it's given as Windows names it (`Z:\...`).
 
@@ -754,7 +754,7 @@ goes stale once everyone has moved, and nobody knows later whether it can go.
 
 ### `android_saves` and `android_saves_shared`: cloud saves on Android
 
-RecompLauncher on Android backs up an Android build's saves only when they're in the phone's shared
+RecompDeck on Android backs up an Android build's saves only when they're in the phone's shared
 storage, the folders a file manager shows. Android keeps every app's private folders (its internal
 storage, `Android/data` and `Android/obb`) away from all other apps, the launcher included, so saves
 kept there can't be copied. To have cloud saves on phones, write your saves under shared storage
@@ -780,21 +780,21 @@ also set them for a listing, and its setting wins when both exist.
 
 Most Android builds save in their own private folders (SDL's pref path, Godot's `user://`, LÖVE's
 save folder, `getFilesDir()`), which no other app can reach. Instead of moving your saves, add
-RecompLauncher's save door to your app. It's one Java file, with no library and no permission. It
-answers RecompLauncher only (it checks the launcher's package name and signing certificate), and
+RecompDeck's save door to your app. It's one Java file, with no library and no permission. It
+answers RecompDeck only (it checks the launcher's package name and signing certificate), and
 only for the folders you name. The launcher finds it by itself, and players get cloud saves with
 nothing to set up.
 
 1. Copy [`docs/android/RecompSaveDoor.java`](android/RecompSaveDoor.java) unchanged into your app,
-   at `src/main/java/com/recomplauncher/savedoor/RecompSaveDoor.java`. It works in a Kotlin app too.
+   at `src/main/java/com/recompdeck/savedoor/RecompSaveDoor.java`. It works in a Kotlin app too.
 2. Add this inside `<application>` in your `AndroidManifest.xml`, with your save folders:
 
 ```xml
 <provider
-    android:name="com.recomplauncher.savedoor.RecompSaveDoor"
+    android:name="com.recompdeck.savedoor.RecompSaveDoor"
     android:authorities="${applicationId}.recompsaves"
     android:exported="true">
-    <meta-data android:name="recomplauncher.saves" android:value="{files}/saves" />
+    <meta-data android:name="recompdeck.saves" android:value="{files}/saves" />
 </provider>
 ```
 
@@ -802,11 +802,11 @@ and this inside `<manifest>`, so your app can check who's asking:
 
 ```xml
 <queries>
-    <package android:name="com.recomplauncher.app" />
+    <package android:name="com.recompdeck.app" />
 </queries>
 ```
 
-- `recomplauncher.saves`: your save folders, separated by `;`. Each starts with `{files}` (your
+- `recompdeck.saves`: your save folders, separated by `;`. Each starts with `{files}` (your
   app's internal files folder, `getFilesDir()`), `{data}` (your app's whole private folder) or
   `{external}` (your folder in `Android/data`, `getExternalFilesDir(null)`). Only plain folder names
   after it. Name the folder that holds your saves, not settings, caches or downloaded game data.
@@ -817,7 +817,7 @@ and this inside `<manifest>`, so your app can check who's asking:
 - `android_saves` (the folders in shared storage, above) wins when both are set.
 
 The launcher copies the files while your game is closed: before it plays and after you come back
-from it. Releases of RecompLauncher are signed with its own key, so a door never opens for a build
+from it. Releases of RecompDeck are signed with its own key, so a door never opens for a build
 someone else signed.
 
 ### `games`: several games in one release
@@ -836,7 +836,7 @@ shortcuts. Installing, updating and removing stay one thing for the whole releas
 
 - `id`: 1 to 16 of `a-z` and `0-9`, unique in your release. The game's full id is
   `<recomp id>--<id>`, used for its achievements, play time and links
-  (`recomplauncher://game/<recomp id>--<id>`).
+  (`recompdeck://game/<recomp id>--<id>`).
 - `name`: shown on its tile.
 - `args`: added after `start.args` when this game is played. Without them Play opens your own
   menu, and the tile says to pick the game there. They can carry this game's files with
@@ -1163,9 +1163,9 @@ settings are written. It runs again whenever the player changes their copy.
   printed. Cancel ends everything the step started. Without `done` the launcher can't tell when
   the build is over, so the step counts as finished as soon as its own program exits: list `done`
   if you hand off.
-- Write what you make to `{data}` (pass it in `args`, or read `RECOMPLAUNCHER_DATA`), and have your
+- Write what you make to `{data}` (pass it in `args`, or read `RECOMPDECK_DATA`), and have your
   own launcher use the same place when it's given that path, so both stay in step.
-- It gets `RECOMPLAUNCHER=1`, `RECOMPLAUNCHER_VERSION` and `RECOMPLAUNCHER_DATA`, like the game.
+- It gets `RECOMPDECK=1`, `RECOMPDECK_VERSION` and `RECOMPDECK_DATA`, like the game.
   `env` adds your own, like `start.env`:
 
   ```json
@@ -1175,7 +1175,7 @@ settings are written. It runs again whenever the player changes their copy.
     "env": { "MYRECOMP_CACHE": "{data}/cache" }
   }
   ```
-- `TMPDIR`, `TEMP` and `TMP` point to `{install}/.recomplauncher-tmp`, a folder the launcher makes
+- `TMPDIR`, `TEMP` and `TMP` point to `{install}/.recompdeck-tmp`, a folder the launcher makes
   empty for each run, on the game's drive, and takes away when the step ends, however it ends
   (when something it started still runs, the folder stays for it until the next run). Put only
   scratch files there. The game itself, when Play starts it, gets the system's own temp folder.
@@ -1183,7 +1183,7 @@ settings are written. It runs again whenever the player changes their copy.
   to free some up first.
 - On Linux and the Steam Deck, a Windows program (`.exe`, `.bat`) runs through the same Proton the
   game plays with, so a Windows-only release can be set up there too. The paths it gets for the
-  player's files (`{input:game}`, `{input:...}`, `RECOMPLAUNCHER_DATA`, the temp folder) are Windows paths
+  player's files (`{input:game}`, `{input:...}`, `RECOMPDECK_DATA`, the temp folder) are Windows paths
   (`Z:\home\...`).
 - On Windows, if what you print says a path was too long (a `PathTooLongException`, "The filename
   or extension is too long"), the player is told to use a library folder with a shorter path or to
@@ -1327,7 +1327,7 @@ the player agrees to the vendor's license:
    (`nvidia` for DLSS). Ticking it is the player accepting the license.
 3. Download the SDK to the step's temp folder (`TEMP`, `TMP`, `TMPDIR`), which is emptied after
    every run, or to `{data}/cache` to reuse it on the next one. The step gets
-   `RECOMPLAUNCHER_DATA` and whatever you set in `prepare.env`, and nothing else of yours: a
+   `RECOMPDECK_DATA` and whatever you set in `prepare.env`, and nothing else of yours: a
    variable from your own setup can't be required. Check it by running the step exactly as the
    launcher does, with the arguments above and that environment.
 4. Put the vendor's runtime files where the game looks for them, never in your release. For
@@ -1371,9 +1371,9 @@ recomp can do is carry on the same way.
   you still have one, and quitting. A player in Big Picture mode may have no keyboard in reach.
 - **Quit cleanly.** When your game closes, the launcher backs up the save straight away. A "Quit"
   in your menu means a controller player never needs a keyboard to get back to their library.
-- **Read `RECOMPLAUNCHER_MODE`.** Starting full screen in `bigpicture` and windowed in `desktop` is
+- **Read `RECOMPDECK_MODE`.** Starting full screen in `bigpicture` and windowed in `desktop` is
   what most players expect.
-- **Use `{pad}` or `RECOMPLAUNCHER_PAD`** to default your button prompts to the player's
+- **Use `{pad}` or `RECOMPDECK_PAD`** to default your button prompts to the player's
   controller.
 - **Leave background input to the player.** If your game reads controllers while it's not in
   front (SDL's `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS`), keep it off by default: the launcher's own
@@ -1393,15 +1393,15 @@ Things that make a recomp feel finished in the launcher. None are required; each
 - **Say where saves go** with `saves`, so backups and cloud saves pick up exactly the right files.
 - **Write a log.** A `.log` in a `logs` folder (or next to your program) goes with the crash
   report a player sends, so you get it without asking. Under the launcher on Linux, next to your
-  program is `{install}/usr/bin`, so put it under `RECOMPLAUNCHER_DATA` when it's set (see
+  program is `{install}/usr/bin`, so put it under `RECOMPDECK_DATA` when it's set (see
   [Where your game writes](#where-your-game-writes)).
 - **Explain your exit codes** with `exit_codes`. A clear "Your copy is the European release; this
   needs the USA one" saves you a bug report.
 - **Support `portable.txt`.** If a `portable.txt` next to your program makes your recomp keep
   everything in its own folder, mod installs from the launcher follow it. Under the launcher on
-  Linux that folder is `{install}/usr/bin`, so `RECOMPLAUNCHER_DATA` wins over portable mode
+  Linux that folder is `{install}/usr/bin`, so `RECOMPDECK_DATA` wins over portable mode
   when it's set (see [Where your game writes](#where-your-game-writes)). Mod installs from the
-  launcher don't follow `RECOMPLAUNCHER_DATA` yet.
+  launcher don't follow `RECOMPDECK_DATA` yet.
 - **Check the copy, then trust it.** With `check` (and `dumps`), the launcher has already checked the
   player's copy before your program starts, so your own check can be quick.
 - **Ship a `recomplauncher.json` in every release**, and keep it in step with your settings when
@@ -1418,7 +1418,7 @@ pre-release".
 
 ## Recomp Standards
 
-What makes a recomp easy to play, wherever players get it from. Nothing here is required to be listed on RecompLauncher. These are the things players trip over most, and most of them are small changes.
+What makes a recomp easy to play, wherever players get it from. Nothing here is required to be listed on RecompDeck. These are the things players trip over most, and most of them are small changes.
 
 ### The basics
 
@@ -1456,7 +1456,7 @@ CHD is the format most disc-based backups come in, and the one players ask for m
 
 Accept `.nup` first, then a Switch NSP or XCI with the player's keys where you can read it.
 
-**Make the player's own copy and keys easy to use.** Where a decrypted dump exists (a decrypted PS3 ISO, a dumped PS4 or PS5 folder, a decrypted Vita game), accept it as is, so players don't have to run a separate tool first. Where the game has to be decrypted (Switch NSP and XCI, for example; a `.nup` is unencrypted and needs none), read the player's own keys from a file they point to, with an option like `--prod-keys <path>`. Then a launcher can pass the keys file the player picked for your game (RecompLauncher asks for it only for the formats whose `requires` names it), instead of the player copying it into your folder. Never ship keys yourself.
+**Make the player's own copy and keys easy to use.** Where a decrypted dump exists (a decrypted PS3 ISO, a dumped PS4 or PS5 folder, a decrypted Vita game), accept it as is, so players don't have to run a separate tool first. Where the game has to be decrypted (Switch NSP and XCI, for example; a `.nup` is unencrypted and needs none), read the player's own keys from a file they point to, with an option like `--prod-keys <path>`. Then a launcher can pass the keys file the player picked for your game (RecompDeck asks for it only for the formats whose `requires` names it), instead of the player copying it into your folder. Never ship keys yourself.
 
 **Check the copy, then say what's wrong.** If you know the good dumps (from [Redump](http://redump.org) or [No-Intro](https://no-intro.org)), check against them. When a file is wrong, say why in one line ("This is the PAL version. The recomp needs the USA one.") instead of crashing later.
 
@@ -1472,18 +1472,18 @@ Accept `.nup` first, then a Switch NSP or XCI with the player's keys where you c
 
 ### On the player's PC
 
-- **One data folder, and a way to move it.** Take one option for where everything goes (saves, settings, caches, logs), like portable emulators do. Without it, use the system's usual per-user folder, and say where in the README. A launcher can then keep all of it with the game: RecompLauncher passes `{data}` (`RECOMPLAUNCHER_DATA`), see [Where your game writes](#where-your-game-writes).
+- **One data folder, and a way to move it.** Take one option for where everything goes (saves, settings, caches, logs), like portable emulators do. Without it, use the system's usual per-user folder, and say where in the README. A launcher can then keep all of it with the game: RecompDeck passes `{data}` (`RECOMPDECK_DATA`), see [Where your game writes](#where-your-game-writes).
 - **Settings in a file a person can read**: TOML, INI or JSON, with every option written out and commented. Don't hide settings in the registry.
 - **Logs in a known place**, kept for the last few runs, so players can send them when something breaks.
 - **Controllers through SDL**, with buttons that can be remapped and a sensible default for Xbox, PlayStation and Switch pads.
-- **No admin rights, no installer.** Unzip and play: RecompLauncher doesn't run installers (`.msi` or setup `.exe`).
+- **No admin rights, no installer.** Unzip and play: RecompDeck doesn't run installers (`.msi` or setup `.exe`).
 - **Don't download anything at first start** without asking.
 
 ### Extras that players notice
 
-- **recomplauncher.json (this guide)**: one-click setup and your settings on the game's page in RecompLauncher.
+- **recomplauncher.json (this guide)**: one-click setup and your settings on the game's page in RecompDeck.
 - **[Recomp Achievements](https://github.com/elripalda/RecompAchievements)**: achievements, Beaten and Mastered, leaderboards. It can also sign players in to RetroAchievements (casual) for console recomps.
-- **A "Get it on RecompLauncher" badge** in your README, from the [press kit](https://recomplauncher.com/press).
+- **A "Get it on RecompDeck" badge** in your README, from the [press kit](https://recomplauncher.com/press).
 - **A short "How to play" at the top of the README**: what copy of the game you need, and where to put it.
 
 ## Get listed
@@ -1522,7 +1522,7 @@ Stuck, or want us to write the file with you? Open an issue, or send us your fil
 
 ## Achievements
 
-Recomp Achievements is RecompLauncher's achievement system: achievements pop up as players earn them, whole games can be Mastered, and Ranked points go on the leaderboards. It's separate from `recomplauncher.json`: a small C library in your recomp reports unlocks to the launcher, using the game's own achievements (Xbox 360), rules on console memory, or events you fire from your code.
+Recomp Achievements is RecompDeck's achievement system: achievements pop up as players earn them, whole games can be Mastered, and Ranked points go on the leaderboards. It's separate from `recomplauncher.json`: a small C library in your recomp reports unlocks to the launcher, using the game's own achievements (Xbox 360), rules on console memory, or events you fire from your code.
 
 Everything you need is in the [Recomp Achievements repository](https://github.com/elripalda/RecompAchievements). Xbox 360 recomps on a recent ReXGlue build may already work without any change.
 
@@ -1536,7 +1536,7 @@ You don't have to write the list yourself. Players who know your game can build 
 
 RetroAchievements lets recomps and decomps use its existing achievement sets in casual mode. The Recomp Achievements library has an optional RetroAchievements part for this: players sign in to their own RetroAchievements account from your game's menu, and the same memory reading drives both systems. It fits recomps of console games whose memory RetroAchievements sets read (N64 and similar). Decomps that use events, and Xbox 360 recomps, can't use it.
 
-The two stay separate. RetroAchievements unlocks go from your game straight to retroachievements.org and never count toward Recomp Achievements, and RecompLauncher never shows anyone's RetroAchievements progress. The steps, the rules (casual only, use the set as it is, a name of your own for your game) and the credit to show are in the library's [RetroAchievements guide](https://github.com/elripalda/RecompAchievements/blob/main/docs/retroachievements.md).
+The two stay separate. RetroAchievements unlocks go from your game straight to retroachievements.org and never count toward Recomp Achievements, and RecompDeck never shows anyone's RetroAchievements progress. The steps, the rules (casual only, use the set as it is, a name of your own for your game) and the credit to show are in the library's [RetroAchievements guide](https://github.com/elripalda/RecompAchievements/blob/main/docs/retroachievements.md).
 
 When your release does this, add `retroachievements` to your `recomplauncher.json`, and its page on recomplauncher.com shows a small "Works with RetroAchievements (casual)" note:
 

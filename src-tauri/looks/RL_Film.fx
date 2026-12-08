@@ -1,7 +1,7 @@
-// RecompLauncher look: Film.
+// RecompDeck look: Film.
 // Warm highlights and cool shadows, a softer roll-off at the top, fine moving grain and a light
 // vignette.
-// Part of RecompLauncher (GPL-3.0-or-later). https://recomplauncher.com
+// Part of RecompDeck (GPL-3.0-or-later). https://recomplauncher.com
 
 #include "RL.fxh"
 
@@ -66,7 +66,7 @@ float3 RL_FilmPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 }
 
 technique RL_Film <
-	ui_label = "RecompLauncher: Film";
+	ui_label = "RecompDeck: Film";
 	ui_tooltip = "A graded, filmic picture with fine grain.";
 >
 {
