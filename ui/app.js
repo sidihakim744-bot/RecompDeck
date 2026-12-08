@@ -8051,7 +8051,9 @@ async function packInstalled(id, name, games, open) {
 async function matchSource(id, name) {
   let hits = [];
   try { hits = await invoke('source_match', { id }); } catch (e) { return; }
-  if (!hits.length) { toast(tf('{name} is installed. No recomp of it is installed yet.', { name })); return; }
+  // Nothing matched: the Catalog is opened on the game's name, where a recomp is picked by hand
+  // (its page's Easy Setup then takes the files).
+  if (!hits.length) { toast(tf('{name} is installed. No recomp of it matched: pick one yourself.', { name })); S.q = name; return go('discover'); }
   const top = hits.slice(0, 3);
   // Three levels, said as they are: verified by the manifest, a name to confirm, or nothing to
   // check by (its files are picked by hand in Easy Setup).
@@ -8080,14 +8082,18 @@ async function sourceBrowser(url) {
   let games = [];
   try { games = await invoke('source_games', { url }); } catch (e) { return fail(e); }
   const title = url.startsWith('file://') ? url.slice(7).split(/[\\/]/).pop() : (url.split('/')[2] || url);
-  const st = { q: '', sort: 'name', check: null };
+  const st = { q: '', sort: 'name', sub: null };
   const rows = () => {
-    if (st.check) return st.check;
+    if (st.sub) return st.sub;
     const q = st.q.toLowerCase();
     const list = games.filter((g) => !q || g.name.toLowerCase().includes(q));
     list.sort((a, b) => st.sort === 'hosts' ? b.hosts - a.hosts : st.sort === 'date' ? String(b.date).localeCompare(String(a.date)) : a.name.localeCompare(b.name));
     if (!list.length) return `<p class="muted">${esc(t('No game matches.'))}</p>`;
-    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="versions" data-id="${esc(g.id)}">${esc(t('Versions'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+  };
+  const subView = (html) => {
+    st.sub = `<div class="acts"><button type="button" class="btn sm" data-x="back">${esc(t('Back'))}</button></div>` + html;
+    redraw();
   };
   // Each link of one game, answered by the core: works, gone, or unknown (a site only a debrid
   // service can read). Shown in place of the list, so nothing stacks.
@@ -8097,9 +8103,13 @@ async function sourceBrowser(url) {
     let list = [];
     try { list = await invoke('source_check', { id }); } catch (e) { fail(e); }
     const state = (x) => x.state === 'ok' ? t('Works') : x.state === 'dead' ? t('Gone') : t('Unknown');
-    st.check = `<div class="acts"><button type="button" class="btn sm" data-x="back">${esc(t('Back'))}</button></div>
-      <div class="choices">${list.length ? list.slice(0, 200).map((x) => `<div class="choice"><span><b>${esc(x.host)}</b><small>${esc(state(x))}${x.why ? ' · ' + esc(x.why) : ''}</small></span></div>`).join('') : `<p class="muted">${esc(t('No link.'))}</p>`}</div>`;
-    redraw();
+    subView(`<div class="choices">${list.length ? list.slice(0, 200).map((x) => `<div class="choice"><span><b>${esc(x.host)}</b><small>${esc(state(x))}${x.why ? ' · ' + esc(x.why) : ''}</small></span></div>`).join('') : `<p class="muted">${esc(t('No link.'))}</p>`}</div>`);
+  };
+  // What one game can be downloaded as: each copy, its sites, its size and date.
+  const versions = async (id) => {
+    let opts = [];
+    try { opts = await invoke('source_options', { id }); } catch (e) { fail(e); }
+    subView(`<div class="choices">${opts.length ? opts.map((o) => `<div class="choice"><span><b>${esc(o.title || tf('Download {n}', { n: o.index + 1 }))}</b><small>${esc([o.fileSize, (o.hosts || []).map((h) => h.host + (h.links > 1 ? ` (${h.links})` : '')).join(' · '), o.uploadDate ? String(o.uploadDate).slice(0, 10) : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('') : `<p class="muted">${esc(t('No download left.'))}</p>`}</div>`);
   };
   const m = modal(`<h2>${esc(title)}</h2><p>${esc(tf('{n} games in this source.', { n: games.length }))}</p>
     <div class="acts"><input class="field sm" id="sb-q" type="search" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><select class="sel" id="sb-sort" aria-label="${esc(t('Sort'))}"><option value="name">${esc(t('By name'))}</option><option value="hosts">${esc(t('By sites'))}</option><option value="date">${esc(t('By date'))}</option></select></div>
@@ -8107,7 +8117,8 @@ async function sourceBrowser(url) {
     <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, async (x, close) => {
     if (x.dataset.x === 'open') { close(); go('game', x.dataset.id); }
     else if (x.dataset.x === 'check') await check(x.dataset.id);
-    else if (x.dataset.x === 'back') { st.check = null; redraw(); }
+    else if (x.dataset.x === 'versions') await versions(x.dataset.id);
+    else if (x.dataset.x === 'back') { st.sub = null; redraw(); }
   }, t('Source'));
   const redraw = () => { const l = $('#sb-list', m); if (l) l.innerHTML = rows(); };
   $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; redraw(); });
