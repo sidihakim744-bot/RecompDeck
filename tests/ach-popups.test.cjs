@@ -104,7 +104,7 @@ test('a new level shows the level, what is left to the next, and the reward it b
   assert.equal(p.text('rw-new'), '2 New Rewards');
   assert.equal(p.text('rw-name'), 'Night Drive');
   assert.equal(p.text('rw-kind'), 'Calling Card');
-  assert.match(p.els['rw-pic'].innerHTML, /^<img src="https:\/\/recompdeck\.com\/media\/profile\/c9-s\.webp"/);
+  assert.match(p.els['rw-pic'].innerHTML, /^<img src="https:\/\/recomplauncher\.com\/media\/profile\/c9-s\.webp"/);
   assert.equal(p.els['rw-pic'].style.background, 'linear-gradient(135deg,#112233,#445566)');
 
   // One reward says so.

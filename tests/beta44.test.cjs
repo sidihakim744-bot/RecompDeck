@@ -34,8 +34,8 @@ test('a project\'s own setup file arriving refreshes Easy Setup', () => {
 });
 
 test('the developer check names whose file the launcher uses: the release\'s copy, or our profile', () => {
-  assert.match(app, /release: t\('Your release\\'s file, as recompdeck\.com read it'\), ours: t\('RecompDeck\\'s profile for this game'\)/);
-  assert.doesNotMatch(app, /'built-in': t\(|repo: t\('The recompdeck\.json in its project'\)/);
+  assert.match(app, /release: t\('Your release\\'s file, as recomplauncher\.com read it'\), ours: t\('RecompDeck\\'s profile for this game'\)/);
+  assert.doesNotMatch(app, /'built-in': t\(|repo: t\('The recomplauncher\.json in its project'\)/);
 });
 
 test('a recomp request takes the whole link, with https:// added when it was left out', () => {

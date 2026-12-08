@@ -8195,8 +8195,8 @@ async function startInstall(id, dir, tag, anyway) {
   if (S.os === 'android' && window.droidInstallGate && !(await window.droidInstallGate(() => startInstall(id, dir, tag, true)))) return;
   S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
   render(true);
-  dlArgs(id, { id, dir: dir || null, tag: tag || null });
   const firstTime = !S.library[id];
+  dlArgs(id, { id, dir: dir || null, tag: tag || null });
   try { await invoke('install', { id, dir: dir || null, tag: tag || null }); } catch (err) { delete S.jobs[id]; fail(err); render(true); return; }
   // The original game's files come from the player's sources at the same time (the download
   // queue runs one after the other, so both are ready together), unless they turned it off. An

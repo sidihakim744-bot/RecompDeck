@@ -23,7 +23,7 @@ function context(hideName) {
 
 test('Networking sits in Settings right after Updates and downloads', () => {
   const sections = app.match(/^const SET_SECTIONS = (.*);$/m)[1];
-  assert.match(sections, /\['updates', N_\('Updates and downloads'\)\], \['network', N_\('Networking'\)\]/);
+  assert.match(sections, /\['updates', N_\('Updates and downloads'\)\], \['sources', N_\('Download sources'\)\], \['network', N_\('Networking'\)\]/);
   assert.match(app, /case 'network':\s+body = networkGroup\(group, row, st\);/);
 });
 
