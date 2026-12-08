@@ -8082,7 +8082,8 @@ async function sourceBrowser(url) {
   let games = [];
   try { games = await invoke('source_games', { url }); } catch (e) { return fail(e); }
   const title = url.startsWith('file://') ? url.slice(7).split(/[\\/]/).pop() : (url.split('/')[2] || url);
-  const st = { q: '', sort: 'name', sub: null };
+  // The search and sort stay from one opening to the next: the player comes back to where they were.
+  const st = Object.assign({ sub: null }, S.sb || { q: '', sort: 'name' });
   const rows = () => {
     if (st.sub) return st.sub;
     const q = st.q.toLowerCase();
@@ -8121,8 +8122,8 @@ async function sourceBrowser(url) {
     else if (x.dataset.x === 'back') { st.sub = null; redraw(); }
   }, t('Source'));
   const redraw = () => { const l = $('#sb-list', m); if (l) l.innerHTML = rows(); };
-  $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; redraw(); });
-  $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; redraw(); });
+  $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; S.sb = { q: st.q, sort: st.sort }; redraw(); });
+  $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; S.sb = { q: st.q, sort: st.sort }; redraw(); });
 }
 
 // The source's game with exactly this game's name (folded), not installed and not downloading

@@ -8,13 +8,15 @@
 /* The site's look: midnight blue panels, cyan for the one thing to do, Archivo headings. OLED
    mode swaps the blues for black. */
 :root{
-  --bg:#0B1220;--bg2:#08101c;--side:#08101c;--card:#0f1829;--card2:#141f33;--card3:#1b2842;
-  --ink:#F4F8FC;--muted:#A9B4C4;--dim:#8B97AA;
-  --cyan:#34F2E8;--blue:#377BB6;--warn:#f5b83d;--bad:#ff7a7a;--ai:#c9b6ff;
-  --line:rgba(244,248,252,.08);--line2:rgba(244,248,252,.14);--line3:rgba(244,248,252,.24);
-  --fill:rgba(244,248,252,.035);--fill2:rgba(244,248,252,.065);--fill3:rgba(244,248,252,.11);
+  /* RecompDeck's own look: the developer mark's ink, cream and gold instead of the site's
+     midnight blue and cyan. */
+  --bg:#0E1116;--bg2:#0A0D11;--side:#0A0D11;--card:#151A21;--card2:#1B2129;--card3:#232B35;
+  --ink:#F2EAD8;--muted:#B9B29F;--dim:#8E8878;
+  --cyan:#E8B84B;--blue:#8A6A2F;--warn:#f5b83d;--bad:#ff7a7a;--ai:#c9b6ff;
+  --line:rgba(242,234,216,.08);--line2:rgba(242,234,216,.14);--line3:rgba(242,234,216,.24);
+  --fill:rgba(242,234,216,.035);--fill2:rgba(242,234,216,.065);--fill3:rgba(242,234,216,.11);
   --switch-off:var(--fill3);--switch-knob:var(--ink);--switch-knob-shadow:none;
-  --grad:#34F2E8;
+  --grad:#E8B84B;
   /* A faint grain laid over big gradients and blurred art: it breaks up the colour steps an 8-bit
      screen shows in them (the webviews have no 10-bit or HDR output). One shared 256 px tile of
      blue noise (fine, without clumps), lifting and darkening by about the same amount on dark
