@@ -5932,6 +5932,8 @@ function pageSettings() {
       body = group(t('Download sources'),
         row(t('Add a source'), t('A link to a list of games (a JSON list, like Hydra\'s source files), or a file on this PC. Its games join the Catalog with a badge.'),
           `<span class="acts"><input class="field sm" id="src-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a source'))}"><button type="button" class="btn sm main" data-act="source-add">${esc(t('Add'))}</button><button type="button" class="btn sm" data-act="source-import">${esc(t('Import a file…'))}</button></span>`)
+        + row(t('Download the game too'), t('When you install a recomp, its original game is downloaded from your sources at the same time (only when a source has exactly its name).'),
+          sw('auto_game_dl', (S.settings.ui || {}).auto_game_dl !== false, t('Download the game too'), 'ui-toggle'))
         + list,
         `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Refresh all'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
         + group(t('Debrid (optional)'),
@@ -8078,23 +8080,50 @@ async function sourceBrowser(url) {
   let games = [];
   try { games = await invoke('source_games', { url }); } catch (e) { return fail(e); }
   const title = url.startsWith('file://') ? url.slice(7).split(/[\\/]/).pop() : (url.split('/')[2] || url);
-  const st = { q: '', sort: 'name' };
+  const st = { q: '', sort: 'name', check: null };
   const rows = () => {
+    if (st.check) return st.check;
     const q = st.q.toLowerCase();
     const list = games.filter((g) => !q || g.name.toLowerCase().includes(q));
     list.sort((a, b) => st.sort === 'hosts' ? b.hosts - a.hosts : st.sort === 'date' ? String(b.date).localeCompare(String(a.date)) : a.name.localeCompare(b.name));
     if (!list.length) return `<p class="muted">${esc(t('No game matches.'))}</p>`;
-    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+  };
+  // Each link of one game, answered by the core: works, gone, or unknown (a site only a debrid
+  // service can read). Shown in place of the list, so nothing stacks.
+  const check = async (id) => {
+    const l = $('#sb-list', m);
+    if (l) l.innerHTML = `<p class="muted">${esc(t('Checking the links…'))}</p>`;
+    let list = [];
+    try { list = await invoke('source_check', { id }); } catch (e) { fail(e); }
+    const state = (x) => x.state === 'ok' ? t('Works') : x.state === 'dead' ? t('Gone') : t('Unknown');
+    st.check = `<div class="acts"><button type="button" class="btn sm" data-x="back">${esc(t('Back'))}</button></div>
+      <div class="choices">${list.length ? list.slice(0, 200).map((x) => `<div class="choice"><span><b>${esc(x.host)}</b><small>${esc(state(x))}${x.why ? ' · ' + esc(x.why) : ''}</small></span></div>`).join('') : `<p class="muted">${esc(t('No link.'))}</p>`}</div>`;
+    redraw();
   };
   const m = modal(`<h2>${esc(title)}</h2><p>${esc(tf('{n} games in this source.', { n: games.length }))}</p>
     <div class="acts"><input class="field sm" id="sb-q" type="search" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><select class="sel" id="sb-sort" aria-label="${esc(t('Sort'))}"><option value="name">${esc(t('By name'))}</option><option value="hosts">${esc(t('By sites'))}</option><option value="date">${esc(t('By date'))}</option></select></div>
     <div class="choices" id="sb-list">${rows()}</div>
     <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, async (x, close) => {
     if (x.dataset.x === 'open') { close(); go('game', x.dataset.id); }
+    else if (x.dataset.x === 'check') await check(x.dataset.id);
+    else if (x.dataset.x === 'back') { st.check = null; redraw(); }
   }, t('Source'));
   const redraw = () => { const l = $('#sb-list', m); if (l) l.innerHTML = rows(); };
   $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; redraw(); });
   $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; redraw(); });
+}
+
+// The source's game with exactly this game's name (folded), not installed and not downloading
+// yet: the one whose files can come down with a recomp's own download. The exact name only:
+// a near one could be another game, and nothing is downloaded for the wrong one.
+const nameKey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function sourceTwin(id) {
+  const a = byId(id);
+  if (!a || a.source) return null;
+  const key = nameKey(a.game || a.name);
+  if (!key) return null;
+  return all().find((x) => x.source && !S.library[x.id] && !S.jobs[x.id] && nameKey(x.name) === key) || null;
 }
 
 // A game from a download source: which download (each lists the sites it's on), then the usual
@@ -8103,14 +8132,13 @@ async function startSourceInstall(id) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
-  const hosts = (o) => (o.hosts || []).map((h) => `${h.host}${h.links > 1 ? ` (${h.links})` : ''}`).join(' · ');
-  let pick = opts[0].index;
-  if (opts.length > 1) {
-    const v = await ask(t('Which Download?'), `<p>${esc(t('Each one is a copy of the game on other sites. All of a copy\'s files are downloaded.'))}</p>`,
-      opts.map((o) => ({ label: o.title || tf('Download {n}', { n: o.index + 1 }), sub: [o.fileSize, hosts(o)].filter(Boolean).join(' · '), v: o.index, main: o.index === opts[0].index })));
-    if (v === null || v === undefined) return;
-    pick = v;
-  }
+  // The best copy is picked here, by itself: the one on the most sites (the most fallbacks when
+  // one is down). The player only presses Download.
+  const links = (o) => (o.hosts || []).reduce((n, h) => n + (h.links || 1), 0);
+  const best = opts.reduce((a, b) => (links(b) > links(a) ? b : a), opts[0]);
+  const pick = best.index;
+  const sites = (best.hosts || []).map((h) => h.host).join(', ');
+  if (sites) toast(tf('Downloading from {sites}.', { sites }));
   dlArgs(id, { id, srcOption: pick });
   S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
   render(true);
@@ -8168,7 +8196,16 @@ async function startInstall(id, dir, tag, anyway) {
   S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
   render(true);
   dlArgs(id, { id, dir: dir || null, tag: tag || null });
-  try { await invoke('install', { id, dir: dir || null, tag: tag || null }); } catch (err) { delete S.jobs[id]; fail(err); render(true); }
+  const firstTime = !S.library[id];
+  try { await invoke('install', { id, dir: dir || null, tag: tag || null }); } catch (err) { delete S.jobs[id]; fail(err); render(true); return; }
+  // The original game's files come from the player's sources at the same time (the download
+  // queue runs one after the other, so both are ready together), unless they turned it off. An
+  // update never starts one: its game is already there.
+  if (!firstTime || (S.settings.ui || {}).auto_game_dl === false) return;
+  const twin = sourceTwin(id);
+  if (!twin) return;
+  toast(tf('{name}\'s game files are downloading too.', { name: twin.name }));
+  startSourceInstall(twin.id);
 }
 // An update to the version the update check found (S.updates), by name: an install with no
 // version goes to the one the store let out, which isn't always it (#393). One that builds right
