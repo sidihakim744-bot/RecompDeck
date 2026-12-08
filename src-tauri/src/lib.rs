@@ -6536,7 +6536,10 @@ fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
 async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>) -> Res<()> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
-    let dl = g.downloads.get(option.unwrap_or(0)).cloned().ok_or_else(|| Error::Msg("That download isn't there anymore.".into()))?;
+    let option = option.unwrap_or(0);
+    if g.downloads.get(option).is_none() {
+        return Err(Error::Msg("That download isn't there anymore.".into()));
+    }
     if st.lib.lock().unwrap().installed.contains_key(&id) {
         return Err(Error::Msg("It's already installed. Take it out of the Library first to install it again.".into()));
     }
@@ -6554,7 +6557,7 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
     tauri::async_runtime::spawn(async move {
         let st = app2.state::<App>();
         let report = |p: Progress| tell_install(&app2, p);
-        let run = install_from_source(&st, &g, &dl, &report, cancel.clone()).await;
+        let run = install_from_source(&st, &g, option, &report, cancel.clone()).await;
         st.jobs.lock().unwrap().remove(&id);
         let mut p = Progress::new(&id, "done", 0, 0);
         if let Err(e) = &run {
@@ -6587,7 +6590,7 @@ async fn resolve_link(http: &reqwest::Client, debrid: Option<&sources::Debrid>, 
 async fn install_from_source(
     st: &App,
     g: &sources::Game,
-    dl: &sources::Download,
+    option: usize,
     report: &(dyn Fn(Progress) + Send + Sync),
     cancel: Arc<AtomicBool>,
 ) -> Res<()> {
@@ -6610,15 +6613,45 @@ async fn install_from_source(
         Some(d) => sources::hosters(&st.http, d).await.unwrap_or_default(),
         None => vec![],
     };
+    // Every copy of that game in the player's sources: the one clicked first (its chosen option
+    // first), then the others, the ones with the most links first. A site or a source that
+    // doesn't answer is passed over by itself: the player clicked Download once.
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let key = sources::name_key(&g.name);
+    let mut tries: Vec<(String, sources::Download)> = vec![];
+    let mut add = |game: &sources::Game, chosen: Option<usize>| {
+        let mut idx: Vec<usize> = (0..game.downloads.len()).collect();
+        // More links first; the chosen one before the others with as many.
+        idx.sort_by_key(|i| (std::cmp::Reverse(game.downloads[*i].uris.len()), std::cmp::Reverse(Some(*i) == chosen)));
+        for i in idx {
+            tries.push((format!("{} · {}", game.source, game.downloads[i].title), game.downloads[i].clone()));
+        }
+    };
+    add(g, Some(option));
+    for other in sources::all(&st.dir, &ui) {
+        if other.id != g.id && sources::name_key(&other.name) == key {
+            add(&other, None);
+        }
+    }
     let mut last_err: Option<Error> = None;
-    for (_host, uris) in sources::groups(dl) {
-        report(Progress::new(id, "download", 0, 0));
-        let mut files: Vec<install::Downloaded> = vec![];
-        let mut failed = false;
-        for u in &uris {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Error::Cancelled);
+    let mut tried: std::collections::HashSet<String> = Default::default();
+    for (where_, dl) in &tries {
+        for (host, uris) in sources::groups(dl) {
+            // The same link may be in two copies: it's downloaded once.
+            let fresh: Vec<String> = uris.iter().filter(|u| !tried.contains(*u)).cloned().collect();
+            if fresh.is_empty() {
+                continue;
             }
+            let mut said = Progress::new(id, "download", 0, 0);
+            said.msg = Some(format!("{where_} · {host}"));
+            report(said);
+            let mut files: Vec<install::Downloaded> = vec![];
+            let mut failed = false;
+            for u in &fresh {
+                tried.insert(u.clone());
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
             let direct = match resolve_link(&st.http, debrid.as_ref(), &hosters, u).await {
                 Ok(d) => d,
                 Err(e) => {
@@ -6706,8 +6739,14 @@ async fn install_from_source(
         }
         report(Progress::step(id, "place"));
         return Ok(());
+        }
     }
-    Err(last_err.unwrap_or_else(|| Error::Msg("No link of that download worked.".into())))
+    let n = tries.len();
+    Err(match last_err {
+        Some(e) if n > 1 => Error::Msg(format!("{e} (Tried {n} copies from your sources.)")),
+        Some(e) => e,
+        None => Error::Msg("No link of that download worked.".into()),
+    })
 }
 
 /// Edit Game Info: the player changes a game they added themselves.

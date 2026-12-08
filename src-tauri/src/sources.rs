@@ -190,6 +190,21 @@ pub fn parse(url: &str, data: &Value) -> Vec<Game> {
     out
 }
 
+/// A game's name folded to its words: the same game in two sources has the same key ("The
+/// Witcher 3: Wild Hunt" and "the witcher 3 wild hunt" too), and nothing else is compared
+/// for finding the other copies of a download.
+pub fn name_key(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out.trim().to_string()
+}
+
 /// A short name for a source: the site it comes from, or an imported file's name.
 pub fn label(url: &str) -> String {
     if let Some(path) = local_path(url) {
@@ -707,6 +722,13 @@ mod tests {
         assert_eq!(groups[0].0, "pixeldrain.com");
         assert_eq!(groups[0].1.len(), 2);
         assert_eq!(groups[1].0, "gofile.io");
+    }
+
+    #[test]
+    fn the_same_game_in_two_sources_has_the_same_key() {
+        assert_eq!(name_key("The Witcher 3: Wild Hunt"), name_key("the witcher 3 wild hunt"));
+        assert_ne!(name_key("Resident Evil 4"), name_key("Resident Evil 2"));
+        assert_eq!(name_key("  Some   Game!! "), "some game");
     }
 
     #[test]
