@@ -6,6 +6,17 @@ RecompDeck finds, installs, updates and plays PC recomps: native PC versions of 
 made by their developers from the original game. You bring your own copy of the game, and the
 launcher sets it up.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/recompdeck-catalog.png" alt="The Catalog" width="49%">
+  <img src="docs/images/recompdeck-library.png" alt="The Library" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/recompdeck-download-sources.png" alt="Download sources" width="49%">
+  <img src="docs/images/recompdeck-appearance.png" alt="Appearance" width="49%">
+</p>
+
 ## What it does
 
 - **Catalog:** every recomp on recomplauncher.com, with screenshots, what it needs and how it
