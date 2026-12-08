@@ -1173,3 +1173,6 @@ body #phone.ph-lite .ph-glassy{-webkit-backdrop-filter:none !important;backdrop-
 .ph-rk .num{margin-right:7px;min-width:0;letter-spacing:-.02em}
 /* The phone's Big Picture: the same 12px on its panels */
 .ph-bpside,.ph-bpgbody .ph-about,.ph-bpempty,.ph-bpnote,.ph-bprow{border-radius:12px}
+
+/* Our brand as text (the old logo's pictures are gone). */
+.ph-hhd .ph-wm{display:block;height:auto;width:auto;margin-left:0;font:800 18px/1 Archivo,sans-serif;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}

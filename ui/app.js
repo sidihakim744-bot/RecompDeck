@@ -6284,7 +6284,6 @@ function renderSide() {
   paintTheme();
   document.body.classList.toggle('nonames', !!ui.hide_names);
   document.body.classList.toggle('no-tv-btn', !!ui.hide_tv_btn);
-  { const wm = $('#brand .wm'); const want = ui.theme === 'light' ? 'img/wordmark-dark.svg' : 'img/wordmark.svg'; if (wm && wm.getAttribute('src') !== want) wm.setAttribute('src', want); }
   const auto = innerWidth < 1180;
   $('#side').classList.toggle('auto', auto);
   document.body.classList.toggle('mini-side', !!ui.mini || auto);
@@ -8090,7 +8089,7 @@ async function sourceBrowser(url) {
     const list = games.filter((g) => !q || g.name.toLowerCase().includes(q));
     list.sort((a, b) => st.sort === 'hosts' ? b.hosts - a.hosts : st.sort === 'date' ? String(b.date).localeCompare(String(a.date)) : a.name.localeCompare(b.name));
     if (!list.length) return `<p class="muted">${esc(t('No game matches.'))}</p>`;
-    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="versions" data-id="${esc(g.id)}">${esc(t('Versions'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
+    return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm main" data-x="dl" data-id="${esc(g.id)}">${esc(t('Download'))}</button><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="versions" data-id="${esc(g.id)}">${esc(t('Versions'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
   };
   const subView = (html) => {
     st.sub = `<div class="acts"><button type="button" class="btn sm" data-x="back">${esc(t('Back'))}</button></div>` + html;
@@ -8117,6 +8116,9 @@ async function sourceBrowser(url) {
     <div class="choices" id="sb-list">${rows()}</div>
     <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, async (x, close) => {
     if (x.dataset.x === 'open') { close(); go('game', x.dataset.id); }
+    // Straight from the browser: the best copy is picked and downloaded (the player can still
+    // see its progress on the Downloads page).
+    else if (x.dataset.x === 'dl') { close(); startSourceInstall(x.dataset.id); }
     else if (x.dataset.x === 'check') await check(x.dataset.id);
     else if (x.dataset.x === 'versions') await versions(x.dataset.id);
     else if (x.dataset.x === 'back') { st.sub = null; redraw(); }
@@ -9148,7 +9150,7 @@ function resetModal(what) {
 }
 
 function aboutModal() {
-  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompDeck</h2><img class="about-wm" src="img/wordmark.svg" alt="" height="26">
+  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompDeck</h2><div class="about-wm">Recomp<b>Deck</b></div>
     <p class="muted">${esc(tf('Version {v}', { v: verName(S.version) }))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
     <p>${esc(t('Recompiled and decompiled PC games: find, install, update and play them, straight from each developer\'s own GitHub.'))}</p>
     <p class="muted" style="font-size:14px">${esc(t('RecompDeck has no game files and never downloads any. Every recomp runs with your own copy of the game. RecompDeck is free software under the GPL-3.0; each recomp has its own license, set by its developer.'))}</p>
