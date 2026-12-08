@@ -199,6 +199,29 @@ pub fn label(url: &str) -> String {
     reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_else(|| "source".into())
 }
 
+/// A source list read once: the catalog asks for its games at every look, and a list of a
+/// hundred thousand games is not parsed again for nothing. Keyed by the file's time and size,
+/// like the catalog's own cache (lib.rs, catalog_on_disk).
+type Parsed = std::sync::Arc<Vec<Game>>;
+static PARSED: std::sync::Mutex<Option<std::collections::HashMap<String, (SystemTime, u64, Parsed)>>> = std::sync::Mutex::new(None);
+
+pub fn cached_games(base: &Path, url: &str) -> Parsed {
+    let empty: Parsed = std::sync::Arc::new(vec![]);
+    let Ok(meta) = std::fs::metadata(cache_file(base, url)) else { return empty };
+    let (Ok(time), len) = (meta.modified(), meta.len()) else { return empty };
+    let mut guard = PARSED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(Default::default);
+    if let Some((t, l, games)) = map.get(url) {
+        if *t == time && *l == len {
+            return games.clone();
+        }
+    }
+    let Some((data, _)) = on_disk(base, url) else { return empty };
+    let games: Parsed = std::sync::Arc::new(parse(url, &data));
+    map.insert(url.to_string(), (time, len, games.clone()));
+    games
+}
+
 /// Every game of every source the player added and kept on, from the copies on disk (fast, no
 /// network).
 pub fn all(base: &Path, ui: &Value) -> Vec<Game> {
@@ -207,9 +230,9 @@ pub fn all(base: &Path, ui: &Value) -> Vec<Game> {
         if !is_enabled(ui, &url) {
             continue;
         }
-        let Some((data, _)) = on_disk(base, &url) else { continue };
         let (name, color) = (display_name(ui, &url), display_color(ui, &url));
-        for mut g in parse(&url, &data) {
+        for g in cached_games(base, &url).iter() {
+            let mut g = g.clone();
             g.source = name.clone();
             g.color = color.clone();
             out.push(g);
@@ -221,11 +244,11 @@ pub fn all(base: &Path, ui: &Value) -> Vec<Game> {
 /// One source's games as the browser lists them (even a source turned off: the player may want
 /// to see what's in it before turning it back on).
 pub fn games_of(base: &Path, ui: &Value, url: &str) -> Vec<Game> {
-    let Some((data, _)) = on_disk(base, url) else { return vec![] };
     let (name, color) = (display_name(ui, url), display_color(ui, url));
-    parse(url, &data)
-        .into_iter()
-        .map(|mut g| {
+    cached_games(base, url)
+        .iter()
+        .map(|g| {
+            let mut g = g.clone();
             g.source = name.clone();
             g.color = color.clone();
             g
