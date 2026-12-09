@@ -453,11 +453,20 @@ fn console_key(raw: &str) -> Option<&'static str> {
     }
 }
 
-/// The consoles a recomp's original game ran on, from its catalog entry (`origin` and
-/// `about.platforms`), in the canonical spellings `console_key` gives. Empty when the entry
-/// names none the launcher knows: then nothing is filtered, exactly as before this said
-/// anything — a recomp whose console is unknown is never refused a suggestion on a guess.
+/// The console a recomp targets, from its catalog entry, in the canonical spelling
+/// `console_key` gives. `origin` is the one console this recomp is a recompilation for,
+/// so when it is known, only that console's copies are worth suggesting:
+/// `about.platforms` lists every platform the original game appeared on in the metadata,
+/// which is far too broad to suggest from. The platforms are only a fallback for an entry
+/// with no known `origin`. Empty when the entry names none the launcher knows: then
+/// nothing is filtered, exactly as before this said anything — a recomp whose console is
+/// unknown is never refused a suggestion on a guess.
 pub fn accepted_consoles(entry: &serde_json::Value) -> Vec<&'static str> {
+    if let Some(origin) = entry.get("origin").and_then(serde_json::Value::as_str) {
+        if let Some(c) = console_key(origin) {
+            return vec![c];
+        }
+    }
     let mut out: Vec<&'static str> = vec![];
     let mut add = |raw: &str| {
         if let Some(c) = console_key(raw) {
@@ -466,9 +475,6 @@ pub fn accepted_consoles(entry: &serde_json::Value) -> Vec<&'static str> {
             }
         }
     };
-    if let Some(origin) = entry.get("origin").and_then(serde_json::Value::as_str) {
-        add(origin);
-    }
     match entry.pointer("/about/platforms") {
         Some(serde_json::Value::String(one)) => add(one),
         Some(serde_json::Value::Array(many)) => {
@@ -776,14 +782,52 @@ mod tests {
     }
 
     #[test]
-    fn consoles_are_read_from_origin_and_about_platforms_alike() {
+    fn hells_gate_accepts_only_its_x360_origin() {
         let entry = serde_json::json!({
-            "origin": "xbx360",
+            "origin": "x360",
+            "about": {"platforms": ["PlayStation 3", "PlayStation Portable", "Xbox 360"]}
+        });
+        let accepted = accepted_consoles(&entry);
+        assert_eq!(accepted, vec!["x360"]);
+        assert!(!console_allowed(&accepted, "Dantes Inferno (PSP)"));
+        assert!(console_allowed(&accepted, "Dantes Inferno (Xbox 360)"));
+        assert!(console_allowed(&accepted, "Dantes Inferno"));
+    }
+
+    #[test]
+    fn def_jam_vendetta_recomp_accepts_only_its_ps2_origin() {
+        let entry = serde_json::json!({
+            "origin": "ps2",
+            "about": {"platforms": ["Nintendo GameCube", "PlayStation 2"]}
+        });
+        let accepted = accepted_consoles(&entry);
+        assert_eq!(accepted, vec!["ps2"]);
+        assert!(console_allowed(&accepted, "Def Jam Vendetta (PS2)"));
+        assert!(!console_allowed(&accepted, "Def Jam Vendetta (PSP)"));
+    }
+
+    #[test]
+    fn about_platforms_are_the_fallback_when_origin_is_absent() {
+        let entry = serde_json::json!({
             "about": {"platforms": ["PlayStation 3", "PlayStation Portable", "Xbox 360", "PlayStation 3"]}
         });
-        let mut accepted = accepted_consoles(&entry);
-        accepted.sort();
+        let accepted = accepted_consoles(&entry);
         assert_eq!(accepted, vec!["ps3", "psp", "x360"]);
+        assert!(console_allowed(&accepted, "Dantes Inferno (PSP)"));
+    }
+
+    #[test]
+    fn about_platforms_are_the_fallback_when_origin_is_unknown() {
+        let entry = serde_json::json!({
+            "origin": "some-unknown-console",
+            "about": {"platforms": ["PlayStation 3", "Xbox 360"]}
+        });
+        let accepted = accepted_consoles(&entry);
+        assert_eq!(accepted, vec!["ps3", "x360"]);
+    }
+
+    #[test]
+    fn title_console_reads_known_consoles_from_suffixes() {
         assert_eq!(title_console("A Game (PS Vita)"), Some("vita"));
         assert_eq!(title_console("A Game [Wii U]"), Some("wiiu"));
         assert_eq!(title_console("A Game (USA)"), None);
