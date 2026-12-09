@@ -3916,5 +3916,13 @@
  "Report": "Bildir",
  "Report This Profile": "Bu Profili Bildir",
  "Top Games": "En Çok Oynananlar",
- "Unlocked an achievement in {game}": "{game} oyununda bir başarımın kilidini açtı"
+ "Unlocked an achievement in {game}": "{game} oyununda bir başarımın kilidini açtı",
+ "Original game available": "Orijinal oyun mevcut",
+ "Shows the copies found in your sources": "Kaynaklarınızda bulunan kopyaları gösterir",
+  "This copy checks out for {name}.": "Bu kopya {name} için uygun.",
+  "The name matches {name}: confirm it.": "Adı {name} ile eşleşiyor: onaylayın.",
+  "Use Your Downloaded Copy?": "İndirdiğiniz Kopya Kullanılsın mı?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "{name} oyununu zaten indirdiniz. Bu kopyayı bu oyun için kullanın ya da dosyaları kendiniz seçin.",
+  "Use the Copy You Downloaded": "İndirilen Kopyayı Kullan",
+  "Pick Files Yourself": "Dosyaları Kendiniz Seçin"
 }

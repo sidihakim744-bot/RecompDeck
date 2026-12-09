@@ -3916,5 +3916,13 @@
  "Report": "Denunciar",
  "Report This Profile": "Denunciar Este Perfil",
  "Top Games": "Jogos Principais",
- "Unlocked an achievement in {game}": "Desbloqueou uma conquista em {game}"
+ "Unlocked an achievement in {game}": "Desbloqueou uma conquista em {game}",
+ "Original game available": "Jogo original disponível",
+ "Shows the copies found in your sources": "Mostra as cópias encontradas nas suas fontes",
+  "This copy checks out for {name}.": "Esta cópia corresponde a {name}.",
+  "The name matches {name}: confirm it.": "O nome corresponde a {name}: confirma-o.",
+  "Use Your Downloaded Copy?": "Utilizar a tua cópia descarregada?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Já descarregaste {name}. Utiliza essa cópia para este jogo ou escolhe tu os ficheiros.",
+  "Use the Copy You Downloaded": "Utilizar a cópia descarregada",
+  "Pick Files Yourself": "Escolher os ficheiros por ti"
 }

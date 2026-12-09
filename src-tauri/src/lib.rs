@@ -927,6 +927,11 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         unpacked: prev.as_ref().map(|p| p.unpacked).unwrap_or(false),
         from_appimage: prev.as_ref().map(|p| p.from_appimage.clone()).unwrap_or_default(),
         input_checks: prev.as_ref().map(|p| p.input_checks.clone()).unwrap_or_default(),
+        // A source copy matched to a recomp at its install keeps that match through an
+        // update of the copy itself; a recomp's own install never had one.
+        match_recomp: prev.as_ref().map(|p| p.match_recomp.clone()).unwrap_or_default(),
+        match_level: prev.as_ref().map(|p| p.match_level.clone()).unwrap_or_default(),
+        match_name: prev.as_ref().map(|p| p.match_name.clone()).unwrap_or_default(),
     };
     {
         let mut l = st.lib.lock().unwrap();
@@ -5896,21 +5901,70 @@ pub(crate) fn cached_catalog(st: &App) -> Value {
     catalog::with_mine(&st.dir, catalog_on_disk(&st.dir.join("cache/pc-catalog.json")))
 }
 
+/// The catalog list as last read, with the file's time and size: read again only when the
+/// file changed (see `catalog_on_disk`).
+static CATALOG_READ: Mutex<Option<(PathBuf, std::time::SystemTime, u64, Value)>> = Mutex::new(None);
+
 /// The list on disk, read again only when the file changed (its size or time): a game page, the
 /// Library and the scans as the window opens each ask for it, and it's a big file.
 fn catalog_on_disk(file: &Path) -> Value {
-    static READ: Mutex<Option<(PathBuf, std::time::SystemTime, u64, Value)>> = Mutex::new(None);
     let Some((time, len)) = std::fs::metadata(file).ok().and_then(|m| Some((m.modified().ok()?, m.len()))) else { return Value::Null };
-    if let Some((p, t, l, v)) = READ.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let Some((p, t, l, v)) = CATALOG_READ.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         if p == file && *t == time && *l == len {
             return v.clone();
         }
     }
     let cat = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     if !cat.is_null() {
-        *READ.lock().unwrap_or_else(|e| e.into_inner()) = Some((file.to_path_buf(), time, len, cat.clone()));
+        *CATALOG_READ.lock().unwrap_or_else(|e| e.into_inner()) = Some((file.to_path_buf(), time, len, cat.clone()));
     }
     cat
+}
+
+/// One app's entry in a catalog as read, including the newer-version groups this launcher
+/// is new enough for (`catalog::take_newer` puts those apps in the list the same way).
+fn find_catalog_app(cat: &Value, id: &str) -> Option<Value> {
+    if let Some(a) = catalog::app(cat, id) {
+        return Some(a.clone());
+    }
+    let mine = boot::ver_key(env!("CARGO_PKG_VERSION"));
+    for g in cat.get("apps_min").and_then(Value::as_array).into_iter().flatten() {
+        let min = g.get("min").and_then(Value::as_str).unwrap_or("");
+        if boot::ver_key(min) <= mine {
+            if let Some(a) = catalog::app(g, id) {
+                return Some(a.clone());
+            }
+        }
+    }
+    None
+}
+
+/// One app's entry from the catalog file, cloning that entry only: putting the whole
+/// catalog together (`cached_catalog`) fits every app's boot profile and marks every host,
+/// work a one-entry lookup (a recomp's names and consoles) does not need, since none of it
+/// changes those. The player's own recomps fill what the catalog does not list, as
+/// `with_mine` adds them.
+fn catalog_app_on_disk(file: &Path, id: &str) -> Option<Value> {
+    let Some((time, len)) = std::fs::metadata(file).ok().and_then(|m| Some((m.modified().ok()?, m.len()))) else { return None };
+    {
+        let guard = CATALOG_READ.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((p, t, l, v)) = guard.as_ref() {
+            if p == file && *t == time && *l == len {
+                return find_catalog_app(v, id);
+            }
+        }
+    }
+    find_catalog_app(&catalog_on_disk(file), id)
+}
+
+fn catalog_entry_for(st: &App, id: &str) -> Value {
+    if let Some(a) = catalog_app_on_disk(&st.dir.join("cache/pc-catalog.json"), id) {
+        return a;
+    }
+    catalog::mine(&st.dir)
+        .into_iter()
+        .find(|e| str_of(e, "id") == id)
+        .unwrap_or(Value::Null)
 }
 
 /// Said for a link that isn't a project the launcher can read, or one with no release to install.
@@ -6358,6 +6412,183 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
     Ok(Value::Array(out))
 }
 
+/// Source games whose titles resemble a recomp's original game, ranked. Nothing here downloads
+/// anything or matches a recomp; the player chooses a source title, then `source_match` checks
+/// the downloaded files against the recomp manifest (or offers explicit manual setup).
+#[tauri::command]
+fn source_candidates(st: State<'_, App>, id: String) -> Res<Value> {
+    source_candidates_for(&st, &id)
+}
+
+fn source_candidates_for(st: &App, id: &str) -> Res<Value> {
+    let (installed_name, ui) = {
+        let l = st.lib.lock().unwrap();
+        let installed_name = l
+            .installed
+            .get(id)
+            .map(|g| g.name.clone())
+            .unwrap_or_default();
+        (installed_name, l.settings.ui.clone())
+    };
+    // One entry, not the whole catalog put together (see `catalog_entry_for`): the catalog
+    // is thousands of apps, and putting it together cost more than every title together.
+    let entry = catalog_entry_for(st, id);
+    let display_name = if installed_name.is_empty() {
+        str_of(&entry, "name").to_string()
+    } else {
+        installed_name
+    };
+    // The recomp's names taken apart once, and every source title already taken apart in
+    // `each_indexed`'s kept copy: with tens of thousands of titles, taking either apart per
+    // title was the whole cost of asking.
+    let queries = matching::Queries::new(&matching::recomp_name_queries(&entry, &display_name));
+    if queries.is_empty() {
+        return Ok(json!([]));
+    }
+    // Only a copy of a game the original ran on is worth offering: a title naming another
+    // console is a different game's copy, however alike the names are.
+    let accepted = matching::accepted_consoles(&entry);
+
+    let mut out = vec![];
+    sources::each_indexed(&st.dir, &ui, |source, source_name, indexed| {
+        let title = source.name.trim();
+        if title.is_empty() || !matching::console_allows(&accepted, indexed.console) {
+            return;
+        }
+        let Some(hit) = queries.match_title(&indexed.name) else {
+            return;
+        };
+        // A suggestion asks the player to download an original game: weak title matches are
+        // ambiguous and must not be offered. Verified/manual matching keeps its lower threshold.
+        if hit.points < matching::NAME_STRONG_MIN {
+            return;
+        }
+        out.push(json!({
+            "id": source.id,
+            "name": source.name,
+            "source": source_name,
+            "score": hit.points,
+            "field": hit.field,
+            "query": hit.query,
+            "source_title": title,
+        }));
+    });
+    out.sort_by(|a, b| {
+        let score_a = a["score"].as_u64().unwrap_or(0);
+        let score_b = b["score"].as_u64().unwrap_or(0);
+        let name_a = a["name"].as_str().unwrap_or("");
+        let name_b = b["name"].as_str().unwrap_or("");
+        score_b
+            .cmp(&score_a)
+            .then_with(|| name_a.len().cmp(&name_b.len()))
+            .then_with(|| name_a.cmp(name_b))
+    });
+    Ok(json!(out))
+}
+
+/// One recomp a downloaded copy may belong to: its id and name, its manifest, and its
+/// catalog entry (where its consoles and its original game's names are read from).
+struct RecompCandidate {
+    recomp: String,
+    name: String,
+    profile: profile::Profile,
+    entry: Value,
+}
+
+/// Which recomp a downloaded folder belongs to, and how surely: the way `source_match` has
+/// always answered it. `level` is "verified" (the manifest's own checks passed on the files:
+/// 3 points a known dump, 2 the manifest's check), "metadata" (the names agree) or "manual"
+/// (nothing to check by, names alike enough to set up by hand).
+struct CopyMatch {
+    recomp: String,
+    name: String,
+    level: &'static str,
+    points: u32,
+    alike: u32,
+    file: String,
+    input: String,
+    label: String,
+    prepare: String,
+    checkable: bool,
+}
+
+/// The recomp registry: the Library (what's installed) and the Catalogue (the rest), since a
+/// game the player hasn't installed yet can still be the one a downloaded folder belongs to.
+/// `exclude` is the copy itself, never its own match; `only` keeps one recomp, for a lookup
+/// that already knows which it is asking about.
+fn recomp_candidates(st: &App, exclude: Option<&str>, only: Option<&str>) -> Vec<RecompCandidate> {
+    let mut seen = std::collections::HashSet::new();
+    let mut candidates: Vec<RecompCandidate> = vec![];
+    let installed: Vec<(String, Installed)> = st.lib.lock().unwrap().installed.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let cat = cached_catalog(st);
+    for (rid, g) in installed {
+        if Some(rid.as_str()) == exclude || only.is_some_and(|o| o != rid) || !seen.insert(rid.clone()) {
+            continue;
+        }
+        if let Some(p) = profile_of(st, &rid, &g) {
+            let entry = catalog::app(&cat, &rid).cloned().unwrap_or(Value::Null);
+            candidates.push(RecompCandidate { recomp: rid.clone(), name: g.name.clone(), profile: p, entry });
+        }
+    }
+    if let Some(apps) = cat.get("apps").and_then(Value::as_array) {
+        for a in apps {
+            let rid = str_of(a, "id").to_string();
+            if rid.is_empty() || Some(rid.as_str()) == exclude || only.is_some_and(|o| o != rid) || !seen.insert(rid.clone()) {
+                continue;
+            }
+            // Its folder isn't there: the profile comes from the Catalogue's copy of the file.
+            if let Some(p) = profile::find(Path::new(""), "", a) {
+                candidates.push(RecompCandidate { recomp: rid.clone(), name: str_of(a, "name").to_string(), profile: p, entry: a.clone() });
+            }
+        }
+    }
+    candidates
+}
+
+/// Each candidate recomp checked against one downloaded folder, best first: verified (a dump
+/// before a manifest check), then names alike, then what's left to set up by hand. The one
+/// place a copy's recomp is decided, so installing a source copy, `source_match` and
+/// `source_copy_for` never disagree about it.
+fn decide_copy_matches(candidates: &[RecompCandidate], index: &matching::FileIndex, copy_name: &str) -> Vec<CopyMatch> {
+    let mut out = vec![];
+    for cand in candidates {
+        let Some(main) = cand.profile.main_input() else { continue };
+        let copy = profile::GameCopy { check: main.check.clone(), dumps: main.dumps.clone(), ..Default::default() };
+        let checkable = matching::checkable(&copy);
+        let hit = if checkable { matching::best_for(&copy, index) } else { None };
+        let queries = matching::recomp_name_queries(&cand.entry, &cand.name);
+        let alike = matching::name_match(&queries, copy_name).map(|m| m.points).unwrap_or(0);
+        // Three levels, never mixed silently: verified by the manifest's own checks, a name
+        // that looks right but has to be confirmed, or nothing to check by at all (kept for
+        // manual configuration instead of being dropped). Either name level also needs the
+        // copy's console (when it names one) to be one the original ran on; a verified hit
+        // is the files, and keeps its level whatever the name says.
+        let accepted = matching::accepted_consoles(&cand.entry);
+        let console_ok = matching::console_allowed(&accepted, copy_name);
+        let Some(level) = matching::copy_level(hit.is_some(), alike, checkable, console_ok) else { continue };
+        let (points, file) = match hit {
+            Some((points, file)) => (points, file.to_string_lossy().to_string()),
+            None => (0, String::new()),
+        };
+        // Its setup step runs a program of the recomp's: named here so the player agrees to it.
+        let prepare = cand.profile.prepare.as_ref().map(|x| if x.label.is_empty() { x.program.join(" ").rsplit(['/', '\\']).next().unwrap_or("").to_string() } else { x.label.clone() }).unwrap_or_default();
+        out.push(CopyMatch { recomp: cand.recomp.clone(), name: cand.name.clone(), level, points, alike, file, input: main.id.clone(), label: main.label.clone(), prepare, checkable });
+    }
+    let rank = |x: &CopyMatch| match x.level { "verified" => 0, "metadata" => 1, _ => 2 };
+    out.sort_by_key(|x| (rank(x), -(x.points as i64), -(x.alike as i64)));
+    out
+}
+
+/// The match to record on a source copy just installed: the best verified or name match, as
+/// (recomp id, level, recomp name). A "manual" candidate is the player setting a copy up by
+/// hand, not an association the launcher made, so it records as none.
+fn stored_match_fields(best: Option<&CopyMatch>) -> (String, String, String) {
+    match best {
+        Some(m) if matches!(m.level, "verified" | "metadata") => (m.recomp.clone(), m.level.to_string(), m.name.clone()),
+        _ => (String::new(), "none".to_string(), String::new()),
+    }
+}
+
 /// Which installed recomp a game's files belong to: each one checked by what its manifest checks
 /// (a file the copy must hold, ids, a known good dump's CRC32 and size), never by its name alone.
 /// 3 points is a verified dump, 2 the manifest's own check.
@@ -6365,62 +6596,70 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
 async fn source_match(st: State<'_, App>, id: String) -> Res<Value> {
     let folder = st.lib.lock().unwrap().installed.get(&id).map(|g| g.path.clone()).ok_or_else(|| Error::Msg("Install the game first.".into()))?;
     let index = tokio::task::spawn_blocking(move || matching::FileIndex::scan(&folder, matching::MAX_FILES)).await.map_err(|e| Error::Msg(e.to_string()))?;
-    // The recomp registry is the Library (what's installed) and the Catalogue (the rest): a game
-    // the player hasn't installed yet can still be the one a downloaded folder belongs to.
-    let mut seen = std::collections::HashSet::new();
-    let mut candidates: Vec<(String, String, profile::Profile)> = vec![];
-    let installed: Vec<(String, Installed)> = st.lib.lock().unwrap().installed.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    for (rid, g) in installed {
-        if rid == id || !seen.insert(rid.clone()) {
-            continue;
-        }
-        if let Some(p) = profile_of(&st, &rid, &g) {
-            candidates.push((rid.clone(), g.name.clone(), p));
-        }
-    }
-    let cat = cached_catalog(&st);
-    if let Some(apps) = cat.get("apps").and_then(Value::as_array) {
-        for a in apps {
-            let rid = str_of(a, "id").to_string();
-            if rid.is_empty() || rid == id || !seen.insert(rid.clone()) {
-                continue;
-            }
-            // Its folder isn't there: the profile comes from the Catalogue's copy of the file.
-            if let Some(p) = profile::find(Path::new(""), "", a) {
-                candidates.push((rid.clone(), str_of(a, "name").to_string(), p));
-            }
-        }
-    }
+    let candidates = recomp_candidates(&st, Some(&id), None);
     let game_name = st.lib.lock().unwrap().installed.get(&id).map(|g| g.name.clone()).unwrap_or_default();
-    let mut out = vec![];
-    for (rid, name, p) in candidates {
-        let Some(main) = p.main_input() else { continue };
-        let copy = profile::GameCopy { check: main.check.clone(), dumps: main.dumps.clone(), ..Default::default() };
-        let checkable = matching::checkable(&copy);
-        let hit = if checkable { matching::best_for(&copy, &index) } else { None };
-        let alike = matching::name_score(&game_name, &name);
-        // Three levels, never mixed silently: verified by the manifest's own checks, a name
-        // that looks right but has to be confirmed, or nothing to check by at all (kept for
-        // manual configuration instead of being dropped).
-        let level = match (hit.is_some(), alike) {
-            (true, _) => "verified",
-            (false, n) if n >= 70 => "metadata",
-            (false, n) if !checkable && n >= 50 => "manual",
-            _ => continue,
-        };
-        let (points, file) = match hit {
-            Some((points, file)) => (points, file.to_string_lossy().to_string()),
-            None => (0, String::new()),
-        };
-        // Its setup step runs a program of the recomp's: named here so the player agrees to it.
-        let prepare = p.prepare.as_ref().map(|x| if x.label.is_empty() { x.program.join(" ").rsplit(['/', '\\']).next().unwrap_or("").to_string() } else { x.label.clone() }).unwrap_or_default();
-        out.push(json!({"recomp": rid, "name": name, "input": main.id, "label": main.label, "points": points, "level": level, "alike": alike, "checkable": checkable, "prepare": prepare, "file": file}));
-    }
-    // Verified first (a dump before a manifest check), then names alike, then what's left to set up by hand.
-    let rank = |x: &Value| match x["level"].as_str().unwrap_or("") { "verified" => 0, "metadata" => 1, _ => 2 };
-    out.sort_by_key(|x| (rank(x), -(x["points"].as_u64().unwrap_or(0) as i64), -(x["alike"].as_u64().unwrap_or(0) as i64)));
-    out.truncate(10);
+    let mut matches = decide_copy_matches(&candidates, &index, &game_name);
+    matches.truncate(10);
+    let out: Vec<Value> = matches
+        .iter()
+        .map(|m| json!({"recomp": m.recomp, "name": m.name, "input": m.input, "label": m.label, "points": m.points, "level": m.level, "alike": m.alike, "checkable": m.checkable, "prepare": m.prepare, "file": m.file}))
+        .collect();
     Ok(json!(out))
+}
+
+/// The best already-downloaded source copy for a recomp, as the window asks for it when it
+/// shows what copy it already has. The match recorded when the copy was downloaded answers
+/// at once; a copy downloaded before matches were recorded is decided here, the same way.
+#[tauri::command]
+fn source_copy_for(st: State<'_, App>, recomp_id: String) -> Res<Option<Value>> {
+    Ok(source_copy_for_impl(&st, &recomp_id))
+}
+
+fn source_copy_for_impl(st: &App, recomp_id: &str) -> Option<Value> {
+    if recomp_id.is_empty() {
+        return None;
+    }
+    let (copies, ui) = {
+        let l = st.lib.lock().unwrap();
+        (l.installed.values().cloned().collect::<Vec<Installed>>(), l.settings.ui.clone())
+    };
+    // The recorded answer first, verified before a name match: deciding again would read
+    // every copy's files to learn what installing it already established.
+    let recorded = copies
+        .iter()
+        .filter(|g| g.match_recomp == recomp_id && matches!(g.match_level.as_str(), "verified" | "metadata"))
+        .min_by_key(|g| if g.match_level == "verified" { 0 } else { 1 });
+    if let Some(g) = recorded {
+        return Some(source_copy_json(st, &ui, g, &g.match_level.clone()));
+    }
+    let candidates = recomp_candidates(st, None, Some(recomp_id));
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u8, Installed, String)> = None;
+    for g in copies.iter().filter(|g| g.id.starts_with("src-") && g.match_recomp.is_empty() && g.path.is_dir()) {
+        let index = matching::FileIndex::scan(&g.path, matching::MAX_FILES);
+        let decided = decide_copy_matches(&candidates, &index, &g.name);
+        let Some(m) = decided.iter().find(|m| matches!(m.level, "verified" | "metadata")) else {
+            continue;
+        };
+        let rank = if m.level == "verified" { 0 } else { 1 };
+        if best.as_ref().map_or(true, |(r, _, _)| rank < *r) {
+            best = Some((rank, g.clone(), m.level.to_string()));
+        }
+    }
+    let (_, g, level) = best?;
+    Some(source_copy_json(st, &ui, &g, &level))
+}
+
+fn source_copy_json(st: &App, ui: &Value, g: &Installed, level: &str) -> Value {
+    let mut source = String::new();
+    sources::each(&st.dir, ui, |game, label| {
+        if source.is_empty() && game.id == g.id {
+            source = label.to_string();
+        }
+    });
+    json!({"id": g.id, "name": g.name, "level": level, "source": source})
 }
 
 /// Take a matched file as the recomp's input and run its setup (its prepare step included), so
@@ -6587,6 +6826,32 @@ async fn resolve_link(http: &reqwest::Client, debrid: Option<&sources::Debrid>, 
     sources::resolve(http, uri).await
 }
 
+/// Put one downloaded source file in the game's folder: an archive is unpacked the usual
+/// way, and a single file that is a player's copy (a disc image, a cartridge package) is
+/// put in whole, as the copy, with no program to find in it — a console game has none to
+/// run here, its recomp reads the copy when the player sets it up. What kind of file that
+/// is, the copy kinds say once (`profile::check_copy` on an "iso_or_folder" copy: not a
+/// picture, a document or a program somebody picked by mistake); anything else is refused
+/// here, so the next copy of the game is tried instead.
+fn place_source_download(file: &Path, target: &Path, staging: &Path) -> Result<Vec<PathBuf>, Error> {
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // An archive by its bytes, or a kind `install::unpack` installs by its name (.exe and
+    // .AppImage included): unpacked, never taken for a copy.
+    if !sources::kind_of(file).is_empty() || assets::kind(&name).is_some() {
+        return install::unpack(file, target, staging);
+    }
+    let copy = profile::GameCopy { kind: "iso_or_folder".into(), ..Default::default() };
+    if profile::check_copy(&copy, file).is_err() || name.is_empty() {
+        return Err(Error::Msg("The download isn't an archive the launcher can install.".into()));
+    }
+    std::fs::create_dir_all(target)?;
+    let dest = target.join(&name);
+    if dest != file {
+        std::fs::copy(file, &dest)?;
+    }
+    Ok(vec![PathBuf::from(name)])
+}
+
 async fn install_from_source(
     st: &App,
     g: &sources::Game,
@@ -6676,13 +6941,14 @@ async fn install_from_source(
             continue;
         }
         // The name the unpacker goes by: what the file really is, not what the link said.
+        // A file that is no archive keeps its name: it may be the player's copy itself
+        // (a disc image, a cartridge), which `place_source_download` puts in whole.
         let mut fixed = vec![];
         for got in files {
             let k = sources::kind_of(&got.file);
             if k.is_empty() {
-                last_err = Some(Error::Msg("The download isn't an archive the launcher can install.".into()));
-                fixed.clear();
-                break;
+                fixed.push(got);
+                continue;
             }
             let stem = got.file.file_stem().and_then(|s| s.to_str()).unwrap_or("game").to_string();
             let to = got.file.with_file_name(format!("{stem}.{k}"));
@@ -6699,7 +6965,7 @@ async fn install_from_source(
         let mut unpacked = true;
         for got in &fixed {
             let (f, t, s) = (got.file.clone(), target.clone(), staging.clone());
-            match tokio::task::spawn_blocking(move || install::unpack(&f, &t, &s)).await.map_err(|e| Error::Msg(e.to_string()))? {
+            match tokio::task::spawn_blocking(move || place_source_download(&f, &t, &s)).await.map_err(|e| Error::Msg(e.to_string()))? {
                 Ok(list) => placed.extend(list),
                 Err(e) => {
                     last_err = Some(e);
@@ -6715,6 +6981,16 @@ async fn install_from_source(
         let names = [g.name.as_str()];
         let exe = install::find_game_exe(&target, os, &names);
         let proton = os == "linux" && exe.as_ref().map(|e| e.to_string_lossy().to_lowercase().ends_with(".exe")).unwrap_or(false);
+        // Which recomp this copy is for, decided now the files are in place, by the same
+        // code `source_match` answers with: recorded on the copy, so asking for a recomp's
+        // copy later (`source_copy_for`) reads it instead of looking all copies over again.
+        let (match_recomp, match_level, match_name) = {
+            let scan_at = target.clone();
+            let index = tokio::task::spawn_blocking(move || matching::FileIndex::scan(&scan_at, matching::MAX_FILES)).await.map_err(|e| Error::Msg(e.to_string()))?;
+            let candidates = recomp_candidates(st, Some(id), None);
+            let decided = decide_copy_matches(&candidates, &index, &g.name);
+            stored_match_fields(decided.first())
+        };
         let rec = Installed {
             id: id.into(),
             name: g.name.clone(),
@@ -6728,6 +7004,9 @@ async fn install_from_source(
             installed_at: now(),
             updated_at: now(),
             proton,
+            match_recomp,
+            match_level,
+            match_name,
             ..Default::default()
         };
         st.lib.lock().unwrap().installed.insert(id.into(), rec);
@@ -12498,7 +12777,7 @@ pub fn run() {
             android_cloud_saves,
             android_log,
             add_github,
-            source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_match, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
+            source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_candidates, source_match, source_copy_for, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
             source_meta_set, source_games, source_check, source_export, source_import,
             github_lookup,
             github_art,
@@ -14033,6 +14312,148 @@ mod tests {
         assert!(!common.identifies());
         let own: profile::GameCopy = serde_json::from_value(json!({ "kind": "folder", "label": "x", "check": { "file": "SLUS_203.12" } })).unwrap();
         assert!(own.identifies_by_contents());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn vendetta_candidate(crc32: Option<String>, size: u64) -> RecompCandidate {
+        let dumps = crc32.map(|crc32| json!([{"name": "USA", "size": size, "crc32": crc32}])).unwrap_or_else(|| json!([]));
+        let profile: profile::Profile = serde_json::from_value(json!({
+            "format": 1,
+            "inputs": [{"id": "game", "role": "game", "label": "Your disc", "formats": [{"type": "file"}], "dumps": dumps}]
+        }))
+        .unwrap();
+        RecompCandidate {
+            recomp: "vendetta-recomp".into(),
+            name: "Vendetta Recomp".into(),
+            profile,
+            entry: json!({"id": "vendetta-recomp", "name": "Vendetta Recomp", "game": "Def Jam Vendetta", "origin": "ps2", "about": {"platforms": ["PlayStation 2"]}}),
+        }
+    }
+
+    #[test]
+    fn a_source_iso_is_placed_in_the_game_folder_as_the_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-iso-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let downloads = d.join("download");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("game.iso"), b"disc bytes").unwrap();
+        let target = d.join("game");
+        let placed = place_source_download(&downloads.join("game.iso"), &target, &d.join("staging")).unwrap();
+        assert_eq!(placed, vec![PathBuf::from("game.iso")]);
+        assert_eq!(std::fs::read(target.join("game.iso")).unwrap(), b"disc bytes");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_text_file_is_not_a_source_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-text-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let downloads = d.join("download");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("notes.txt"), b"hello").unwrap();
+        let err = place_source_download(&downloads.join("notes.txt"), &d.join("game"), &d.join("staging")).unwrap_err().to_string();
+        assert!(err.contains("isn't an archive"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_source_copy_matching_a_dump_is_recorded_verified() {
+        let d = std::env::temp_dir().join(format!("rl-source-verified-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let copy = d.join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        let disc = copy.join("game.iso");
+        std::fs::write(&disc, b"known disc bytes").unwrap();
+        let crc32 = format!("{:08x}", matching::crc32_file(&disc).unwrap());
+        let cand = vendetta_candidate(Some(crc32), std::fs::metadata(&disc).unwrap().len());
+        let index = matching::FileIndex::scan(&copy, 100);
+        // The name says (3DS), the original ran on PS2: the files matching a known dump
+        // keep the verified level whatever the name's console suggests.
+        let matches = decide_copy_matches(&[cand], &index, "Def Jam Vendetta (3DS)");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].level, "verified");
+        let (recomp, level, name) = stored_match_fields(matches.first());
+        assert_eq!((recomp.as_str(), level.as_str(), name.as_str()), ("vendetta-recomp", "verified", "Vendetta Recomp"));
+        let rec = Installed { match_recomp: recomp, match_level: level, match_name: name, ..Default::default() };
+        let saved = serde_json::to_value(&rec).unwrap();
+        assert_eq!(saved["match_recomp"], "vendetta-recomp");
+        assert_eq!(saved["match_level"], "verified");
+        assert_eq!(saved["match_name"], "Vendetta Recomp");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_metadata_match_needs_the_console_the_original_ran_on() {
+        let d = std::env::temp_dir().join(format!("rl-source-metadata-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let copy = d.join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join("game.iso"), b"some disc bytes").unwrap();
+        let cand = vendetta_candidate(None, 0);
+        let index = matching::FileIndex::scan(&copy, 100);
+        // Names alike, console wrong: nothing is offered.
+        assert!(decide_copy_matches(&[cand], &index, "Def Jam Vendetta (3DS)").is_empty());
+        let cand = vendetta_candidate(None, 0);
+        let ps2 = decide_copy_matches(&[cand], &index, "Def Jam Vendetta (PS2)");
+        assert_eq!(ps2.first().map(|m| m.level), Some("metadata"));
+        let cand = vendetta_candidate(None, 0);
+        let plain = decide_copy_matches(&[cand], &index, "Def Jam Vendetta");
+        assert_eq!(plain.first().map(|m| m.level), Some("metadata"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn source_copy_for_returns_the_verified_downloaded_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut lib = Library::default();
+        lib.installed.insert("src-meta".into(), Installed { id: "src-meta".into(), name: "Def Jam Vendetta (PS2)".into(), path: d.join("a"), match_recomp: "vendetta-recomp".into(), match_level: "metadata".into(), match_name: "Vendetta Recomp".into(), ..Default::default() });
+        lib.installed.insert("src-verified".into(), Installed { id: "src-verified".into(), name: "Def Jam Vendetta (PS2)".into(), path: d.join("b"), match_recomp: "vendetta-recomp".into(), match_level: "verified".into(), match_name: "Vendetta Recomp".into(), ..Default::default() });
+        let st = app_in(&d, lib);
+        let got = source_copy_for_impl(&st, "vendetta-recomp").unwrap();
+        assert_eq!(got["id"], "src-verified");
+        assert_eq!(got["level"], "verified");
+        assert_eq!(got["name"], "Def Jam Vendetta (PS2)");
+        assert_eq!(got["source"], "");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn source_copy_for_is_none_without_a_matching_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut lib = Library::default();
+        lib.installed.insert("src-old".into(), Installed { id: "src-old".into(), name: "Some Other Game".into(), path: d.join("a"), match_level: "none".into(), ..Default::default() });
+        let st = app_in(&d, lib);
+        assert!(source_copy_for_impl(&st, "vendetta-recomp").is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn source_copy_for_finds_a_copy_downloaded_before_matches_were_recorded() {
+        let d = std::env::temp_dir().join(format!("rl-source-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let copy = d.join("copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        let disc = copy.join("game.iso");
+        std::fs::write(&disc, b"known disc bytes").unwrap();
+        let crc32 = format!("{:08x}", matching::crc32_file(&disc).unwrap());
+        let size = std::fs::metadata(&disc).unwrap().len();
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        let cat = json!({"apps": [{
+            "id": "vendetta-recomp", "name": "Vendetta Recomp", "game": "Def Jam Vendetta", "origin": "ps2",
+            "repo": "example/vendetta", "tag": "v1", "launcher_from": "release",
+            "launcher": {"format": 1, "start": {"program": ["g"]}, "game": {"kind": "iso", "label": "Your disc", "dumps": [{"name": "USA", "size": size, "crc32": crc32}]}}
+        }]});
+        std::fs::write(d.join("cache/pc-catalog.json"), cat.to_string()).unwrap();
+        let mut lib = Library::default();
+        lib.installed.insert("src-old".into(), Installed { id: "src-old".into(), name: "Def Jam Vendetta (PS2)".into(), path: copy, ..Default::default() });
+        let st = app_in(&d, lib);
+        let got = source_copy_for_impl(&st, "vendetta-recomp").unwrap();
+        assert_eq!(got["id"], "src-old");
+        assert_eq!(got["level"], "verified");
         let _ = std::fs::remove_dir_all(&d);
     }
 

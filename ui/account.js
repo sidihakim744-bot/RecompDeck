@@ -100,9 +100,10 @@ function stopSignIn() {
 }
 // Desktop: the browser opens on the page that says yes, and the code is shown in case it's needed
 // on another device. Big Picture mode: the code and a QR code for a phone.
-async function signIn(create) {
+async function signIn() {
   let s;
-  try { s = await invoke('account_start', { create: !!create }); } catch (e) { return fail(e); }
+  // Sign-in only: the launcher offers no account creation (there is no site behind it to join).
+  try { s = await invoke('account_start', { create: false }); } catch (e) { return fail(e); }
   const tv = inTV() && window.tvSignIn;
   let box, setStatus;
   const done = (user) => {
@@ -117,13 +118,13 @@ async function signIn(create) {
     setStatus = (m) => SIGN.sheet && SIGN.sheet.say(m);
   } else {
     invoke('open_url', { url: s.url }).catch(() => {});
-    box = modal(`<div class="signin"><h2>${esc(create ? t('Create your account') : t('Sign in'))}</h2>
+    box = modal(`<div class="signin"><h2>${esc(t('Sign in'))}</h2>
       <p>${esc(S.os === 'android' ? t('Your browser opened recomplauncher.com. Sign in there and press Sign in to connect this phone.') : t('Your browser opened recomplauncher.com. Sign in there and press Sign in to connect this PC.'))}</p>
       <div class="signin-two"><div class="signin-qr" aria-hidden="true">${s.qr}</div><div class="signin-code"><small>${esc(t('On another device? Scan the code, or go to recomplauncher.com/activate and type:'))}</small><b>${esc(s.code)}</b></div></div>
       <p class="signin-st" data-st><span class="spinr"></span>${esc(t('Waiting for you to sign in…'))}</p>
       <div class="acts grid2"><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn main" data-x="open">${esc(t('Open the browser again'))}</button></div></div>`, (x) => {
       if (x.dataset.x === 'open') invoke('open_url', { url: s.url }).catch(fail);
-      if (x.dataset.x === 'again') { box.dataset.ok = '1'; box.remove(); signIn(create); }
+      if (x.dataset.x === 'again') { box.dataset.ok = '1'; box.remove(); signIn(); }
     }, t('Sign in'));
     // Closed some other way (Cancel, Esc, clicking outside): stop waiting.
     new MutationObserver((m, o) => { if (!box.isConnected) { o.disconnect(); if (SIGN.timer) stopSignIn(); } }).observe(document.body, { childList: true });
@@ -160,7 +161,7 @@ function accountSection(group, row) {
   const a = S.account || {};
   if (!a.signedIn) {
     return group(t('Account'), `<div class="acc-hero">${CLOUD_ICON}<div><b>${esc(t('Keep your saves safe'))}</b><span>${esc(t('With a RecompStore account, your saves go to the cloud after you play and are there on any PC. It\'s free, and the launcher works the same without one.'))}</span></div></div>
-      <div class="acts grid2 acc-acts"><button type="button" class="btn" data-act="acc-create">${esc(t('Create an account'))}</button><button type="button" class="btn main" data-act="acc-signin">${esc(t('Sign in'))}</button></div>`)
+      <div class="acts grid2 acc-acts"><button type="button" class="btn main" data-act="acc-signin">${esc(t('Sign in'))}</button></div>`)
       + group(t('Save backups'), row(t('On this PC'), t('After every session the launcher keeps a copy of each game\'s saves, the newest ten. They\'re on each game\'s Saves tab.'), ''));
   }
   const used = a.used || 0, quota = a.quota || 150 * 1024 * 1024, pct = Math.min(100, Math.round((used / quota) * 100));
@@ -881,7 +882,7 @@ function pageSaves() {
       ${blocks(used / quota)}
       <p>${esc(tf('{used} of {quota} used', { used: fmtB(used) || '0 KB', quota: fmtB(quota) }))}</p></div>`
     : `<div class="mc cloud off"><div class="mc-top"><span class="mc-ico">${CLOUD_ICON}</span><div><b>${esc(t('Cloud saves'))}</b><span>${esc(t('Sign in to keep your saves on any PC.'))}</span></div></div>
-      <div class="acts grid2"><button type="button" class="btn" data-act="acc-create">${esc(t('Create an account'))}</button><button type="button" class="btn main" data-act="acc-signin">${esc(t('Sign in'))}</button></div></div>`;
+      <div class="acts grid2"><button type="button" class="btn main" data-act="acc-signin">${esc(t('Sign in'))}</button></div></div>`;
   const slot = (x, i) => {
     const a = x.a || { id: x.id, name: x.g.name }, n = x.newest;
     const cloud = x.cloudOn === true ? (x.pending ? `<span class="tag wait">${esc(t('Going up'))}</span>` : `<span class="tag on">${esc(t('In the cloud'))}</span>`) : `<span class="tag">${esc(t('This PC'))}</span>`;
@@ -1120,8 +1121,7 @@ async function syncCloudNow(id) {
 window.accountAct = async (act, el) => {
   const id = el.dataset.id;
   switch (act) {
-    case 'acc-signin': return signIn(false);
-    case 'acc-create': return signIn(true);
+    case 'acc-signin': return signIn();
     case 'acc-signout': return signOut();
     case 'acc-retry': {
       el.disabled = true;
@@ -1152,7 +1152,7 @@ window.accountAct = async (act, el) => {
       return toast(v ? t('Saved. New saves from this PC carry that name.') : t('Back to the computer\'s own name.'));
     }
     // The dot on the account button is a developer's answer: it opens Reviews, where the answer is.
-    case 'acc-btn': if (S.account && S.account.signedIn) { const unread = reportsUnread(); S.setTab = unread ? 'reviews' : 'account'; if (unread) loadMyReports(); return go('settings'); } return signIn(false);
+    case 'acc-btn': if (S.account && S.account.signedIn) { const unread = reportsUnread(); S.setTab = unread ? 'reviews' : 'account'; if (unread) loadMyReports(); return go('settings'); } return signIn();
     case 'acc-review-ask': {
       const on = el.getAttribute('aria-checked') !== 'true';
       await window.setReviewAsk(on);

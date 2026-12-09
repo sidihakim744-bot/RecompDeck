@@ -1625,5 +1625,13 @@
  "Make Achievements": "Créer des succès",
  "Pick a game, team up with other makers and build its achievements together.": "Choisissez un jeu, faites équipe avec d'autres créateurs et créez ses succès ensemble.",
  "No Reports for This Game": "Aucun rapport pour ce jeu",
- "Its developer doesn't take reports for games run from a launcher.": "Son développeur n'accepte pas les rapports pour les jeux lancés depuis un lanceur."
+ "Its developer doesn't take reports for games run from a launcher.": "Son développeur n'accepte pas les rapports pour les jeux lancés depuis un lanceur.",
+ "Original game available": "Jeu original disponible",
+ "Shows the copies found in your sources": "Montre les copies trouvées dans vos sources",
+  "This copy checks out for {name}.": "Cette copie correspond à {name}.",
+  "The name matches {name}: confirm it.": "Le nom correspond à {name} : confirme-le.",
+  "Use Your Downloaded Copy?": "Utiliser votre copie téléchargée ?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Vous avez déjà téléchargé {name}. Utilisez cette copie pour ce jeu, ou choisissez les fichiers vous-même.",
+  "Use the Copy You Downloaded": "Utiliser la copie téléchargée",
+  "Pick Files Yourself": "Choisir les fichiers soi-même"
 }

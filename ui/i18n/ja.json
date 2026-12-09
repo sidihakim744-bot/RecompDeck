@@ -3916,5 +3916,13 @@
  "Report": "報告",
  "Report This Profile": "このプロフィールを報告",
  "Top Games": "よく遊ぶゲーム",
- "Unlocked an achievement in {game}": "{game}で実績を解除"
+ "Unlocked an achievement in {game}": "{game}で実績を解除",
+ "Original game available": "オリジナルゲームが入手できます",
+ "Shows the copies found in your sources": "ソース内で見つかったコピーを表示します",
+  "This copy checks out for {name}.": "このコピーは {name} 用として確認できました。",
+  "The name matches {name}: confirm it.": "名前が {name} と一致します。確認してください。",
+  "Use Your Downloaded Copy?": "ダウンロードしたコピーを使いますか？",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "すでに {name} をダウンロードしています。そのコピーをこのゲームに使うか、ファイルを自分で選んでください。",
+  "Use the Copy You Downloaded": "ダウンロードしたコピーを使う",
+  "Pick Files Yourself": "自分でファイルを選ぶ"
 }

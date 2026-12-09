@@ -272,6 +272,74 @@ pub fn all(base: &Path, ui: &Value) -> Vec<Game> {
     out
 }
 
+/// One source title taken apart once: its words, and the console it names, so looking sixty
+/// thousand titles over for a recomp's names never takes a title apart again.
+#[derive(Debug, Clone)]
+pub struct IndexedTitle {
+    pub name: crate::matching::Name,
+    pub console: Option<&'static str>,
+}
+
+/// The titles of one source list, taken apart once and kept the way its games are: keyed by
+/// the file's time and size, so a list fetched again is re-read and an unchanged one is not.
+/// A title's place here is its game's place in `cached_games`, taken from the same fetch.
+type Indexed = std::sync::Arc<Vec<IndexedTitle>>;
+static INDEXED: std::sync::Mutex<Option<std::collections::HashMap<String, (SystemTime, u64, Indexed)>>> = std::sync::Mutex::new(None);
+
+fn indexed_for(base: &Path, url: &str, games: &Parsed) -> Indexed {
+    let build = || -> Indexed {
+        std::sync::Arc::new(
+            games
+                .iter()
+                .map(|g| IndexedTitle { name: crate::matching::Name::new(&g.name), console: crate::matching::title_console(&g.name) })
+                .collect(),
+        )
+    };
+    let Ok(meta) = std::fs::metadata(cache_file(base, url)) else { return build() };
+    let (Ok(time), len) = (meta.modified(), meta.len()) else { return build() };
+    let mut guard = INDEXED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(Default::default);
+    if let Some((t, l, titles)) = map.get(url) {
+        if *t == time && *l == len && titles.len() == games.len() {
+            return titles.clone();
+        }
+    }
+    let titles = build();
+    map.insert(url.to_string(), (time, len, titles.clone()));
+    titles
+}
+
+/// Each game of each source the player added and kept on, borrowed, with its title taken
+/// apart once (see `IndexedTitle`): suggesting source games for a recomp reads only names,
+/// and reading the whole list it fetches again would take seconds.
+pub fn each_indexed(base: &Path, ui: &Value, mut f: impl FnMut(&Game, &str, &IndexedTitle)) {
+    for url in ordered(ui) {
+        if !is_enabled(ui, &url) {
+            continue;
+        }
+        let name = display_name(ui, &url);
+        let games = cached_games(base, &url);
+        let titles = indexed_for(base, &url, &games);
+        for (g, t) in games.iter().zip(titles.iter()) {
+            f(g, &name, t);
+        }
+    }
+}
+
+/// Each game of each source the player added and kept on, borrowed: a lookup that reads only
+/// names doesn't clone every download of every source.
+pub fn each(base: &Path, ui: &Value, mut f: impl FnMut(&Game, &str)) {
+    for url in ordered(ui) {
+        if !is_enabled(ui, &url) {
+            continue;
+        }
+        let name = display_name(ui, &url);
+        for g in cached_games(base, &url).iter() {
+            f(g, &name);
+        }
+    }
+}
+
 /// One source's games as the browser lists them (even a source turned off: the player may want
 /// to see what's in it before turning it back on).
 pub fn games_of(base: &Path, ui: &Value, url: &str) -> Vec<Game> {
@@ -898,6 +966,24 @@ mod tests {
         let (data, age) = on_disk(&base, url).unwrap();
         assert!(age < 5);
         assert_eq!(parse(url, &data).len(), 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn indexed_titles_line_up_with_the_games_they_came_from() {
+        let base = std::env::temp_dir().join(format!("recompdeck-indexed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/indexed.json";
+        save(&base, url, &json!([{"name": "Some Game (PS2)", "downloads": [{"title": "Some Game", "uris": ["https://example.com/a"]}]}])).unwrap();
+        let ui = json!({"sources": [url]});
+        for _ in 0..2 {
+            // Twice: the second look is served from the kept-apart titles, not rebuilt.
+            let mut seen = vec![];
+            each_indexed(&base, &ui, |g, label, t| {
+                seen.push((g.name.clone(), label.to_string(), t.name.score(&crate::matching::Name::new(&g.name)), t.console));
+            });
+            assert_eq!(seen, vec![("Some Game (PS2)".to_string(), "example.com".to_string(), 100, Some("ps2"))]);
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }

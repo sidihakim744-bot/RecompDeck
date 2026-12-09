@@ -3916,5 +3916,13 @@
  "Report": "Zgłoś",
  "Report This Profile": "Zgłoś Ten Profil",
  "Top Games": "Najczęściej Grane",
- "Unlocked an achievement in {game}": "Odblokowano osiągnięcie w {game}"
+ "Unlocked an achievement in {game}": "Odblokowano osiągnięcie w {game}",
+ "Original game available": "Oryginalna gra jest dostępna",
+ "Shows the copies found in your sources": "Pokazuje kopie znalezione w twoich źródłach",
+  "This copy checks out for {name}.": "Ta kopia pasuje do gry {name}.",
+  "The name matches {name}: confirm it.": "Nazwa pasuje do {name}: potwierdź to.",
+  "Use Your Downloaded Copy?": "Użyć pobranej kopii?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Pobrałeś już {name}. Użyj tej kopii dla tej gry albo wybierz pliki samodzielnie.",
+  "Use the Copy You Downloaded": "Użyj pobranej kopii",
+  "Pick Files Yourself": "Wybierz pliki samodzielnie"
 }

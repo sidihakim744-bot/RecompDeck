@@ -3917,5 +3917,13 @@
  "Report": "Пожаловаться",
  "Report This Profile": "Пожаловаться на Профиль",
  "Top Games": "Любимые Игры",
- "Unlocked an achievement in {game}": "Разблокировано достижение в {game}"
+ "Unlocked an achievement in {game}": "Разблокировано достижение в {game}",
+ "Original game available": "Оригинальная игра доступна",
+ "Shows the copies found in your sources": "Показывает копии, найденные в ваших источниках",
+  "This copy checks out for {name}.": "Эта копия подходит для {name}.",
+  "The name matches {name}: confirm it.": "Название совпадает с {name}: подтвердите это.",
+  "Use Your Downloaded Copy?": "Использовать скачанную копию?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Вы уже скачали {name}. Используйте эту копию для этой игры или выберите файлы сами.",
+  "Use the Copy You Downloaded": "Использовать скачанную копию",
+  "Pick Files Yourself": "Выбрать файлы самому"
 }

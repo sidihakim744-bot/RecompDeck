@@ -134,7 +134,6 @@
         return `<div class="oob-logo oob-cloud">${ICON.cloud}</div><h1>${esc(t('Keep your saves safe'))}</h1><p class="oob-lead">${esc(t('With a free RecompStore account, your saves go to the cloud after you play, ready on any PC. Everything works without one too.'))}</p>
           <div class="oob-two">
             <button type="button" class="oob-pick" data-o="acc" data-v="in">${ICON.user}<b>${esc(t('Sign in'))}</b><span>${esc(t('With Google, Discord, GitHub or your email, in your browser.'))}</span></button>
-            <button type="button" class="oob-pick" data-o="acc" data-v="new">${ICON.plus}<b>${esc(t('Create an account'))}</b><span>${esc(t('Takes a minute in your browser. It\'s the same account as recompstore.com.'))}</span></button>
           </div>`;
       }
       case 'cloud': {
@@ -249,7 +248,7 @@
         b.setAttribute('aria-checked', String(on));
         return save({ [k]: on });
       }
-      case 'acc': return window.signIn && window.signIn(b.dataset.v === 'new');
+      case 'acc': return window.signIn && window.signIn();
       case 'adopt': return window.adoptAct && window.adoptAct('adopt', b);
       case 'what': e.preventDefault(); return invoke('open_url', { url: 'https://recompstore.com/privacy#launcher' }).catch(fail);
       case 'back': return go(-1);

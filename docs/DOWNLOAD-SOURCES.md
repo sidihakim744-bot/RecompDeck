@@ -53,7 +53,24 @@ downloads faster. Its key goes where the launcher keeps its other secrets (the s
 credential store when there is one), never in the settings file, a log or an error message.
 Real-Debrid can also be signed in with its OAuth2 device flow, with an app client id.
 
+## The availability note on a recomp's page
+
+When one of the player's sources holds a game whose title matches a recomp's original game, the
+recomp's page says so above its buttons: the copy that was found, and a Download button that
+opens the copies the player can choose from. Nothing is downloaded from that note by itself: the
+player picks a copy, and the download starts as usual.
+
+The note is asked for once per recomp and kept until the sources change. A lookup that found
+nothing is asked again on a later redraw, so a source added afterwards shows up without a restart.
+
 ## Matching a downloaded game to a recomp
+
+Before downloading an original game, the launcher can suggest a source title when it resembles
+a recomp's name, original game name, an alias, or other available name metadata. It ranks the
+choices; it never treats a name alone as proof. Only a strong name match is offered for an
+original game to download; prose such as an Easy Setup label is not a game title and is never
+used as one. The player chooses a source title explicitly, or chooses no source title and uses
+a recomp's manual setup.
 
 Once a downloaded game is installed, the launcher checks its files against each recomp's
 manifest and offers what matches, in three levels:

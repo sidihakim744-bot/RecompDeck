@@ -3916,5 +3916,13 @@
  "Report": "รายงาน",
  "Report This Profile": "รายงานโปรไฟล์นี้",
  "Top Games": "เกมยอดนิยม",
- "Unlocked an achievement in {game}": "ปลดล็อกความสำเร็จใน {game}"
+ "Unlocked an achievement in {game}": "ปลดล็อกความสำเร็จใน {game}",
+ "Original game available": "เกมต้นฉบับพร้อมใช้งาน",
+ "Shows the copies found in your sources": "แสดงสำเนาที่พบในแหล่งที่มาของคุณ",
+  "This copy checks out for {name}.": "สำเนานี้ใช้กับ {name} ได้",
+  "The name matches {name}: confirm it.": "ชื่อตรงกับ {name}: โปรดยืนยัน",
+  "Use Your Downloaded Copy?": "ใช้สำเนาที่ดาวน์โหลดของคุณไหม?",
+  "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "คุณดาวน์โหลด {name} ไว้แล้ว ใช้สำเนานั้นสำหรับเกมนี้ หรือเลือกไฟล์เอง",
+  "Use the Copy You Downloaded": "ใช้สำเนาที่ดาวน์โหลด",
+  "Pick Files Yourself": "เลือกไฟล์เอง"
 }

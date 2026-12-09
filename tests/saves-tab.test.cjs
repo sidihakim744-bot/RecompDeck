@@ -380,3 +380,17 @@ test('the newer save can be synced now with Sync Now, on the desktop and in Big 
 test('Big Picture gives the save coming in no Restore either', () => {
   assert.match(tv, /const act = r\.current \|\| r\.incoming \? '' :/);
 });
+
+// ---------- no account creation ----------
+// Signed out, Settings > Account offers signing in to an existing account, and nothing else:
+// the launcher has no sign-up (there is no site behind it to join).
+const accountSection = new Function('S', `
+  const t = (x) => x, esc = (x) => String(x), CLOUD_ICON = '';
+  ${block(account, 'function accountSection(')}
+  return accountSection;`)({ account: { signedIn: false } });
+
+test('signed out, the Account section has no create-account entry', () => {
+  const html = accountSection((title, body) => body, () => '');
+  assert.doesNotMatch(html, /acc-create|Create an account/);
+  assert.match(html, /data-act="acc-signin"/);
+});
