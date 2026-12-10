@@ -9677,7 +9677,23 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
     }
     // Refresh, or a game link the list on disk doesn't have yet: asked straight away, resting or
     // not (one question, and the player's own doing).
-    let mut f = if force { net::now(catalog::catalog(&st.http, &st.dir, true)).await? } else { catalog::catalog(&st.http, &st.dir, false).await? };
+    // With nothing on disk there is nothing to show while waiting, so the whole ask is bounded:
+    // a request timeout is per try, and net::send can try again (ECH), which left the first
+    // launch waiting without limit when the site couldn't be reached.
+    let cold = catalog::cold_budget(force, catalog::list_on_disk(&st.dir).is_some());
+    let asked = async {
+        if force {
+            net::now(catalog::catalog(&st.http, &st.dir, true)).await
+        } else {
+            catalog::catalog(&st.http, &st.dir, false).await
+        }
+    };
+    let mut f = match cold {
+        Some(budget) => tokio::time::timeout(budget, asked).await.map_err(|_| {
+            Error::Net("The list took too long to arrive. Try Refresh in a minute.".into())
+        })??,
+        None => asked.await?,
+    };
     merged_mine(&app, &st, &mut f.data);
     merged_sources(&st, &mut f.data);
     move_to_one_road(&st, &f.data);

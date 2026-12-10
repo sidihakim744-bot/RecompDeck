@@ -6725,9 +6725,19 @@ async function refreshState() {
 }
 const ENDED = {};
 
-async function loadCatalog(force, asked) {
+// How long loadCatalog waits for the list before showing the offline state instead: the core
+// bounds a cold launch itself, and this is the belt to its braces (a window never waits forever).
+const CATALOG_WAIT_MS = 20000;
+async function withCatalogTimeout(promise, ms = CATALOG_WAIT_MS) {
+  let timer;
   try {
-    const r = await (asked || invoke('get_catalog', { force: !!force }));
+    return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The list took too long to arrive.')), ms); })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function loadCatalog(force, asked, waitMs) {
+  try {
+    const r = await withCatalogTimeout(asked || invoke('get_catalog', { force: !!force }), waitMs);
     S.cat = Object.assign({ apps: [], origins: [] }, r.data);
     S.offline = !!r.offline;
     S.listGate = '';
