@@ -6308,14 +6308,24 @@ async fn source_check(st: State<'_, App>, id: String) -> Res<Value> {
         None => vec![],
     };
     let mut out = vec![];
+    // What the checks confirm feeds each site's health record (a confirmed link
+    // is a success, a confirmed-gone one a failure; "unknown" says nothing and
+    // records nothing), saved once for the whole game.
+    let mut health = sources::load_health(&st.dir);
     for (i, d) in g.downloads.iter().enumerate() {
         for (host, uris) in sources::groups(d) {
             for u in uris {
                 let (state, why) = sources::check_link(&st.http, &u, debrid.as_ref(), &hosters).await;
+                match state {
+                    "ok" => sources::record_health_success(&mut health, &host, now()),
+                    "dead" => sources::record_health_failure(&mut health, &host, now()),
+                    _ => {}
+                }
                 out.push(json!({"option": i, "host": host, "link": u, "state": state, "why": why}));
             }
         }
     }
+    let _ = sources::save_health(&st.dir, &health);
     Ok(json!(out))
 }
 
@@ -6695,16 +6705,17 @@ fn debrid_set(st: State<'_, App>, service: String, key: Option<String>) -> Res<(
         return sources::set_debrid(&st.dir, "", "").map_err(Error::Io);
     }
     let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-    // A key left out keeps the saved one — and with it the refresh token that belongs to
-    // that same sign-in. A freshly pasted key starts over, with no token kept from before.
-    let (key, refresh) = match key {
-        Some(k) => (k, String::new()),
+    // A key left out keeps the saved one — and with it the refresh token and client
+    // credentials that belong to that same sign-in. A freshly pasted key starts
+    // over, with nothing kept from before.
+    let (key, refresh, client_id, client_secret) = match key {
+        Some(k) => (k, String::new(), String::new(), String::new()),
         None => {
             let d = sources::debrid(&st.dir).filter(|d| d.service == service).ok_or_else(|| Error::Msg("Paste your API key.".into()))?;
-            (d.key, d.refresh_token)
+            (d.key, d.refresh_token, d.client_id, d.client_secret)
         }
     };
-    sources::set_debrid_with_refresh(&st.dir, &service, &key, &refresh).map_err(Error::Io)
+    sources::set_debrid_full(&st.dir, &service, &key, &refresh, &client_id, &client_secret).map_err(Error::Io)
 }
 
 /// Real-Debrid's OAuth2 device flow (for an app with a client id): the code the player enters
@@ -6751,12 +6762,14 @@ async fn debrid_device_poll(st: State<'_, App>, client_id: String, device_code: 
         .unwrap_or(Value::Null);
     match sources::rd_token(&v)? {
         Some((token, refresh)) => {
-            sources::set_debrid_with_refresh(&st.dir, "realdebrid", &token, &refresh).map_err(Error::Io)?;
-            // The refresh token is kept for later; it is only ever renewable when the
-            // answer also carried the app's client credentials, and nothing is renewed
-            // here (no grant is invented for a token that was just issued). Both are
-            // reported as present-or-not; the secrets themselves never leave this side.
-            let (client_id, client_secret) = sources::rd_client_credentials(&v);
+            // Kept for a later renewal: the refresh token, the app's client id
+            // (the one given at the device start, unless the answer carried its
+            // own), and the client secret when the answer carried one. A token
+            // is only ever renewed later, when a call is refused — never here.
+            // Both are reported as present-or-not; the secrets never leave here.
+            let (answer_id, client_secret) = sources::rd_client_credentials(&v);
+            let client_id = if answer_id.is_empty() { client_id.trim().to_string() } else { answer_id };
+            sources::set_debrid_full(&st.dir, "realdebrid", &token, &refresh, &client_id, &client_secret).map_err(Error::Io)?;
             let has_client_credentials = sources::can_refresh(&refresh, &client_id, &client_secret);
             Ok(json!({"done": true, "refresh_saved": !refresh.is_empty(), "has_client_credentials": has_client_credentials}))
         }
@@ -6776,7 +6789,8 @@ fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
     let debrid_active = sources::debrid(&st.dir).is_some();
-    let recommended = sources::rank_downloads(&g.downloads, debrid_active, &[]).first().copied();
+    let health = sources::load_health(&st.dir);
+    let recommended = sources::rank_downloads_with_health(&g.downloads, debrid_active, &[], Some(&health)).first().copied();
     Ok(Value::Array(
         g.downloads
             .iter()
@@ -6989,15 +7003,19 @@ async fn install_from_source(
     };
     // Every copy of that game in the player's sources: the option the player chose first,
     // always — what they clicked is what is tried first — then the rest of that game's
-    // options in the core's ranking (`sources::rank_downloads`, the same answer
+    // options in the core's ranking (`sources::rank_downloads_with_health`, the same answer
     // `source_options` recommends from), then the homonymous copies in the other sources
     // in that same ranking. A site or a source that doesn't answer is passed over by
     // itself: the player clicked Download once.
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let key = sources::name_key(&g.name);
+    // The copies are ranked with each site's health record (a copy on only sick
+    // sites is demoted inside its class), and the record is kept up to date as
+    // groups answer below.
+    let mut health = sources::load_health(&st.dir);
     let mut tries: Vec<(String, sources::Download)> = vec![];
     let mut add = |game: &sources::Game, chosen: Option<usize>| {
-        let ranked = sources::rank_downloads(&game.downloads, debrid.is_some(), &hosters);
+        let ranked = sources::rank_downloads_with_health(&game.downloads, debrid.is_some(), &hosters, Some(&health));
         let mut idx: Vec<usize> = vec![];
         if let Some(c) = chosen {
             if c < game.downloads.len() {
@@ -7050,6 +7068,11 @@ async fn install_from_source(
             report(said);
             let mut files: Vec<install::Downloaded> = vec![];
             let mut failed = false;
+            // Whether a download of this group was actually tried: only then does
+            // its failure say anything about the site's health (a link that
+            // couldn't even be read may be the debrid service's answer, not the
+            // site's).
+            let mut download_attempted = false;
             let mut resolved_count = 0usize;
             let mut file_index = 0usize;
             for u in &fresh {
@@ -7079,7 +7102,24 @@ async fn install_from_source(
                     // so each file stays unknown.
                     let asset_size = if uris.len() == 1 && !several { sources::size_bytes_of(dl).unwrap_or(0) } else { 0 };
                     let asset = assets::Asset { name, size: asset_size, digest: None, browser_download_url: direct, url: None };
-                    match install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await {
+                    download_attempted = true;
+                    let mut got = install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await;
+                    // One more try after a short wait when the failure reads as a
+                    // passing trouble (a busy server, a timeout, a connection
+                    // that couldn't be made — `sources::is_transient_download_error`,
+                    // the same classification a link check uses): worth asking
+                    // again before giving up on the whole group. Anything else —
+                    // gone, refused, cancelled — is not asked twice.
+                    if let Err(e) = &got {
+                        if !matches!(e, Error::Cancelled) && sources::is_transient_download_error(&e.to_string()) && !cancel.load(Ordering::Relaxed) {
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                            if cancel.load(Ordering::Relaxed) {
+                                return Err(Error::Cancelled);
+                            }
+                            got = install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await;
+                        }
+                    }
+                    match got {
                         Ok(got) => files.push(got),
                         Err(Error::Cancelled) => return Err(Error::Cancelled),
                         Err(e) => {
@@ -7111,6 +7151,10 @@ async fn install_from_source(
                 }
             }
         if failed || files.is_empty() {
+            if failed && download_attempted {
+                sources::record_health_failure(&mut health, &host, now());
+                let _ = sources::save_health(&st.dir, &health);
+            }
             let paths: Vec<PathBuf> = files.iter().map(|f| f.file.clone()).collect();
             remove_group_downloads(&downloads, &before_downloads, &paths);
             continue;
@@ -7153,6 +7197,10 @@ async fn install_from_source(
             // This group placed some of its files before one was refused: take both the
             // placed files and its downloads back out, so the next group starts clean
             // and the two copies never merge in the game folder.
+            if download_attempted {
+                sources::record_health_failure(&mut health, &host, now());
+                let _ = sources::save_health(&st.dir, &health);
+            }
             remove_placed(&target, &placed);
             let paths: Vec<PathBuf> = fixed.iter().map(|f| f.file.clone()).collect();
             remove_group_downloads(&downloads, &before_downloads, &paths);
@@ -7197,6 +7245,8 @@ async fn install_from_source(
                 let _ = std::fs::remove_file(&got.file);
             }
         }
+        sources::record_health_success(&mut health, &host, now());
+        let _ = sources::save_health(&st.dir, &health);
         report(Progress::step(id, "place"));
         return Ok(());
         }

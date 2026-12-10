@@ -3924,5 +3924,20 @@
   "Use Your Downloaded Copy?": "Utiliser votre copie téléchargée ?",
   "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Vous avez déjà téléchargé {name}. Utilisez cette copie pour ce jeu, ou choisissez les fichiers vous-même.",
   "Use the Copy You Downloaded": "Utiliser la copie téléchargée",
-  "Pick Files Yourself": "Choisir les fichiers soi-même"
+  "Pick Files Yourself": "Choisir les fichiers soi-même",
+ "You can also add your own download sources later, in Settings → Download sources.": "Vous pouvez aussi ajouter vos propres sources de téléchargement plus tard, dans Paramètres → Download sources.",
+ "Copy Support Info": "Copier les infos de support",
+ "Ready to Download": "Prêt à télécharger",
+ "Needs Debrid": "Nécessite Debrid",
+ "Keyboard Shortcuts": "Raccourcis clavier",
+ "Close a menu, or clear the search": "Fermer un menu, ou effacer la recherche",
+ "Bigger text": "Texte plus grand",
+ "Smaller text": "Texte plus petit",
+ "Default text size": "Taille de texte par défaut",
+ "Filter settings": "Filtrer les paramètres",
+ "Largest First": "Plus volumineux d’abord",
+ "Smallest First": "Plus légers d’abord",
+ "Clear search": "Effacer la recherche",
+ "Open Downloads": "Ouvrir les téléchargements",
+ "From {source}": "Depuis {source}"
 }

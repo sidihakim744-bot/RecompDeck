@@ -3925,5 +3925,20 @@
   "Use Your Downloaded Copy?": "Використати завантажену копію?",
   "You already downloaded {name}. Use that copy for this game, or pick the files yourself.": "Ви вже завантажили {name}. Використайте цю копію для цієї гри або виберіть файли самі.",
   "Use the Copy You Downloaded": "Використати завантажену копію",
-  "Pick Files Yourself": "Вибрати файли самостійно"
+  "Pick Files Yourself": "Вибрати файли самостійно",
+ "You can also add your own download sources later, in Settings → Download sources.": "You can also add your own download sources later, in Settings → Download sources.",
+ "Copy Support Info": "Copy Support Info",
+ "Ready to Download": "Ready to Download",
+ "Needs Debrid": "Needs Debrid",
+ "Keyboard Shortcuts": "Keyboard Shortcuts",
+ "Close a menu, or clear the search": "Close a menu, or clear the search",
+ "Bigger text": "Bigger text",
+ "Smaller text": "Smaller text",
+ "Default text size": "Default text size",
+ "Filter settings": "Filter settings",
+ "Largest First": "Largest First",
+ "Smallest First": "Smallest First",
+ "Clear search": "Clear search",
+ "Open Downloads": "Open Downloads",
+ "From {source}": "From {source}"
 }

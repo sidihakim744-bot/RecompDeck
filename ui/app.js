@@ -666,6 +666,34 @@ function toast(msg, bad, html, ms) {
   while (box.children.length > 3) box.firstElementChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms || (bad ? 7000 : 3800));
 }
+// A finished download's toast, with the way to its page: the button rides the same data-go the
+// sidebar uses, so it works from anywhere the toast can appear.
+function toastDone(msg) {
+  toast(msg, false, `${esc(msg)} <button type="button" class="btn sm main" data-go="downloads">${esc(t('Open Downloads'))}</button>`, 6000);
+}
+// Whether anything here can put text on the clipboard: offered only then, so a webview without
+// one never shows a button that does nothing.
+function canCopyText() {
+  if (typeof navigator === 'undefined' || !navigator) return false;
+  return !!(navigator.clipboard && navigator.clipboard.writeText) || (typeof document !== 'undefined' && typeof document.execCommand === 'function');
+}
+// Text onto the clipboard: the async clipboard first, a hidden textarea where it isn't allowed.
+async function copyText(txt) {
+  if (!txt) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); return true; }
+  } catch (e) { /* fall through to the textarea */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  } catch (e) { return false; }
+}
 // "Checking for updates…" at the bottom, then what it found, in the same spot.
 async function checkLauncher(btn) {
   const box = $('#toasts');
@@ -1685,10 +1713,12 @@ function supportProblemCard(a, problem) {
   const g = S.library[a.id];
   const version = (g && g.tag) || storeTag(a, g) || a.version || '';
   const ask = { kind: 'broken', verified: !!(d && d.verified), todo: [], game: a.name || a.id, version, error: problem };
+  (S.supCopy = S.supCopy || {})[a.id] = supportIssue(ask);
   const tell = a.repo && !a.no_ask ? `<button type="button" class="btn main" data-act="url" data-url="${esc(askSupportUrl(a, ask))}">${esc(t('Tell the Developer'))}</button>` : '';
+  const copyBtn = tell && (typeof canCopyText !== 'function' || canCopyText()) ? `<button type="button" class="btn" data-act="support-copy" data-id="${esc(a.id)}">${esc(t('Copy Support Info'))}</button>` : '';
   return `<div class="card sup-card"><div class="card-h sup-h"><h3>${esc(t('Launcher Support'))}</h3><span class="tag paused">${esc(t('File Problem'))}</span></div>
     <div class="sup-src">${byDev(a)}</div>
-    <div class="sup-ask sup-problem"><p>${esc(t('This game\'s recomplauncher.json has a problem, so the launcher can\'t use it and sets nothing up from it. It still installs and plays; set it up the way its project explains.'))}</p><p class="sup-err">${esc(problem)}</p>${tell}</div></div>`;
+    <div class="sup-ask sup-problem"><p>${esc(t('This game\'s recomplauncher.json has a problem, so the launcher can\'t use it and sets nothing up from it. It still installs and plays; set it up the way its project explains.'))}</p><p class="sup-err">${esc(problem)}</p>${tell || copyBtn ? `<div class="acts">${tell}${copyBtn}</div>` : ''}</div></div>`;
 }
 function supportCard(a) {
   if (!a || a.soon) return '';
@@ -1732,7 +1762,9 @@ function supportCard(a) {
   const ourSetup = ['easy_setup', 'settings', 'prepare', 'verified'].some((k) => st[k] === 'l');
   const chip = source === 'own' ? ['own', svg(SUP_GIT, 'sup-ci'), t('From the project')] : source === 'repo' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the repo, not in a release yet')] : source === 'unchecked' ? ['repo', svg(SUP_GIT, 'sup-ci'), t('In the release, read once it\'s installed')] : source === 'ours' || ourSetup ? ['ours', '<img class="sup-ci" src="img/mark.svg" alt="">', t('From RecompDeck')] : ['none', svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>', 'sup-ci'), t('No support yet')];
   const badge = full ? `<span class="tag sup-full" data-tip="${esc(t(SUP_FULL_TIP))}">${svg('<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" fill="currentColor" stroke="none"/>', 'sup-star')}${esc(t('Full Support'))}</span>` : `<span class="tag ${n >= 3 ? 'complete' : 'paused'}" data-raw>${esc(tf('{n} of {total}', { n, total: shown.length }))}</span>`;
-  const askBox = ask ? `<div class="sup-ask"><p>${esc(ask.text)}</p><button type="button" class="btn main" data-act="url" data-url="${esc(askSupportUrl(a, ask))}">${esc(ask.kind === 'verify' ? t('Ask to Verify') : t('Ask the Developer'))}</button></div>` : '';
+  if (ask) (S.supCopy = S.supCopy || {})[id] = supportIssue(ask);
+  const copyBtn = ask && (typeof canCopyText !== 'function' || canCopyText()) ? `<button type="button" class="btn" data-act="support-copy" data-id="${esc(id)}">${esc(t('Copy Support Info'))}</button>` : '';
+  const askBox = ask ? `<div class="sup-ask"><p>${esc(ask.text)}</p><div class="acts"><button type="button" class="btn main" data-act="url" data-url="${esc(askSupportUrl(a, ask))}">${esc(ask.kind === 'verify' ? t('Ask to Verify') : t('Ask the Developer'))}</button>${copyBtn}</div></div>` : '';
   return `<div class="card sup-card"><div class="card-h sup-h"><h3>${esc(t('Launcher Support'))}</h3>${badge}</div>
     <div class="sup-src"><span class="sup-chip sup-${chip[0]}">${chip[1]}${esc(chip[2])}</span>${byDev(a)}</div>
     <div class="sup-list">${shown.map(row).join('')}</div>
@@ -2386,6 +2418,11 @@ const SEE_ALL = {
 // Discover with nothing narrowing it. Hide Ended, Runs On and Hide AI-assisted are the player's
 // own standing choices, so they stay.
 const FIND_CLEAR = { genre: '', origin: '', tag: '', show: '', easy: false, mp: false, great: false, deckgreat: false, picked: false };
+// Whether a Discover filter is narrowing the list (Hide Ended and the sort don't count: they are
+// standing choices, not a search that came up empty).
+function findActive(f) {
+  return !!(f && (f.genre || f.origin || f.tag || f.show || f.source || f.easy || f.mp || f.great || f.deckgreat));
+}
 function seeAll(key) {
   const to = SEE_ALL[key];
   if (!to) return;
@@ -2625,7 +2662,7 @@ function discoverGrid() {
   const shown = Math.min(S.dshow || DISCOVER_PAGE, list.length);
   const endedBox = f.hideEnded ? endedBoxHtml(discoverList(true)) : '';
   return list.length ? `<div class="count-line">${esc(byGame() ? tn(S.findCount || list.length, '1 game', '{n} games') : tn(S.findCount || list.length, '1 recomp', '{n} recomps'))}</div>${protonNote}<div class="grid${byGame() ? ' by-game' : ''}" data-n="${list.length}" style="margin-top:20px">${list.slice(0, shown).map(discTile).join('')}</div>${shown < list.length ? '<div class="more" aria-hidden="true"></div>' : ''}${endedBox}`
-    : `<div class="empty"><h2>${esc(t('Nothing here'))}</h2><p>${esc(f.great ? t('Nothing here has enough player reviews yet. Turn off “Plays great” to see the rest.') : f.deckgreat && onHandheld() ? t('No recomps match. Turn off “Great on Deck” to see the rest.') : f.easy ? t('No Easy Setup recomps match. Turn off “Easy Setup” to see the rest.') : f.mp ? t('No multiplayer recomps match. Turn off “Multiplayer” to see the rest.') : t('Try another search, console or genre.'))}</p>${protonNote}</div>${endedBox}`;
+    : `<div class="empty"><h2>${esc(t('Nothing here'))}</h2><p>${esc(f.great ? t('Nothing here has enough player reviews yet. Turn off “Plays great” to see the rest.') : f.deckgreat && onHandheld() ? t('No recomps match. Turn off “Great on Deck” to see the rest.') : f.easy ? t('No Easy Setup recomps match. Turn off “Easy Setup” to see the rest.') : f.mp ? t('No multiplayer recomps match. Turn off “Multiplayer” to see the rest.') : t('Try another search, console or genre.'))}</p>${S.q.trim() || (typeof findActive === 'function' && findActive(f)) ? `<div class="acts"><button type="button" class="btn" data-act="clear-find">${esc(t('Clear search'))}</button></div>` : ''}${protonNote}</div>${endedBox}`;
 }
 // The optional line under a tile's name: the latest release in Discover, the installed one in the Library.
 const showVer = () => !!(S.settings.ui || {}).show_versions;
@@ -2676,6 +2713,23 @@ function libFilterOk() {
 function savedItems() {
   return Object.entries(saved()).filter(([id]) => !S.library[id] && byId(id)).map(([id, when]) => ({ g: { id, name: byId(id).name, installed_at: when }, a: byId(id), saved: true }));
 }
+// An installed game's recorded size, or the one its page read from disk (S.disk); null when
+// neither is known, so the size sorts can leave those games last instead of guessing a zero.
+function libSizeVal(x) {
+  const g = (x && x.g) || {};
+  const n = g.size != null ? Number(g.size) : ((S.disk || {})[g.id] != null ? Number(S.disk[g.id]) : null);
+  return n != null && Number.isFinite(n) ? n : null;
+}
+// Biggest first (dir 1) or smallest first (dir -1); unknown sizes always last, either way round.
+function libSizeCmp(dir) {
+  return (x, y) => {
+    const a = libSizeVal(x), b = libSizeVal(y);
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return dir * (b - a);
+  };
+}
 function libList() {
   libFilterOk();
   const q = S.lq.trim();
@@ -2695,6 +2749,8 @@ function libList() {
     const seconds = new Map(list.map(({ a }) => [a.id, gamePlaytime(a)?.played_secs || 0]));
     list.sort((x, y) => seconds.get(y.a.id) - seconds.get(x.a.id));
   }
+  else if (S.lib.sort === 'big') list.sort(libSizeCmp(1));
+  else if (S.lib.sort === 'small') list.sort(libSizeCmp(-1));
   else list.sort((x, y) => (y.g.last_played || 0) - (x.g.last_played || 0) || (y.g.updated_at || y.g.installed_at || 0) - (x.g.updated_at || x.g.installed_at || 0));
   // More than one version of a game installed: one tile, the one played last, with how many.
   const T = index().titles, seen = new Map(), out = [];
@@ -2728,7 +2784,7 @@ function pageLibrary() {
       <div class="dctl"><label class="smallsearch"><span class="sr">${esc(t('Search your games'))}</span>${SEARCH.replace('width="20" height="20"', 'width="16" height="16"')}<input id="lq" type="search" placeholder="${esc(t('Search your games'))}" value="${esc(S.lq)}" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="btn" data-act="gh-add">${BRANCH_S}${esc(t('Add a Recomp'))}</button>
       ${devOn() ? `<button type="button" class="btn" data-act="dev-add">${esc(t('Add a local build'))}</button>` : ''}
-      ${consoleSel}<label class="pill-sel">${esc(t('Sort'))}<select class="sel" data-act="libsort"><option value="played"${S.lib.sort === 'played' ? ' selected' : ''}>${esc(t('Recently played'))}</option><option value="time"${S.lib.sort === 'time' ? ' selected' : ''}>${esc(t('Most played'))}</option><option value="az"${S.lib.sort === 'az' ? ' selected' : ''}>${esc(t('A to Z'))}</option><option value="game"${S.lib.sort === 'game' ? ' selected' : ''}>${esc(t('Game A to Z'))}</option></select></label></div></div>
+      ${consoleSel}<label class="pill-sel">${esc(t('Sort'))}<select class="sel" data-act="libsort"><option value="played"${S.lib.sort === 'played' ? ' selected' : ''}>${esc(t('Recently played'))}</option><option value="time"${S.lib.sort === 'time' ? ' selected' : ''}>${esc(t('Most played'))}</option><option value="az"${S.lib.sort === 'az' ? ' selected' : ''}>${esc(t('A to Z'))}</option><option value="game"${S.lib.sort === 'game' ? ' selected' : ''}>${esc(t('Game A to Z'))}</option><option value="big"${S.lib.sort === 'big' ? ' selected' : ''}>${esc(t('Largest First'))}</option><option value="small"${S.lib.sort === 'small' ? ' selected' : ''}>${esc(t('Smallest First'))}</option></select></label></div></div>
     ${n || setup || nf || nsaved ? `<div class="chips"><button type="button" class="chip${S.lib.filter === 'all' ? ' on' : ''}" data-act="libf" data-f="all">${esc(t('All'))} <b>${fmtNum(total)}</b></button>${nsaved ? `<button type="button" class="chip${S.lib.filter === 'inst' ? ' on' : ''}" data-act="libf" data-f="inst">${esc(t('Installed'))} <b>${fmtNum(libRecs().length)}</b></button>` : ''}${n ? `<button type="button" class="chip${S.lib.filter === 'update' ? ' on' : ''}" data-act="libf" data-f="update">${esc(t('Update ready'))} <b>${fmtNum(n)}</b></button>` : ''}${setup ? `<button type="button" class="chip${S.lib.filter === 'setup' ? ' on' : ''}" data-act="libf" data-f="setup">${esc(t('Needs your copy'))} <b>${fmtNum(setup)}</b></button>` : ''}${nf ? `<button type="button" class="chip${S.lib.filter === 'fav' ? ' on' : ''}" data-act="libf" data-f="fav">${STAR}${esc(t('Favorites'))} <b>${fmtNum(nf)}</b></button>` : ''}${nsaved ? `<button type="button" class="chip${S.lib.filter === 'saved' ? ' on' : ''}" data-act="libf" data-f="saved">${esc(t('Not Installed'))} <b>${fmtNum(nsaved)}</b></button>` : ''}${n > 1 ? `<button type="button" class="chip main" data-act="update-all">${esc(tf('Update All ({n})', { n }))}</button>` : ''}</div>` : ''}
     <div id="llist" class="${libWide() ? 'wide' : ''}" style="--tile:${libTile()}">${libraryGrid()}</div>
   </div>`;
@@ -2775,7 +2831,7 @@ function gameTitle(a, id) {
   const inst = S.library[id], su = S.setup[id];
   // Easy Setup first; the AI-assisted tag last, and only when the player turned it on (the details stay in Overview).
   const sp = statePill(a), quiet = sp.includes('tag quiet');
-  const chips = [quiet ? '' : sp, inst && setUpByYou(id) ? setUpByYouPill(id) : easyTag(a) ? `<span class="tag cy">${DISC_S}${esc(t('Easy Setup'))}</span>` : '', greatOnDeck(a) ? `<span class="tag deck" title="${esc(t('Great on Deck: Steam Deck players say it plays great'))}">${DECK_ICON(14)}${esc(t('Great on Deck'))}</span>` : '', greatHandheld(a) ? `<span class="tag deck hh" title="${esc(tf('Handheld players say it runs well: {devices}', { devices: (Array.isArray(a.handheld.devices) ? a.handheld.devices : []).filter((d) => typeof d === 'string').join(', ') }))}">${HH_ICON}${esc(t('Great on Handhelds'))}</span>` : '', su && su.copy ? `<span class="tag">${esc(t('Your copy is set up'))}</span>` : '', inst && inst.local ? `<span class="tag cy">${esc(inst.tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '', lookChip(inst), quiet ? sp : '', isAI(a) && (S.settings.ui || {}).show_ai_tag ? `<span class="ai-tag">${esc(t('AI-assisted'))}</span>` : ''].join('');
+  const chips = [quiet ? '' : sp, inst && setUpByYou(id) ? setUpByYouPill(id) : easyTag(a) ? `<span class="tag cy">${DISC_S}${esc(t('Easy Setup'))}</span>` : '', greatOnDeck(a) ? `<span class="tag deck" title="${esc(t('Great on Deck: Steam Deck players say it plays great'))}">${DECK_ICON(14)}${esc(t('Great on Deck'))}</span>` : '', greatHandheld(a) ? `<span class="tag deck hh" title="${esc(tf('Handheld players say it runs well: {devices}', { devices: (Array.isArray(a.handheld.devices) ? a.handheld.devices : []).filter((d) => typeof d === 'string').join(', ') }))}">${HH_ICON}${esc(t('Great on Handhelds'))}</span>` : '', su && su.copy ? `<span class="tag">${esc(t('Your copy is set up'))}</span>` : '', inst && inst.local ? `<span class="tag cy">${esc(inst.tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '', inst && (inst.source || a.source) ? `<span class="tag">${esc(tf('From {source}', { source: inst.source || a.source }))}</span>` : '', lookChip(inst), quiet ? sp : '', isAI(a) && (S.settings.ui || {}).show_ai_tag ? `<span class="ai-tag">${esc(t('AI-assisted'))}</span>` : ''].join('');
   return `${partOfLine(a)}${based(a)}${devLine(a)}${verPill(a)}${chips ? `<div class="gp-chips">${chips}</div>` : ''}${tagsOf(a).length ? `<div class="gp-tags" aria-label="${esc(t('Tags'))}">${tagsOf(a).map((tg) => `<button type="button" class="tagpill" data-act="tag" data-tag="${esc(tg)}" title="${esc(tf('All recomps with {tag}', { tag: tg }))}">${featIcon(tg, 15)}<span>${esc(tg)}</span></button>`).join('')}</div>` : ''}`;
 }
 function pageGame(id) {
@@ -5470,6 +5526,13 @@ function checkAllBtn() {
   const btn = `<button type="button" class="btn sm${cls}" data-act="check-all"${look === 'busy' ? ' disabled' : ''}>${checkAllIcon(look)}<span class="dl-checkall-l">${labels}</span></button>`;
   return `<div class="dl-checkall">${btn}<small>${esc(when)}</small></div>`;
 }
+// The free space on the library's drive, when the core has told us (libraries' free): one quiet
+// line in the Downloads header, and nothing when it isn't known.
+function dlFreeLine() {
+  const libs = S.libs || [];
+  const lib = libs.find((l) => l && l.default && l.free) || libs.find((l) => l && l.free);
+  return lib ? `<p class="dl-free">${esc(tf('{free} free', { free: fmtB(lib.free) }))}</p>` : '';
+}
 // Downloads, one page: what's downloading or building (what's moving on top,
 // then every one waiting), the game updates that are ready, what didn't finish, and Recent. The
 // launcher's own update isn't here: it has its pill in the title bar.
@@ -5550,7 +5613,7 @@ function pageDownloads() {
   const shelf = (title, count, extra, rows) => `<section class="shelf"><div class="shelf-h"><h2>${esc(title)}${n(count)}</h2>${extra}</div><div class="dl-list">${rows}</div></section>`;
   const updateAll = ups.length > 1 ? `<button type="button" class="btn sm" data-act="update-all">${DOWN}${esc(t('Update all'))}</button>` : '';
   const clear = shown.length ? `<button type="button" class="btn sm" data-act="dl-clear" data-k="dl_cleared">${esc(t('Clear history'))}</button>` : '';
-  return `<div class="page dl-page" style="max-width:1100px"><div class="head"><div><h1>${esc(t('Downloads'))}</h1><p>${esc(t('Each download is matched against GitHub\'s checksum, and the store checks releases for viruses before offering them.'))}</p></div>${checkAllBtn()}</div>
+  return `<div class="page dl-page" style="max-width:1100px"><div class="head"><div><h1>${esc(t('Downloads'))}</h1><p>${esc(t('Each download is matched against GitHub\'s checksum, and the store checks releases for viruses before offering them.'))}</p>${typeof dlFreeLine === 'function' ? dlFreeLine() : ''}</div>${checkAllBtn()}</div>
     ${dlRows ? shelf(dlTitle(building, buildWaiting), dlCount, pauseBtn, dlRows) : ''}
     ${upRows ? shelf(t('Updates ready'), ups.length, updateAll, upRows) : ''}
     ${failRows ? shelf(t('Didn\'t finish'), fails.length, '', failRows) : ''}
@@ -5721,6 +5784,11 @@ async function saveProxy(mode) {
   } catch (e) { fail(e); }
 }
 const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
+// The Settings filter field: a section stays listed while its name has the text in it.
+function setTabOk(label, q) {
+  const needle = String(q || '').trim().toLowerCase();
+  return !needle || String(label || '').toLowerCase().includes(needle);
+}
 // Microsoft's Visual C++ runtime, installed by the launcher (its installer's own small window
 // shows the progress, and Windows may ask for permission).
 let vcBusy = false;
@@ -6042,8 +6110,8 @@ function pageSettings() {
         + group(t('Start over'), row(t('Reset settings'), t('Every setting goes back to how it started. Your games, saves, library folders and pinned games stay.'), `<button type="button" class="btn" data-act="reset" data-k="settings">${esc(t('Reset settings'))}</button>`)
           + row(t('First-time setup'), t('Go through first-time setup again. Nothing is deleted.'), `<button type="button" class="btn" data-act="reset" data-k="setup">${esc(t('Run it again'))}</button>`));
   }
-  return `<div class="page set-page"><div class="head"><div><h1>${esc(t('Settings'))}</h1></div></div>
-    <div class="set-wrap"><nav class="set-nav" aria-label="${esc(t('Settings'))}">${SET_SECTIONS.filter(([k]) => shown(k)).map(([k, n]) => `<button type="button" class="set-tab${k === sec ? ' on' : ''}" data-act="set-tab" data-k="${k}"${k === sec ? ' aria-current="page"' : ''}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SET_ICONS[k]}</svg><span>${esc(t(n))}</span></button>`).join('')}</nav>
+  return `<div class="page set-page"><div class="head"><div><h1>${esc(t('Settings'))}</h1></div><label class="smallsearch"><span class="sr">${esc(t('Filter settings'))}</span>${typeof SEARCH === 'string' ? SEARCH.replace('width="20" height="20"', 'width="16" height="16"') : ''}<input id="set-f" type="search" placeholder="${esc(t('Filter settings'))}" value="${esc(S.setQ || '')}" autocomplete="off" spellcheck="false"></label></div>
+    <div class="set-wrap"><nav class="set-nav" aria-label="${esc(t('Settings'))}">${SET_SECTIONS.filter(([k]) => shown(k)).map(([k, n]) => `<button type="button" class="set-tab${k === sec ? ' on' : ''}" data-act="set-tab" data-k="${k}"${k === sec ? ' aria-current="page"' : ''}${typeof setTabOk === 'function' && !setTabOk(t(n), S.setQ) ? ' hidden' : ''}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SET_ICONS[k]}</svg><span>${esc(t(n))}</span></button>`).join('')}</nav>
     <div class="set-body" data-sec="${sec}">${body}</div></div></div>`;
 }
 
@@ -8094,6 +8162,11 @@ async function matchSource(id, name) {
   } catch (e) { fail(e); }
 }
 
+// Whether one source entry needs a debrid service to download: the core's needsDebrid, and an
+// older source without the field counts as ready to download.
+function sbNeedsDebrid(g) { return !!(g && g.needsDebrid === true); }
+// The browser's chips: everything, only the ready ones, or only the ones needing debrid.
+function sbFilterOk(g, f) { return f === 'needs' ? sbNeedsDebrid(g) : f === 'ready' ? !sbNeedsDebrid(g) : true; }
 // What one source holds: its games, searched and sorted here (the list can be thousands long,
 // so only the first 300 are drawn), each opening its page to install it.
 async function sourceBrowser(url) {
@@ -8101,11 +8174,11 @@ async function sourceBrowser(url) {
   try { games = await invoke('source_games', { url }); } catch (e) { return fail(e); }
   const title = url.startsWith('file://') ? url.slice(7).split(/[\\/]/).pop() : (url.split('/')[2] || url);
   // The search and sort stay from one opening to the next: the player comes back to where they were.
-  const st = Object.assign({ sub: null }, S.sb || { q: '', sort: 'name' });
+  const st = Object.assign({ sub: null, filter: 'all' }, S.sb || { q: '', sort: 'name' });
   const rows = () => {
     if (st.sub) return st.sub;
     const q = st.q.toLowerCase();
-    const list = games.filter((g) => !q || g.name.toLowerCase().includes(q));
+    const list = games.filter((g) => sbFilterOk(g, st.filter) && (!q || g.name.toLowerCase().includes(q)));
     list.sort((a, b) => st.sort === 'hosts' ? b.hosts - a.hosts : st.sort === 'date' ? String(b.date).localeCompare(String(a.date)) : a.name.localeCompare(b.name));
     if (!list.length) return `<p class="muted">${esc(t('No game matches.'))}</p>`;
     return list.slice(0, 300).map((g) => `<div class="choice"><span><b>${esc(g.name)}</b><small>${esc(tn(g.downloads, '1 download', '{n} downloads'))} · ${esc(tf('{n} sites', { n: g.hosts }))}</small></span><button type="button" class="btn sm main" data-x="dl" data-id="${esc(g.id)}">${esc(t('Download'))}</button><button type="button" class="btn sm" data-x="check" data-id="${esc(g.id)}">${esc(t('Links'))}</button><button type="button" class="btn sm" data-x="versions" data-id="${esc(g.id)}">${esc(t('Versions'))}</button><button type="button" class="btn sm" data-x="open" data-id="${esc(g.id)}">${esc(t('Open'))}</button></div>`).join('');
@@ -8132,6 +8205,7 @@ async function sourceBrowser(url) {
   };
   const m = modal(`<h2>${esc(title)}</h2><p>${esc(tf('{n} games in this source.', { n: games.length }))}</p>
     <div class="acts"><input class="field sm" id="sb-q" type="search" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><select class="sel" id="sb-sort" aria-label="${esc(t('Sort'))}"><option value="name">${esc(t('By name'))}</option><option value="hosts">${esc(t('By sites'))}</option><option value="date">${esc(t('By date'))}</option></select></div>
+    <div class="seg" role="radiogroup" aria-label="${esc(t('Downloads'))}" style="margin-top:10px">${[['all', t('All')], ['ready', t('Ready to Download')], ['needs', t('Needs Debrid')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${st.filter === k}" data-x="sb-${k}">${esc(n)}</button>`).join('')}</div>
     <div class="choices" id="sb-list">${rows()}</div>
     <div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, async (x, close) => {
     if (x.dataset.x === 'open') { close(); go('game', x.dataset.id); }
@@ -8141,10 +8215,15 @@ async function sourceBrowser(url) {
     else if (x.dataset.x === 'check') await check(x.dataset.id);
     else if (x.dataset.x === 'versions') await versions(x.dataset.id);
     else if (x.dataset.x === 'back') { st.sub = null; redraw(); }
+    else if (x.dataset.x && x.dataset.x.startsWith('sb-')) { st.filter = x.dataset.x.slice(3); st.sub = null; S.sb = { q: st.q, sort: st.sort, filter: st.filter }; redraw(); }
   }, t('Source'));
-  const redraw = () => { const l = $('#sb-list', m); if (l) l.innerHTML = rows(); };
-  $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; S.sb = { q: st.q, sort: st.sort }; redraw(); });
-  $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; S.sb = { q: st.q, sort: st.sort }; redraw(); });
+  const redraw = () => {
+    const l = $('#sb-list', m);
+    if (l) l.innerHTML = rows();
+    for (const b of $$('[data-x^="sb-"]', m)) b.setAttribute('aria-checked', String(b.dataset.x === 'sb-' + st.filter));
+  };
+  $('#sb-q', m).addEventListener('input', (e) => { st.q = e.target.value; S.sb = { q: st.q, sort: st.sort, filter: st.filter }; redraw(); });
+  $('#sb-sort', m).addEventListener('change', (e) => { st.sort = e.target.value; S.sb = { q: st.q, sort: st.sort, filter: st.filter }; redraw(); });
 }
 
 // The original game, found in one of the player's own sources: shown on the recomp's page so the
@@ -10550,6 +10629,9 @@ async function act(el, e) {
       return updateDiscover();
     }
     case 'clear-q': { S.q = ''; const top = el.closest('#dstick'); for (const id of ['dq', 'dqs']) { const q = $('#' + id); if (q) q.value = ''; } const q = $(top ? '#dqs' : '#dq'); if (q) q.focus(); return refreshList('dq'); }
+    // The empty Discover's way out: the query and the filters together (clear-q alone leaves the
+    // filters that narrowed the list to nothing).
+    case 'clear-find': { S.q = ''; S.find = Object.assign({}, S.find, FIND_CLEAR, { source: '' }); for (const id of ['dq', 'dqs']) { const q = $('#' + id); if (q) q.value = ''; } return render(true); }
     case 'ds-more': return stickPanel();
     case 'pin': { const p = (S.settings.ui || {}).pins || []; const on = p.includes(id); await saveUi({ pins: on ? p.filter((x) => x !== id) : [...p, id] }); return toast(on ? t('Unpinned.') : t('Pinned to the sidebar.')); }
     case 'fav': { const f = (S.settings.ui || {}).favs || []; const on = f.includes(id); await saveUi({ favs: on ? f.filter((x) => x !== id) : [...f, id] }); toast(on ? t('Removed from Favorites.') : t('Added to Favorites.')); return render(true); }
@@ -11048,6 +11130,12 @@ async function act(el, e) {
     case 'play-reset': return resetPlaytime(id);
     case 'start-with': return playGame(id, (START_WITH[id] || [])[Number(el.dataset.k)]);
     case 'url': e.preventDefault(); return invoke('open_url', { url: el.dataset.url }).catch(fail);
+    case 'support-copy': {
+      const txt = (S.supCopy || {})[id];
+      if (txt && typeof copyText === 'function' && await copyText(txt)) toast(t('Copied.'));
+      else if (txt) toast(t('Couldn\'t copy.'), true);
+      return;
+    }
     case 'copy-ids': {
       const ids = S.ids || await invoke('data_ids');
       try { await navigator.clipboard.writeText(`Diagnostics ID: ${ids.usage}\nStats ID: ${ids.stats}`); toast(t('Copied.')); } catch (e) { toast(t('Couldn\'t copy.'), true); }
@@ -11112,6 +11200,22 @@ document.addEventListener('change', (e) => {
   if (s.dataset.act === 'liborigin') { S.lib.origin = s.value; return updateLibrary(); }
   render(true);
 });
+// The keyboard shortcuts that exist, listed where "?" opens them: search, close and clear,
+// back, text size, and the while-playing keys buttonGuide names. Nothing invented.
+function shortcutsModal() {
+  const row = (k, n) => `<div class="choice"><span><b>${esc(k)}</b><small>${esc(n)}</small></span></div>`;
+  modal(`<h2>${esc(t('Keyboard Shortcuts'))}</h2><div class="choices">
+    ${row('/', t('Search'))}
+    ${row('Ctrl+K, Ctrl+F', t('Search'))}
+    ${row('Esc', t('Close a menu, or clear the search'))}
+    ${row('Alt+←', t('Back'))}
+    ${row('Ctrl++', t('Bigger text'))}
+    ${row('Ctrl+-', t('Smaller text'))}
+    ${row('Ctrl+0', t('Default text size'))}
+    ${row('Ctrl+F12', t('Quick menu'))}
+    ${row('F12', t('Screenshot'))}
+    </div><div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Done'))}</button></div>`, () => {}, t('Keyboard Shortcuts'));
+}
 function focusSearch() {
   if (S.view !== 'discover' && S.view !== 'library') go('discover');
   setTimeout(() => { const q = $('#dstick.on #dqs') || $('#dq') || $('#lq'); if (q) { q.focus(); q.select(); } }, 60);
@@ -11144,6 +11248,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.closest && e.target.closest('input, textarea, select');
   if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) { e.preventDefault(); focusSearch(); }
   else if (e.key === '/' && !typing) { e.preventDefault(); focusSearch(); }
+  else if (e.key === '?' && !typing) { e.preventDefault(); if (typeof shortcutsModal === 'function') shortcutsModal(); }
   else if (e.key === 'Escape') {
     if ($('.menu')) closeMenu();
     else if ($('#dstick .ds-panel:not([hidden])') && !$('.drop.open')) { stickPanel(false); const m = $('#dstick .ds-more'); if (m) m.focus(); }
@@ -11162,6 +11267,13 @@ function refreshList(which) {
 let qTimer, tileTimer;
 document.addEventListener('input', (e) => {
   const id = e.target.id;
+  // The Settings filter: sections whose name doesn't match leave the list (hidden tabs are
+  // skipped by keyboard and pad focus on their own). The body stays on the section picked.
+  if (id === 'set-f') {
+    S.setQ = e.target.value;
+    for (const b of $$('.set-tab')) b.hidden = typeof setTabOk === 'function' ? !setTabOk(b.textContent, S.setQ) : false;
+    return;
+  }
   // The Library's tile size: live while dragging, saved once it settles.
   if (e.target.dataset && e.target.dataset.act === 'tile-size') {
     const v = Number(e.target.value);
@@ -11658,14 +11770,16 @@ onInstall(({ payload: p }) => {
       // Auto-Install off (Settings → Updates): nothing opens by itself; Set Up on its page starts it.
       const auto = autoInstall();
       const after = () => {
+        // The finished toast, with its way to Downloads when the helper is here.
+        const doneToast = (m) => (typeof toastDone === 'function' ? toastDone(m) : toast(m));
         // A game from a download source: which installed recomp its files fit is checked against
         // each manifest, and the player picks one to set up.
         if (byId(id) && byId(id).source) return matchSource(id, name);
         // An update never opens the setup by itself: its files were asked for when it was first set up, and Play asks again if they're missing.
         if (S.easy.has(id) && wasInstalled) afterUpdate(id, name);
-        else if (S.easy.has(id) && !busy) loadSetup(id).then(async () => { const su = S.setup[id]; if (su && su.needs && su.status && !su.status.ready && !auto) toast(tf('{name} is installed. Set it up from its page.', { name })); else if (su && su.needs && su.status && !su.status.ready) await setupModal(id); else toast(tf('{name} is ready to play.', { name })); });
-        else if (S.easy.has(id)) toast(tf('{name} is installed. Set it up from its page.', { name }));
-        else toast(tf('{name} is ready to play.', { name }));
+        else if (S.easy.has(id) && !busy) loadSetup(id).then(async () => { const su = S.setup[id]; if (su && su.needs && su.status && !su.status.ready && !auto) doneToast(tf('{name} is installed. Set it up from its page.', { name })); else if (su && su.needs && su.status && !su.status.ready) await setupModal(id); else doneToast(tf('{name} is ready to play.', { name })); });
+        else if (S.easy.has(id)) doneToast(tf('{name} is installed. Set it up from its page.', { name }));
+        else doneToast(tf('{name} is ready to play.', { name }));
       };
       // A first install of a recomp of several games (the catalog may not list them; its own file
       // does): told where its games went, and set up per game. Anything else as before.
@@ -11977,7 +12091,7 @@ function pageError(what, e) {
   if ((S.settings.ui || {}).start_page === 'library' && Object.keys(S.library).length) S.view = 'library';
   else if ((S.settings.ui || {}).start_page === 'discover') S.view = 'discover';
   // The Library's sort, as the player left it.
-  if (['played', 'time', 'az', 'game'].includes((S.settings.ui || {}).lib_sort)) S.lib.sort = S.settings.ui.lib_sort;
+  if (['played', 'time', 'az', 'game', 'big', 'small'].includes((S.settings.ui || {}).lib_sort)) S.lib.sort = S.settings.ui.lib_sort;
   startDraw();
   // Android opens Big Picture mode or the phone layout straight away, without first-time setup
   // (folders, the PC's own options), and fills in as the list comes.
