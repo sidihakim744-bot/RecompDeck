@@ -3,7 +3,7 @@
 # (digest as "sha256:<hex>"). Exits 1, with a ::error:: line for each problem, when:
 #   - a file name carries a version that isn't the tag's (Beta 33 once carried Beta 32's installer),
 #   - there isn't exactly one Windows installer (*-setup.exe),
-#   - there isn't exactly one Android app (*_arm64.apk),
+#   - there is an Android app in this desktop release (*_arm64.apk; mobile builds live in the mobile fork),
 #   - the installer is byte-identical to another release's (needs GH_TOKEN and GITHUB_REPOSITORY).
 # Usage: tools/check-release-files.sh v0.90.0-beta.33 < list
 set -u
@@ -38,8 +38,8 @@ if [ "$n" != "1" ]; then
 fi
 
 n=$(echo "$list" | grep -c -- '_arm64\.apk ' || true)
-if [ "$n" != "1" ]; then
-  echo "::error::Expected one Android app, found $n."
+if [ "$n" != "0" ]; then
+  echo "::error::Expected no Android app in this desktop release, found $n."
   fail=1
 fi
 
