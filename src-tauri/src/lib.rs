@@ -2570,7 +2570,8 @@ fn new_listings(cat: &Value, seen: &mut Vec<String>, ids: &[String]) -> Vec<Stri
 /// the window is told ("catalog-fresh"). Nothing when the site can't be reached.
 pub(crate) async fn catalog_in_background(app: &AppHandle) {
     let st = app.state::<App>();
-    if let Ok(f) = catalog::catalog_refresh(&st.http, &st.dir).await {
+    let (url, _, _) = catalog_source(&st);
+    if let Ok(f) = catalog::catalog_refresh_at(&st.http, &st.dir, &url).await {
         if !f.offline {
             note_new_apps(app, &st, &f.data);
             let _ = app.emit("catalog-fresh", ());
@@ -5907,8 +5908,23 @@ async fn look_picture(path: String) -> Res<String> {
     .map_err(|e| Error::Msg(e.to_string()))?
 }
 
+/// The catalog the player asked for (`settings.ui.catalog_url` and `catalog_ttl_hours`) and
+/// the file it is read from on disk: the one place every catalog path here gets its address,
+/// its fresh time and its cache file from, so they can never disagree about which catalog
+/// they mean.
+fn catalog_source(st: &App) -> (String, u64, PathBuf) {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let url = catalog::catalog_url_for(&ui);
+    let file = catalog::list_file_for_read(&st.dir, &url);
+    (url, catalog::catalog_fresh_seconds(&ui), file)
+}
+
+fn catalog_read_file(st: &App) -> PathBuf {
+    catalog_source(st).2
+}
+
 pub(crate) fn cached_catalog(st: &App) -> Value {
-    catalog::with_mine(&st.dir, catalog_on_disk(&st.dir.join("cache/pc-catalog.json")))
+    catalog::with_mine(&st.dir, catalog_on_disk(&catalog_read_file(st)))
 }
 
 /// The catalog list as last read, with the file's time and size: read again only when the
@@ -5924,7 +5940,11 @@ fn catalog_on_disk(file: &Path) -> Value {
             return v.clone();
         }
     }
-    let cat = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let raw = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    // The cache keeps the raw JSON (a static catalog included); what is read from it here is
+    // the catalog in the shape the launcher reads, converted at this reading boundary and
+    // kept converted in CATALOG_READ, so a big static catalog is converted once per change.
+    let cat = catalog::normalize_catalog(&raw).unwrap_or(Value::Null);
     if !cat.is_null() {
         *CATALOG_READ.lock().unwrap_or_else(|e| e.into_inner()) = Some((file.to_path_buf(), time, len, cat.clone()));
     }
@@ -5968,7 +5988,7 @@ fn catalog_app_on_disk(file: &Path, id: &str) -> Option<Value> {
 }
 
 fn catalog_entry_for(st: &App, id: &str) -> Value {
-    if let Some(a) = catalog_app_on_disk(&st.dir.join("cache/pc-catalog.json"), id) {
+    if let Some(a) = catalog_app_on_disk(&catalog_read_file(st), id) {
         return a;
     }
     catalog::mine(&st.dir)
@@ -9767,9 +9787,13 @@ struct MergedKey {
 }
 
 fn merged_key(st: &App) -> MergedKey {
+    // The catalog file for the address in settings: changing that address changes the file
+    // (and library.json, whose key is below), so a merged list made from another catalog is
+    // never reused.
+    let catalog_file = catalog_read_file(st);
     MergedKey {
         dir: st.dir.clone(),
-        catalog: file_key(&st.dir.join("cache/pc-catalog.json")),
+        catalog: file_key(&catalog_file),
         mine: file_key(&st.dir.join("my-recomps.json")),
         library: file_key(&st.dir.join("library.json")),
         sources: folder_key(&sources::dir(&st.dir)),
@@ -9792,12 +9816,13 @@ static MERGED_TURN: Mutex<()> = Mutex::new(());
 /// age and offline are about now, not about when it was put together.
 fn merged_catalog(st: &App) -> Option<catalog::Fetched> {
     let key = merged_key(st);
+    let age_file = catalog_read_file(st);
     let guard = MERGED_CATALOG.lock().unwrap_or_else(|e| e.into_inner());
     let (made, f) = guard.as_ref()?;
     if *made != key {
         return None;
     }
-    let age = file_key(&st.dir.join("cache/pc-catalog.json")).and_then(|(t, _)| std::time::SystemTime::now().duration_since(t).ok()).map(|a| a.as_secs()).unwrap_or(f.age);
+    let age = file_key(&age_file).and_then(|(t, _)| std::time::SystemTime::now().duration_since(t).ok()).map(|a| a.as_secs()).unwrap_or(f.age);
     Some(catalog::Fetched { data: f.data.clone(), offline: net::offline(), age, archived: f.archived })
 }
 
@@ -9806,14 +9831,17 @@ fn merged_catalog(st: &App) -> Option<catalog::Fetched> {
 /// a move to one road saves the library).
 fn remember_merged(st: &App, f: &catalog::Fetched) {
     let held = catalog::Fetched { data: f.data.clone(), offline: f.offline, age: f.age, archived: f.archived };
-    *MERGED_CATALOG.lock().unwrap_or_else(|e| e.into_inner()) = Some((merged_key(st), held));
+    // The key first, before the merged lock: making it reads the player's settings briefly.
+    let key = merged_key(st);
+    *MERGED_CATALOG.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, held));
 }
 
 /// The merged list from unchanged files, if there is one - and a fresh copy asked for in
 /// the background when the one on disk is old, as the disk path in get_catalog does.
 fn merged_hit(app: &AppHandle, st: &App) -> Option<catalog::Fetched> {
     let f = merged_catalog(st)?;
-    if catalog::catalog_stale(&st.dir) {
+    let (url, fresh, _) = catalog_source(st);
+    if catalog::catalog_stale(&st.dir, &url, fresh) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { catalog_in_background(&app).await });
     }
@@ -9832,7 +9860,8 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
         if let Some(f) = merged_hit(&app, &st) {
             return Ok(f);
         }
-        if let Some((mut f, stale)) = catalog::catalog_now(&st.dir) {
+        let (url, fresh, _) = catalog_source(&st);
+        if let Some((mut f, stale)) = catalog::catalog_now(&st.dir, &url, fresh) {
             merged_mine(&app, &st, &mut f.data);
             merged_sources(&st, &mut f.data);
             move_to_one_road(&st, &f.data);
@@ -9851,12 +9880,13 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
     // With nothing on disk there is nothing to show while waiting, so the whole ask is bounded:
     // a request timeout is per try, and net::send can try again (ECH), which left the first
     // launch waiting without limit when the site couldn't be reached.
-    let cold = catalog::cold_budget(force, catalog::list_on_disk(&st.dir).is_some());
+    let (url, fresh, _) = catalog_source(&st);
+    let cold = catalog::cold_budget(force, catalog::list_on_disk_at(&st.dir, &url).is_some());
     let asked = async {
         if force {
-            net::now(catalog::catalog(&st.http, &st.dir, true)).await
+            net::now(catalog::catalog_at(&st.http, &st.dir, true, &url, fresh)).await
         } else {
-            catalog::catalog(&st.http, &st.dir, false).await
+            catalog::catalog_at(&st.http, &st.dir, false, &url, fresh).await
         }
     };
     let mut f = match cold {

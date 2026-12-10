@@ -5742,6 +5742,25 @@ function hideNameRow() {
   const pick = HIDE_NAME.map(([k, n]) => `<button type="button" role="radio" aria-checked="${now === k}" data-act="hide-name" data-k="${k}">${esc(t(n))}</button>`).join('');
   return `<div class="set-row"><div class="k"><b>${esc(t('Hide the Site\'s Name'))}</b><span>${esc(t(HIDE_NAME_NOTE))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Hide the Site\'s Name'))}">${pick}</div></div>`;
 }
+// Settings → Networking: the catalog address and how long a downloaded catalog stays fresh
+// (`settings.ui.catalog_url` / `catalog_ttl_hours`, read by the core in catalog.rs). The default
+// address is the placeholder, empty there means it, and the hours are 1 to 168 (six by default).
+// No credential goes with the catalog: the address is the only thing saved, like the proxy fields'
+// address (its password never comes back here).
+const DEFAULT_CATALOG_URL = 'https://sidihakim744-bot.github.io/RecompDeck-Catalog/data/catalog.json';
+function catalogTtlFromUi(ui) {
+  const n = Number((ui || {}).catalog_ttl_hours);
+  return Number.isFinite(n) && (ui || {}).catalog_ttl_hours !== undefined && (ui || {}).catalog_ttl_hours !== '' && (ui || {}).catalog_ttl_hours !== null ? Math.min(168, Math.max(1, Math.round(n))) : 6;
+}
+async function saveCatalogSettings() {
+  const url = String(($('#catalog-url') || {}).value || '').trim();
+  const ttlInput = ($('#catalog-ttl') || {}).value;
+  const catalog_ttl_hours = catalogTtlFromUi({ catalog_ttl_hours: ttlInput === '' || ttlInput == null ? undefined : ttlInput });
+  try {
+    await saveUi({ catalog_url: /^https?:\/\//i.test(url) ? url : '', catalog_ttl_hours });
+    toast(t('Saved.'));
+  } catch (e) { fail(e); }
+}
 // Settings → Networking: how the site is reached on a network that blocks it by name, and the proxy
 // every request goes through (the list, GitHub, downloads, the website). Off, the system's
 // (HTTPS_PROXY / ALL_PROXY), or the player's own address. The password is sealed by the core and
@@ -5752,7 +5771,10 @@ function networkGroup(group, row, st) {
   const pick = `<select class="sel" data-act="proxy-mode" aria-label="${esc(t('Proxy'))}">${[['off', t('Off')], ['system', t('Use the System Proxy')], ['custom', t('Custom')]].map(([k, n]) => `<option value="${k}"${mode === k ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   const fields = custom ? `<div class="set-row proxy-row"><div class="k"><b>${esc(t('Proxy Address'))}</b><span>${esc(t('http, https or socks5, like http://127.0.0.1:7890 or socks5://host:1080. User and password are optional.'))}</span></div>
     <span class="acts proxy-fields"><input class="field sm" id="proxy-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:7890" value="${esc(st.proxy_url || '')}" aria-label="${esc(t('Proxy Address'))}"><input class="field sm" id="proxy-user" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(t('User'))}" value="${esc(st.proxy_user || '')}" aria-label="${esc(t('User'))}"><input class="field sm" id="proxy-pass" type="password" autocomplete="off" placeholder="${esc(st.proxy_pass ? '••••••' : t('Password'))}" aria-label="${esc(t('Password'))}"><button type="button" class="btn sm main" data-act="proxy-save">${esc(t('Save'))}</button></span></div>` : '';
-  return group(t('Networking'), hideNameRow() + row(t('Proxy'), t('Where the launcher\'s requests go: the list, GitHub, downloads and the website. Use one if GitHub can\'t be reached from your network.'), pick) + fields);
+  const ui = st.ui || {};
+  const catalogFields = `<div class="set-row proxy-row"><div class="k"><b>${esc(t('Catalog Address'))}</b><span>${esc(t('Where the game list is downloaded from. Leave empty for the default. How long it stays fresh is in hours, from 1 to 168.'))}</span></div>
+    <span class="acts proxy-fields"><input class="field sm" id="catalog-url" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(DEFAULT_CATALOG_URL)}" value="${esc(ui.catalog_url || '')}" aria-label="${esc(t('Catalog Address'))}"><input class="field sm" id="catalog-ttl" type="number" min="1" max="168" step="1" value="${catalogTtlFromUi(ui)}" aria-label="${esc(t('Catalog Refresh (hours)'))}"><button type="button" class="btn sm main" data-act="catalog-save">${esc(t('Save'))}</button></span></div>`;
+  return group(t('Networking'), hideNameRow() + row(t('Proxy'), t('Where the launcher\'s requests go: the list, GitHub, downloads and the website. Use one if GitHub can\'t be reached from your network.'), pick) + fields + catalogFields);
 }
 // Settings → Updates and Downloads starts with the launcher's own updates, apart from the games':
 // the version you're on (or the one that's ready), and its two switches. A Flatpak is updated by
@@ -10715,6 +10737,7 @@ async function act(el, e) {
     case 'troubleshoot': return troubleshootModal(id);
     case 'edit-info': return editInfo(id);
     case 'proxy-save': return saveProxy('custom');
+    case 'catalog-save': return saveCatalogSettings();
     case 'source-add': {
       const input = document.getElementById('src-url');
       const url = input ? input.value.trim() : '';

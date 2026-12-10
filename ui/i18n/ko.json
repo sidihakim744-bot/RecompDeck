@@ -3939,5 +3939,8 @@
  "Smallest First": "Smallest First",
  "Clear search": "Clear search",
  "Open Downloads": "Open Downloads",
- "From {source}": "From {source}"
+ "From {source}": "From {source}",
+ "Catalog Address": "카탈로그 주소",
+ "Where the game list is downloaded from. Leave empty for the default. How long it stays fresh is in hours, from 1 to 168.": "게임 목록을 다운로드하는 위치입니다. 비워 두면 기본값을 사용합니다. 유효 기간은 1~168시간입니다.",
+ "Catalog Refresh (hours)": "카탈로그 새로고침(시간)"
 }

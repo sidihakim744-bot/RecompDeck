@@ -3939,5 +3939,8 @@
  "Smallest First": "Smallest First",
  "Clear search": "Clear search",
  "Open Downloads": "Open Downloads",
- "From {source}": "From {source}"
+ "From {source}": "From {source}",
+ "Catalog Address": "Alamat Katalog",
+ "Where the game list is downloaded from. Leave empty for the default. How long it stays fresh is in hours, from 1 to 168.": "Dari mana daftar game diunduh. Kosongkan untuk default. Berapa jam tetap segar, dari 1 hingga 168.",
+ "Catalog Refresh (hours)": "Pembaruan katalog (jam)"
 }

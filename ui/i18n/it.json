@@ -3939,5 +3939,8 @@
  "Smallest First": "Smallest First",
  "Clear search": "Clear search",
  "Open Downloads": "Open Downloads",
- "From {source}": "From {source}"
+ "From {source}": "From {source}",
+ "Catalog Address": "Indirizzo del catalogo",
+ "Where the game list is downloaded from. Leave empty for the default. How long it stays fresh is in hours, from 1 to 168.": "Da dove viene scaricato l'elenco dei giochi. Lasciare vuoto per il valore predefinito. Per quante ore resta aggiornato, da 1 a 168.",
+ "Catalog Refresh (hours)": "Aggiornamento del catalogo (ore)"
 }
