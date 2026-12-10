@@ -31,8 +31,21 @@ launcher sets it up. It ships no game file and no download source of its own.
 RecompDeck never fetches a source you didn't add, and never ships, hosts or commits one. A
 source is a JSON list of games and their download links, in the format described in
 [docs/DOWNLOAD-SOURCES.md](docs/DOWNLOAD-SOURCES.md); you supply the list and the links in it.
-If a link fails, the launcher says why and tries the next copy of the same game from your
-sources — you press Download once.
+
+The launcher's core ranks a game's copies and marks one **Recommended** in the source's
+Versions view, preferring copies it can read without a debrid service and, in order, copies
+on more distinct sites, with a known size, and newer uploads. If you pick a copy yourself,
+that copy is tried first. If a link fails, the launcher says why and tries the next copy of
+the same game from your sources — you press Download once.
+
+A magnet link is downloaded through a debrid service you have configured: the launcher adds
+it to that service, waits for it there, and downloads the resulting files. With no debrid
+service configured, a magnet fails with a clear error rather than a false success.
+
+Link checks are honest about uncertainty: only a confirmed missing link — a 404 or 410, or a
+service's explicit "gone" — is shown as gone. A temporary problem (network trouble, rate
+limiting with a 429, or a server error with a 5xx) is shown as unknown, not dead, so a copy
+is not written off because of a momentary failure.
 
 ## Build it
 
