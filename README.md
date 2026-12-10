@@ -6,6 +6,9 @@ RecompDeck finds, installs, updates and plays PC recomps: native PC versions of 
 made by their developers from the original game. You bring your own copy of the game, and the
 launcher sets it up. It ships no game file and no download source of its own.
 
+Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI assistance
+(OpenCode).
+
 ## What it does
 
 - **Catalog and one-click install:** recomps from recomplauncher.com, installed and updated
