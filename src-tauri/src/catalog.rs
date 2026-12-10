@@ -24,10 +24,14 @@ pub const LIST_FRESH: u64 = 3600;
 pub const RELEASES_FRESH: u64 = 6 * 3600;
 /// How long what players say about each recomp is used before asking again.
 pub const COUNTS_FRESH: u64 = 3600;
-/// The longest a launch with nothing on disk waits for the list. One try only: the request's own
-/// timeout (LONGER) is per attempt, and net::send may send a second time (ECH), so waiting on the
-/// request alone could hold the window for twice that or more with no list to show for it.
-pub const COLD_CATALOG_BUDGET: Duration = Duration::from_secs(15);
+/// The longest a launch with nothing on disk waits for the list, every try of the logical ask
+/// together. The list is about 12 MB, and on a slow link the transfer alone takes longer than
+/// the 15 s this used to be: the download was thrown away unfinished every time, no copy ever
+/// reached the disk, and every launch started cold and failed the same way -- an empty Catalog
+/// in front of a player whose connection worked. 60 s lets a slow but working link finish,
+/// while a site that can't be reached still ends here, never waiting without limit (the window
+/// then retries in the background; see CATALOG_RETRY_MS in ui/app.js).
+pub const COLD_CATALOG_BUDGET: Duration = Duration::from_secs(60);
 
 /// The total budget for asking for the list when there's nothing on disk to show meanwhile: None
 /// when the player pressed Refresh (their own ask, waited on as before) or a copy is on disk
@@ -37,6 +41,20 @@ pub fn cold_budget(force: bool, on_disk: bool) -> Option<Duration> {
         None
     } else {
         Some(COLD_CATALOG_BUDGET)
+    }
+}
+
+/// How long one ask for the list may take. With a copy on disk the usual 20 s is plenty: the
+/// copy is shown meanwhile, and an ask that runs out only leaves it stale. With nothing saved,
+/// the ask has to outlast the whole transfer of the list -- a per-ask timeout shorter than
+/// the download kills it every time, so nothing is ever saved and every launch starts cold
+/// again (the total is still bounded by COLD_CATALOG_BUDGET where the window waits on it).
+/// Game downloads keep their own timeouts; this is the list only.
+fn list_wait(on_disk: bool) -> Duration {
+    if on_disk {
+        crate::net::LONGER
+    } else {
+        COLD_CATALOG_BUDGET
     }
 }
 
@@ -301,7 +319,8 @@ pub async fn catalog(http: &reqwest::Client, dir: &Path, force: bool) -> Result<
     }
     LIST_ASKED.store(true, Ordering::Relaxed);
     let fresh = if force { 0 } else { LIST_FRESH };
-    let mut f = cached_as(http, &list_url(), list_file(dir), fresh, crate::net::LONGER, force, list_ok, list_token(dir).as_deref()).await?;
+    let wait = list_wait(on_disk(&list_file(dir), list_ok).is_some());
+    let mut f = cached_as(http, &list_url(), list_file(dir), fresh, wait, force, list_ok, list_token(dir).as_deref()).await?;
     f.data = with_mine(dir, f.data);
     Ok(f)
 }
@@ -310,10 +329,15 @@ pub async fn catalog(http: &reqwest::Client, dir: &Path, force: bool) -> Result<
 /// whether it's old enough to be asked for again in the background.
 pub fn catalog_now(dir: &Path) -> Option<(Fetched, bool)> {
     let f = on_disk(&list_file(dir), list_ok)?;
-    // Decided once per launch: after this, the list is only asked for again by Refresh, a push or
-    // the half-hourly look while the launcher stays open.
-    let stale = f.age >= LIST_FRESH && !LIST_ASKED.swap(true, Ordering::Relaxed);
+    let stale = catalog_stale(dir);
     Some((Fetched { data: with_mine(dir, f.data), ..f }, stale))
+}
+
+/// Whether the copy on disk is old enough to be asked for again in the background, decided
+/// once per launch: after this, the list is only asked for again by Refresh, a push or the
+/// half-hourly look while the launcher stays open. False when there is no copy on disk.
+pub fn catalog_stale(dir: &Path) -> bool {
+    age_of(&list_file(dir)).map(|age| age >= LIST_FRESH && !LIST_ASKED.swap(true, Ordering::Relaxed)).unwrap_or(false)
 }
 
 /// The list on disk, as it is (nothing asked, nothing marked).
@@ -324,7 +348,8 @@ pub fn list_on_disk(dir: &Path) -> Option<Value> {
 /// The list asked for again in the background (not the player's doing).
 pub async fn catalog_refresh(http: &reqwest::Client, dir: &Path) -> Result<Fetched, Error> {
     LIST_ASKED.store(true, Ordering::Relaxed);
-    let mut f = cached_as(http, &list_url(), list_file(dir), 0, crate::net::LONGER, false, list_ok, list_token(dir).as_deref()).await?;
+    let wait = list_wait(on_disk(&list_file(dir), list_ok).is_some());
+    let mut f = cached_as(http, &list_url(), list_file(dir), 0, wait, false, list_ok, list_token(dir).as_deref()).await?;
     f.data = with_mine(dir, f.data);
     Ok(f)
 }
@@ -386,9 +411,17 @@ pub fn with_mine(dir: &Path, mut cat: Value) -> Value {
         cat["apps"] = Value::Array(vec![]);
     }
     let apps = cat["apps"].as_array_mut().unwrap();
+    // The ids already there, held once: looking each of the player's entries up in the whole
+    // list made this as slow as the list is long, times the player's entries.
+    let mut seen: std::collections::HashSet<String> = apps.iter().filter_map(|a| a.get("id").and_then(Value::as_str).map(str::to_string)).collect();
     for e in list {
         let id = e.get("id").and_then(Value::as_str).unwrap_or("");
-        if !apps.iter().any(|a| a.get("id").and_then(Value::as_str) == Some(id)) {
+        if !seen.contains(id) {
+            // An entry with no id of its own reads as no id in the list too, so it is never
+            // held as seen: the same answer as looking it up there each time.
+            if e.get("id").and_then(Value::as_str).is_some() {
+                seen.insert(id.to_string());
+            }
             apps.push(e);
         }
     }
@@ -1119,9 +1152,11 @@ pub fn take_newer(cat: &mut Value, version: &str) {
         o.insert("apps".into(), Value::Array(vec![]));
     }
     let Some(apps) = o.get_mut("apps").and_then(Value::as_array_mut) else { return };
+    // The ids already there, held once, for the same reason as in with_mine.
+    let mut seen: std::collections::HashSet<String> = apps.iter().filter_map(|a| a.get("id").and_then(Value::as_str).map(str::to_string)).collect();
     for a in add {
         let id = a.get("id").and_then(Value::as_str).unwrap_or("");
-        if !apps.iter().any(|x| x.get("id").and_then(Value::as_str) == Some(id)) {
+        if seen.insert(id.to_string()) {
             apps.push(a);
         }
     }
@@ -1375,10 +1410,29 @@ mod tests {
     #[test]
     fn a_cold_launch_bounds_the_list_ask() {
         // Nothing on disk and no Refresh pressed: one bounded try, whatever the request retries.
+        // 60 s, not 15: the list is about 12 MB, and a slow link needs longer than that just to
+        // deliver it -- a bound shorter than the transfer threw every cold download away.
         assert_eq!(
             super::cold_budget(false, false),
-            Some(std::time::Duration::from_secs(15))
+            Some(std::time::Duration::from_secs(60))
         );
+    }
+
+    #[test]
+    fn a_first_ask_gets_the_whole_cold_budget() {
+        // Nothing saved: one ask may use the whole cold budget, or its own timeout kills the
+        // transfer first and nothing is ever saved. With a copy on disk, the usual ask length.
+        assert_eq!(super::list_wait(false), std::time::Duration::from_secs(60));
+        assert_eq!(super::list_wait(true), crate::net::LONGER);
+    }
+
+    #[test]
+    fn the_list_shape_the_site_sends_is_accepted() {
+        // pc-catalog.json as served: an object whose "apps" is the array of games. Anything
+        // else is not kept as the copy on disk.
+        assert!(super::list_ok(&serde_json::json!({ "catalogVersion": 1, "platform": "pc", "apps": [{ "id": "a" }] })));
+        assert!(!super::list_ok(&serde_json::json!({ "apps": {} })));
+        assert!(!super::list_ok(&serde_json::json!([])));
     }
 
     #[test]
@@ -2017,6 +2071,36 @@ mod project_status_tests {
         let mine = with_mine(&dir, serde_json::json!({"apps":[]}));
         assert_eq!(mine["apps"][0]["github_archived"], true);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn with_mine_adds_each_new_id_once_and_keeps_idless_entries() {
+        let dir = dir();
+        save_mine(&dir, &[
+            serde_json::json!({"id":"game","repo":"me/game"}),
+            serde_json::json!({"id":"mine1","repo":"me/one"}),
+            serde_json::json!({"id":"mine1","repo":"me/one-again"}),
+            serde_json::json!({"name":"No Id One"}),
+            serde_json::json!({"name":"No Id Two"}),
+        ]).unwrap();
+        let cat = with_mine(&dir, serde_json::json!({"apps":[{"id":"game","repo":"owner/game"}]}));
+        let apps = cat["apps"].as_array().unwrap();
+        let ids: Vec<&str> = apps.iter().map(|a| a.get("id").and_then(Value::as_str).unwrap_or("")).collect();
+        assert_eq!(ids, ["game", "mine1", "", ""]);
+        assert_eq!(apps[2]["name"], "No Id One");
+        assert_eq!(apps[3]["name"], "No Id Two");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn take_newer_adds_each_new_id_once() {
+        let mut cat = serde_json::json!({
+            "apps": [{"id":"a"}],
+            "apps_min": [{"min": "0.90.0-beta.20", "apps": [{"id":"a"},{"id":"b"},{"id":"b"},{"id":"c"}]}]
+        });
+        take_newer(&mut cat, "0.90.0");
+        let ids: Vec<&str> = cat["apps"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
     }
 
     #[tokio::test]

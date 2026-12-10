@@ -2427,12 +2427,22 @@ pub(crate) fn merge_mine(st: &App, cat: &Value) -> Vec<(String, String, String)>
     if list.is_empty() {
         return vec![];
     }
-    let apps: Vec<&Value> = cat.get("apps").and_then(Value::as_array).map(|a| a.iter().filter(|x| !x.get("custom").and_then(Value::as_bool).unwrap_or(false)).collect()).unwrap_or_default();
+    // The list's entries by their repo, lower-cased once each: a game added by link is matched
+    // to the list's own entry by repo, and walking the whole list for each of the player's
+    // entries (lower-casing every repo on the way) made this as slow as the list is long,
+    // times the player's entries.
+    let mut by_repo: HashMap<String, Vec<&Value>> = HashMap::new();
+    if let Some(apps) = cat.get("apps").and_then(Value::as_array) {
+        for a in apps.iter().filter(|x| !x.get("custom").and_then(Value::as_bool).unwrap_or(false)) {
+            by_repo.entry(str_of(a, "repo").to_lowercase()).or_default().push(a);
+        }
+    }
     let (mut keep, mut out) = (vec![], vec![]);
     for e in list {
         let old = str_of(&e, "id").to_string();
         let repo = str_of(&e, "repo").to_lowercase();
-        let Some(o) = apps.iter().find(|a| !repo.is_empty() && str_of(a, "repo").to_lowercase() == repo && str_of(a, "id") != old) else {
+        let found = if repo.is_empty() { None } else { by_repo.get(&repo).and_then(|v| v.iter().find(|a| str_of(a, "id") != old).copied()) };
+        let Some(o) = found else {
             keep.push(e);
             continue;
         };
@@ -9637,12 +9647,23 @@ fn back_online(app: &AppHandle) {
 /// from before `launcher_from` moves nothing.
 fn move_to_one_road(st: &App, cat: &Value) {
     let mut changed = false;
+    // The list's entries by id, held once (the first entry under an id, as a lookup in the
+    // list finds it): every installed game looks its entry up here instead of walking the
+    // whole list, which by now also holds every source game.
+    let mut by_id: HashMap<&str, &Value> = HashMap::new();
+    if let Some(apps) = cat.get("apps").and_then(Value::as_array) {
+        for a in apps {
+            if let Some(id) = a.get("id").and_then(Value::as_str) {
+                by_id.entry(id).or_insert(a);
+            }
+        }
+    }
     // While the catalog is at an install's own release, its copies of that release's file (and of
     // our profile pinned to it) are kept with the install, for when a newer release is out.
     {
         let mut l = st.lib.lock().unwrap();
         for g in l.installed.values_mut() {
-            let Some(entry) = catalog::app(cat, &g.id) else { continue };
+            let Some(entry) = by_id.get(g.id.as_str()).copied() else { continue };
             if let Some((release, ours)) = profile::copies_to_keep(g, entry) {
                 g.release_file = release;
                 g.ours_file = ours;
@@ -9655,7 +9676,7 @@ fn move_to_one_road(st: &App, cat: &Value) {
         l.installed.values().filter(|g| g.one_road.is_empty() && !g.local && !g.player_sets_up()).map(|g| g.id.clone()).collect()
     };
     for id in ids {
-        let Some(entry) = catalog::app(cat, &id).filter(|e| one_road::ours_to_move(e)) else { continue };
+        let Some(entry) = by_id.get(id.as_str()).copied().filter(|e| one_road::ours_to_move(e)) else { continue };
         let Some(planned) = st.lib.lock().unwrap().installed.get(&id).cloned() else { continue };
         let Some(outcome) = one_road_outcome(&planned, entry) else { continue };
         let mut l = st.lib.lock().unwrap();
@@ -9711,19 +9732,119 @@ fn same_install(now: &Installed, planned: &Installed) -> bool {
     now.tag == planned.tag && now.path == planned.path && now.args == planned.args && now.exe == planned.exe
 }
 
+/// One file as the caches here key theirs: when it changed and how big it is (the patron of
+/// CATALOG_READ and of sources::cached_games). Nothing read to know it.
+type FileKey = (std::time::SystemTime, u64);
+
+fn file_key(p: &Path) -> Option<FileKey> {
+    let m = std::fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Every file in a folder by name, with its key: a source list fetched again or a project
+/// status saved again shows here without the files being read.
+fn folder_key(p: &Path) -> Vec<(String, Option<FileKey>)> {
+    let Ok(read) = std::fs::read_dir(p) else { return vec![] };
+    let mut out: Vec<(String, Option<FileKey>)> = read.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), file_key(&e.path()))).collect();
+    out.sort();
+    out
+}
+
+/// Everything the merged list is put together from, as file keys: the list itself, the
+/// player's own entries, the library (the installed games, and the sources with their
+/// settings, live there), the copies of the source lists and the known project statuses.
+/// The keys unchanged, the list put together from them is unchanged too - the one thing
+/// that can still change underneath is a game being busy when merge_mine looked, and its
+/// install finishing saves the library, which changes its key here.
+#[derive(PartialEq)]
+struct MergedKey {
+    dir: PathBuf,
+    catalog: Option<FileKey>,
+    mine: Option<FileKey>,
+    library: Option<FileKey>,
+    sources: Vec<(String, Option<FileKey>)>,
+    status: Vec<(String, Option<FileKey>)>,
+}
+
+fn merged_key(st: &App) -> MergedKey {
+    MergedKey {
+        dir: st.dir.clone(),
+        catalog: file_key(&st.dir.join("cache/pc-catalog.json")),
+        mine: file_key(&st.dir.join("my-recomps.json")),
+        library: file_key(&st.dir.join("library.json")),
+        sources: folder_key(&sources::dir(&st.dir)),
+        status: folder_key(&st.dir.join("cache/github-repositories")),
+    }
+}
+
+/// The last merged list and the keys it was made from: the window asks for the list again
+/// and again (retries while it waits, pages reopening), and putting it together again -
+/// reading the list and merging tens of thousands of source entries - for files that
+/// haven't changed is pure waste, and with a big source list it never finished at all.
+static MERGED_CATALOG: Mutex<Option<(MergedKey, catalog::Fetched)>> = Mutex::new(None);
+
+/// Putting the list together happens one ask at a time: an ask that arrives while another
+/// is doing it waits, then takes the merged list that ask made (the keys still matching)
+/// instead of doing the same work again.
+static MERGED_TURN: Mutex<()> = Mutex::new(());
+
+/// The merged list made from the files as they are now, if that is the last one made. Its
+/// age and offline are about now, not about when it was put together.
+fn merged_catalog(st: &App) -> Option<catalog::Fetched> {
+    let key = merged_key(st);
+    let guard = MERGED_CATALOG.lock().unwrap_or_else(|e| e.into_inner());
+    let (made, f) = guard.as_ref()?;
+    if *made != key {
+        return None;
+    }
+    let age = file_key(&st.dir.join("cache/pc-catalog.json")).and_then(|(t, _)| std::time::SystemTime::now().duration_since(t).ok()).map(|a| a.as_secs()).unwrap_or(f.age);
+    Some(catalog::Fetched { data: f.data.clone(), offline: net::offline(), age, archived: f.archived })
+}
+
+/// Holds the merged list just put together, keyed by the files as they are after it was
+/// made (putting it together can itself change them: merge_mine writes the player's list,
+/// a move to one road saves the library).
+fn remember_merged(st: &App, f: &catalog::Fetched) {
+    let held = catalog::Fetched { data: f.data.clone(), offline: f.offline, age: f.age, archived: f.archived };
+    *MERGED_CATALOG.lock().unwrap_or_else(|e| e.into_inner()) = Some((merged_key(st), held));
+}
+
+/// The merged list from unchanged files, if there is one - and a fresh copy asked for in
+/// the background when the one on disk is old, as the disk path in get_catalog does.
+fn merged_hit(app: &AppHandle, st: &App) -> Option<catalog::Fetched> {
+    let f = merged_catalog(st)?;
+    if catalog::catalog_stale(&st.dir) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { catalog_in_background(&app).await });
+    }
+    Some(f)
+}
+
 #[tauri::command]
 async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<catalog::Fetched> {
     if !force {
+        if let Some(f) = merged_hit(&app, &st) {
+            return Ok(f);
+        }
+        // Another ask may be putting the list together right now: wait for it, then take
+        // its list if the files are still the ones it was made from.
+        let turn = MERGED_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(f) = merged_hit(&app, &st) {
+            return Ok(f);
+        }
         if let Some((mut f, stale)) = catalog::catalog_now(&st.dir) {
             merged_mine(&app, &st, &mut f.data);
             merged_sources(&st, &mut f.data);
             move_to_one_road(&st, &f.data);
+            remember_merged(&st, &f);
+            drop(turn);
             if stale {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move { catalog_in_background(&app).await });
             }
             return Ok(f);
         }
+        drop(turn);
     }
     // Refresh, or a game link the list on disk doesn't have yet: asked straight away, resting or
     // not (one question, and the player's own doing).
@@ -9744,9 +9865,19 @@ async fn get_catalog(app: AppHandle, st: State<'_, App>, force: bool) -> Res<cat
         })??,
         None => asked.await?,
     };
+    // The merging itself is one ask at a time, as in the disk path above: a concurrent
+    // unforced ask that fetched the same list takes the merged one made from it here
+    // instead of merging again. Refresh always merges its own answer.
+    let _turn = MERGED_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    if !force {
+        if let Some(f) = merged_hit(&app, &st) {
+            return Ok(f);
+        }
+    }
     merged_mine(&app, &st, &mut f.data);
     merged_sources(&st, &mut f.data);
     move_to_one_road(&st, &f.data);
+    remember_merged(&st, &f);
     if !f.offline {
         note_new_apps(&app, &st, &f.data);
     }
@@ -9768,7 +9899,8 @@ fn merged_mine(app: &AppHandle, st: &App, data: &mut Value) {
         return;
     }
     if let Some(a) = data.get_mut("apps").and_then(Value::as_array_mut) {
-        a.retain(|x| !merged.iter().any(|(old, _, _)| str_of(x, "id") == old));
+        let gone: HashSet<&str> = merged.iter().map(|(old, _, _)| old.as_str()).collect();
+        a.retain(|x| !gone.contains(str_of(x, "id")));
     }
     let _ = app.emit("mine-merged", merged.iter().map(|(from, to, name)| json!({ "from": from, "to": to, "name": name })).collect::<Vec<_>>());
 }
@@ -9805,9 +9937,19 @@ fn merged_sources(st: &App, data: &mut Value) {
         return;
     }
     let Some(apps) = data.get_mut("apps").and_then(Value::as_array_mut) else { return };
+    add_source_games(apps, &games);
+}
+
+/// The source games that aren't in the list yet, added in their order: a game the list (or an
+/// earlier source game) already has keeps the entry that's already there. The ids are held in
+/// a set built once: looking each source game up in the whole list made this as slow as the
+/// list is long, times the source games - with tens of thousands of them, the ask for the
+/// list never came back at all.
+fn add_source_games(apps: &mut Vec<Value>, games: &[sources::Game]) {
+    let mut seen: HashSet<String> = apps.iter().map(|x| str_of(x, "id").to_string()).collect();
     for g in games {
-        if !apps.iter().any(|x| str_of(x, "id") == g.id) {
-            apps.push(sources::entry(&g));
+        if seen.insert(g.id.clone()) {
+            apps.push(sources::entry(g));
         }
     }
 }
@@ -15242,6 +15384,68 @@ mod tests {
         assert!(merge_mine(&st, &cat).is_empty());
         assert_eq!(st.lib.lock().unwrap().installed.len(), 2);
         assert_eq!(catalog::mine(&d).len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn merge_mine_matches_the_list_entry_by_repo_not_by_the_first_with_that_repo() {
+        let d = std::env::temp_dir().join(format!("rl-merge3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        catalog::save_mine(&d, json!([{ "id": "gh-me-game", "repo": "me/game", "custom": true }]).as_array().unwrap()).unwrap();
+        let st = app_in(&d, Library::default());
+        // The first entry with that repo is the player's own id; the list's entry is the
+        // second one with it (different case in the repo, same repo).
+        let cat = json!({ "apps": [{ "id": "gh-me-game", "repo": "me/game", "name": "Mine" }, { "id": "game", "repo": "ME/Game", "name": "Game" }] });
+        assert_eq!(merge_mine(&st, &cat), vec![("gh-me-game".to_string(), "game".to_string(), "Game".to_string())]);
+        assert!(catalog::mine(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn source_games_join_the_list_once_each_in_order() {
+        let game = |id: &str| sources::Game { id: id.into(), name: id.into(), source: "S".into(), color: String::new(), source_url: "u".into(), downloads: vec![] };
+        let mut apps = vec![json!({ "id": "a" }), json!({ "name": "No Id" })];
+        add_source_games(&mut apps, &[game("a"), game("b"), game("b"), game("c")]);
+        let ids: Vec<&str> = apps.iter().map(|x| str_of(x, "id")).collect();
+        assert_eq!(ids, ["a", "", "b", "c"]);
+        assert_eq!(apps.len(), 4);
+    }
+
+    #[test]
+    fn move_to_one_road_keeps_copies_from_the_first_entry_under_an_id() {
+        let d = std::env::temp_dir().join(format!("rl-oneroad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut lib = Library::default();
+        lib.installed.insert("game".into(), Installed { id: "game".into(), tag: "v1".into(), path: d.join("game"), ..Default::default() });
+        let st = app_in(&d, lib);
+        let cat = json!({ "apps": [
+            { "id": "game", "tag": "v1", "launcher_from": "release", "launcher": { "v": 1 } },
+            { "id": "game", "tag": "v2", "launcher_from": "release", "launcher": { "v": 2 } },
+        ] });
+        move_to_one_road(&st, &cat);
+        let g = &st.lib.lock().unwrap().installed["game"];
+        assert_eq!(g.release_file, Some(json!({ "v": 1 })));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_merged_list_is_reused_until_a_file_it_was_made_from_changes() {
+        let d = std::env::temp_dir().join(format!("rl-merged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        std::fs::write(d.join("cache/pc-catalog.json"), br#"{"apps":[]}"#).unwrap();
+        std::fs::write(d.join("library.json"), b"{}").unwrap();
+        let st = app_in(&d, Library::default());
+        assert!(merged_catalog(&st).is_none());
+        let f = catalog::Fetched { data: json!({ "apps": [{ "id": "x" }] }), offline: false, age: 0, archived: None };
+        remember_merged(&st, &f);
+        let hit = merged_catalog(&st).expect("the list just made");
+        assert_eq!(hit.data, f.data);
+        // The list file changing (here: growing) means the merged list is made again.
+        std::fs::write(d.join("cache/pc-catalog.json"), br#"{"apps":[{"id":"y"}]}"#).unwrap();
+        assert!(merged_catalog(&st).is_none());
         let _ = std::fs::remove_dir_all(&d);
     }
 
