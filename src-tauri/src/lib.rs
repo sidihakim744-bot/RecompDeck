@@ -6300,11 +6300,18 @@ fn source_games(st: State<'_, App>, url: String) -> Value {
 async fn source_check(st: State<'_, App>, id: String) -> Res<Value> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+    // The debrid service and its host list are read once for the whole game, then every
+    // link is checked the way an install would resolve it (`check_link`).
+    let debrid = sources::debrid(&st.dir);
+    let hosters = match &debrid {
+        Some(d) => sources::hosters(&st.http, d).await.unwrap_or_default(),
+        None => vec![],
+    };
     let mut out = vec![];
     for (i, d) in g.downloads.iter().enumerate() {
         for (host, uris) in sources::groups(d) {
             for u in uris {
-                let (state, why) = sources::check_link(&st.http, &u).await;
+                let (state, why) = sources::check_link(&st.http, &u, debrid.as_ref(), &hosters).await;
                 out.push(json!({"option": i, "host": host, "link": u, "state": state, "why": why}));
             }
         }
@@ -6688,11 +6695,16 @@ fn debrid_set(st: State<'_, App>, service: String, key: Option<String>) -> Res<(
         return sources::set_debrid(&st.dir, "", "").map_err(Error::Io);
     }
     let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-    let key = match key {
-        Some(k) => k,
-        None => sources::debrid(&st.dir).filter(|d| d.service == service).map(|d| d.key).ok_or_else(|| Error::Msg("Paste your API key.".into()))?,
+    // A key left out keeps the saved one — and with it the refresh token that belongs to
+    // that same sign-in. A freshly pasted key starts over, with no token kept from before.
+    let (key, refresh) = match key {
+        Some(k) => (k, String::new()),
+        None => {
+            let d = sources::debrid(&st.dir).filter(|d| d.service == service).ok_or_else(|| Error::Msg("Paste your API key.".into()))?;
+            (d.key, d.refresh_token)
+        }
     };
-    sources::set_debrid(&st.dir, &service, &key).map_err(Error::Io)
+    sources::set_debrid_with_refresh(&st.dir, &service, &key, &refresh).map_err(Error::Io)
 }
 
 /// Real-Debrid's OAuth2 device flow (for an app with a client id): the code the player enters
@@ -6738,19 +6750,33 @@ async fn debrid_device_poll(st: State<'_, App>, client_id: String, device_code: 
         .await
         .unwrap_or(Value::Null);
     match sources::rd_token(&v)? {
-        Some((token, _refresh)) => {
-            sources::set_debrid(&st.dir, "realdebrid", &token).map_err(Error::Io)?;
-            Ok(json!({"done": true}))
+        Some((token, refresh)) => {
+            sources::set_debrid_with_refresh(&st.dir, "realdebrid", &token, &refresh).map_err(Error::Io)?;
+            // The refresh token is kept for later; it is only ever renewable when the
+            // answer also carried the app's client credentials, and nothing is renewed
+            // here (no grant is invented for a token that was just issued). Both are
+            // reported as present-or-not; the secrets themselves never leave this side.
+            let (client_id, client_secret) = sources::rd_client_credentials(&v);
+            let has_client_credentials = sources::can_refresh(&refresh, &client_id, &client_secret);
+            Ok(json!({"done": true, "refresh_saved": !refresh.is_empty(), "has_client_credentials": has_client_credentials}))
         }
         None => Ok(json!({"done": false})),
     }
 }
 
-/// The download options of one source game: each with its title, size, and the sites it's on.
+/// The download options of one source game: each with its title, size, and the sites it's on,
+/// plus what the core decided about them — how many distinct sites it is on, its parsed size
+/// in bytes, whether no link of it is readable without a debrid service, and which one is
+/// recommended. The window shows these answers instead of ranking the copies itself.
+/// The service's host list is not fetched here (opening options must not wait on the
+/// service): ranking uses the same "no list known" assumption the installer falls back
+/// to, while `needsDebrid` is decided from the links alone.
 #[tauri::command]
 fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+    let debrid_active = sources::debrid(&st.dir).is_some();
+    let recommended = sources::rank_downloads(&g.downloads, debrid_active, &[]).first().copied();
     Ok(Value::Array(
         g.downloads
             .iter()
@@ -6762,6 +6788,10 @@ fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
                     "fileSize": d.file_size,
                     "uploadDate": d.upload_date,
                     "hosts": sources::groups(d).iter().map(|(h, l)| json!({"host": h, "links": l.len()})).collect::<Vec<_>>(),
+                    "sites": sources::download_sites(d),
+                    "sizeBytes": sources::size_bytes_of(d),
+                    "needsDebrid": sources::download_needs_debrid(d),
+                    "recommended": Some(i) == recommended,
                 })
             })
             .collect(),
@@ -6808,22 +6838,34 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
     Ok(())
 }
 
-/// One link as a direct URL: through the debrid service first when the player set one and it
-/// takes that site (it's faster, and the only way for some sites), then the launcher's own
-/// reading of the page.
-async fn resolve_link(http: &reqwest::Client, debrid: Option<&sources::Debrid>, hosters: &[String], uri: &str) -> Result<String, Error> {
-    if let Some(d) = debrid {
-        let takes = hosters.is_empty() || sources::hoster_in(hosters, uri) || sources::needs_debrid(uri);
-        if takes {
-            match sources::unlock(http, d, uri).await {
-                Ok(link) => return Ok(link),
-                // A site only a debrid service can read: its own error says more than "not supported".
-                Err(e) if sources::needs_debrid(uri) => return Err(e),
-                Err(_) => {}
-            }
-        }
+/// One link as its direct URLs, the way `sources::resolve_order` decides: native reading
+/// first for the hosts the launcher reads itself, the debrid service first when only it
+/// can read the site (or it says it takes it), each as the other's fallback. A folder
+/// link gives one URL per file; a debrid unlock gives one. The install job's cancel
+/// flag rides along: handing a magnet to the debrid service waits for its download
+/// there, and cancelling the install must stop that wait, not only the downloads
+/// between the parts.
+async fn resolve_links(http: &reqwest::Client, debrid: Option<&sources::Debrid>, hosters: &[String], uri: &str, cancel: &AtomicBool) -> Result<Vec<String>, Error> {
+    sources::resolve_with_debrid_cancellable(http, debrid, hosters, uri, Some(cancel)).await
+}
+
+/// The file name a downloaded source file is kept under in the downloads folder. From the
+/// source link when it names a file, else from the direct link when it does, else
+/// "download" (what the unpacker then corrects by the file's own bytes). When one link
+/// resolves to several files they must not land on the same name and overwrite each other,
+/// so each carries its index of the group as a prefix.
+fn source_file_name(source_uri: &str, direct: &str, index: usize, several: bool) -> String {
+    let named = |s: &str| {
+        let seg = s.rsplit('/').next().unwrap_or("");
+        let seg = seg.split('?').next().unwrap_or("");
+        seg.contains('.').then(|| seg.to_string())
+    };
+    let base = named(source_uri).or_else(|| named(direct)).unwrap_or_else(|| "download".into());
+    if several {
+        format!("{index}-{base}")
+    } else {
+        base
     }
-    sources::resolve(http, uri).await
 }
 
 /// Put one downloaded source file in the game's folder: an archive is unpacked the usual
@@ -6833,8 +6875,36 @@ async fn resolve_link(http: &reqwest::Client, debrid: Option<&sources::Debrid>, 
 /// is, the copy kinds say once (`profile::check_copy` on an "iso_or_folder" copy: not a
 /// picture, a document or a program somebody picked by mistake); anything else is refused
 /// here, so the next copy of the game is tried instead.
+/// Whether a file's first bytes are a web page's: a source link that answered with an
+/// HTML error page names its file whatever the link said, and installing that page as
+/// the game would leave the player a folder of markup. Leading space and a byte-order
+/// mark are skipped, as browsers skip them.
+fn looks_like_html(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 512];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    let mut bytes = &head[..n];
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        bytes = &bytes[3..];
+    }
+    while !bytes.is_empty() && bytes[0].is_ascii_whitespace() {
+        bytes = &bytes[1..];
+    }
+    let start = String::from_utf8_lossy(bytes).to_lowercase();
+    start.starts_with("<!doctype") || start.starts_with("<html") || start.starts_with("<head")
+}
+
 fn place_source_download(file: &Path, target: &Path, staging: &Path) -> Result<Vec<PathBuf>, Error> {
     let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // A torrent file or a web page is never a player's copy, whatever its name claims:
+    // refused here so the next group is tried instead of installing the wrong thing.
+    let lower_name = name.to_lowercase();
+    if lower_name.ends_with(".torrent") {
+        return Err(Error::Msg("The download isn't an archive the launcher can install: it's a torrent file, not a game copy.".into()));
+    }
+    if lower_name.ends_with(".html") || lower_name.ends_with(".htm") || looks_like_html(file) {
+        return Err(Error::Msg("The download isn't an archive the launcher can install: it's a web page, not a game copy.".into()));
+    }
     // An archive by its bytes, or a kind `install::unpack` installs by its name (.exe and
     // .AppImage included): unpacked, never taken for a copy.
     if !sources::kind_of(file).is_empty() || assets::kind(&name).is_some() {
@@ -6850,6 +6920,45 @@ fn place_source_download(file: &Path, target: &Path, staging: &Path) -> Result<V
         std::fs::copy(file, &dest)?;
     }
     Ok(vec![PathBuf::from(name)])
+}
+
+/// What was in the downloads folder before one group was tried: a failed group removes
+/// what it added (its finished files and the part file of the download that stopped),
+/// never files that were already there from something else.
+fn downloads_snapshot(dir: &Path) -> HashSet<PathBuf> {
+    std::fs::read_dir(dir).map(|entries| entries.flatten().map(|e| e.path()).collect()).unwrap_or_default()
+}
+
+/// Take one failed group's files back out of the downloads folder: the files it finished
+/// downloading, and anything new that appeared there while it ran (a part file left by
+/// the download that failed). Two groups' files must never merge into one copy.
+fn remove_group_downloads(dir: &Path, before: &HashSet<PathBuf>, files: &[PathBuf]) {
+    for f in files {
+        let _ = std::fs::remove_file(f);
+    }
+    for p in downloads_snapshot(dir) {
+        if !before.contains(&p) {
+            if p.is_dir() {
+                let _ = std::fs::remove_dir_all(&p);
+            } else {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+}
+
+/// Take the files one failed group already placed in the game folder back out, by the
+/// names placing them returned: the next group starts from the folder as it was, so two
+/// copies are never fused into one install.
+fn remove_placed(target: &Path, placed: &[PathBuf]) {
+    for rel in placed {
+        let p = target.join(rel);
+        if p.is_dir() {
+            let _ = std::fs::remove_dir_all(&p);
+        } else {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 async fn install_from_source(
@@ -6878,16 +6987,28 @@ async fn install_from_source(
         Some(d) => sources::hosters(&st.http, d).await.unwrap_or_default(),
         None => vec![],
     };
-    // Every copy of that game in the player's sources: the one clicked first (its chosen option
-    // first), then the others, the ones with the most links first. A site or a source that
-    // doesn't answer is passed over by itself: the player clicked Download once.
+    // Every copy of that game in the player's sources: the option the player chose first,
+    // always — what they clicked is what is tried first — then the rest of that game's
+    // options in the core's ranking (`sources::rank_downloads`, the same answer
+    // `source_options` recommends from), then the homonymous copies in the other sources
+    // in that same ranking. A site or a source that doesn't answer is passed over by
+    // itself: the player clicked Download once.
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let key = sources::name_key(&g.name);
     let mut tries: Vec<(String, sources::Download)> = vec![];
     let mut add = |game: &sources::Game, chosen: Option<usize>| {
-        let mut idx: Vec<usize> = (0..game.downloads.len()).collect();
-        // More links first; the chosen one before the others with as many.
-        idx.sort_by_key(|i| (std::cmp::Reverse(game.downloads[*i].uris.len()), std::cmp::Reverse(Some(*i) == chosen)));
+        let ranked = sources::rank_downloads(&game.downloads, debrid.is_some(), &hosters);
+        let mut idx: Vec<usize> = vec![];
+        if let Some(c) = chosen {
+            if c < game.downloads.len() {
+                idx.push(c);
+            }
+        }
+        for i in ranked {
+            if Some(i) != chosen {
+                idx.push(i);
+            }
+        }
         for i in idx {
             tries.push((format!("{} · {}", game.source, game.downloads[i].title), game.downloads[i].clone()));
         }
@@ -6899,45 +7020,99 @@ async fn install_from_source(
         }
     }
     let mut last_err: Option<Error> = None;
+    let mut groups_tried = 0usize;
     let mut tried: std::collections::HashSet<String> = Default::default();
     for (where_, dl) in &tries {
         for (host, uris) in sources::groups(dl) {
-            // The same link may be in two copies: it's downloaded once.
-            let fresh: Vec<String> = uris.iter().filter(|u| !tried.contains(*u)).cloned().collect();
+            // The same link may be in two copies: it's downloaded once. Two spellings
+            // of one magnet (same infohash, other trackers) are one torrent, not two
+            // parts of it: downloading both would fetch the same files twice.
+            let mut fresh: Vec<String> = vec![];
+            let mut magnet_hashes: HashSet<String> = Default::default();
+            for u in &uris {
+                if tried.contains(u) {
+                    continue;
+                }
+                if let Some(h) = sources::magnet_hash(u) {
+                    if !magnet_hashes.insert(h) {
+                        continue;
+                    }
+                }
+                fresh.push(u.clone());
+            }
             if fresh.is_empty() {
                 continue;
             }
+            groups_tried += 1;
+            let before_downloads = downloads_snapshot(&downloads);
             let mut said = Progress::new(id, "download", 0, 0);
             said.msg = Some(format!("{where_} · {host}"));
             report(said);
             let mut files: Vec<install::Downloaded> = vec![];
             let mut failed = false;
+            let mut resolved_count = 0usize;
+            let mut file_index = 0usize;
             for u in &fresh {
                 tried.insert(u.clone());
                 if cancel.load(Ordering::Relaxed) {
                     return Err(Error::Cancelled);
                 }
-            let direct = match resolve_link(&st.http, debrid.as_ref(), &hosters, u).await {
-                Ok(d) => d,
-                Err(e) => {
-                    last_err = Some(e);
-                    failed = true;
-                    break;
+                // One link may be a folder of files (a PixelDrain list, a Gofile folder):
+                // every file it gives is downloaded, and one failing fails the whole group
+                // below, so two copies never merge into one install.
+                let links = match resolve_links(&st.http, debrid.as_ref(), &hosters, u, &cancel).await {
+                    Ok(l) => l,
+                    Err(e) => {
+                        last_err = Some(e);
+                        failed = true;
+                        break;
+                    }
+                };
+                resolved_count += links.len();
+                let several = links.len() > 1;
+                for direct in links {
+                    let name = source_file_name(u, &direct, file_index, several);
+                    file_index += 1;
+                    // A one-link, one-file group's parsed size is this file's size (it gives
+                    // the download its progress total and the length check below something
+                    // to check against); any other copy's size covers its files together,
+                    // so each file stays unknown.
+                    let asset_size = if uris.len() == 1 && !several { sources::size_bytes_of(dl).unwrap_or(0) } else { 0 };
+                    let asset = assets::Asset { name, size: asset_size, digest: None, browser_download_url: direct, url: None };
+                    match install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await {
+                        Ok(got) => files.push(got),
+                        Err(Error::Cancelled) => return Err(Error::Cancelled),
+                        Err(e) => {
+                            last_err = Some(e);
+                            failed = true;
+                            break;
+                        }
+                    }
                 }
-            };
-            let name = u.rsplit('/').next().filter(|n| n.contains('.')).unwrap_or("download").to_string();
-            let asset = assets::Asset { name, size: 0, digest: None, browser_download_url: direct, url: None };
-            match install::download(&st.http, &asset, &downloads, id, cancel.clone(), report).await {
-                Ok(got) => files.push(got),
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
-                Err(e) => {
-                    last_err = Some(e);
-                    failed = true;
+                if failed {
                     break;
                 }
             }
-        }
+            // A one-link, one-file copy with a known size: what arrived must be that many
+            // bytes, within the tolerance a rounded display size needs (`size_matches`). A
+            // short file is a truncated download, and installing it would hand the player a
+            // broken copy that looks complete. Absent size: nothing to check against.
+            if !failed && uris.len() == 1 && resolved_count == 1 {
+                if let Some(want) = sources::size_bytes_of(dl) {
+                    let got_bytes = files.first().and_then(|f| std::fs::metadata(&f.file).ok()).map(|m| m.len());
+                    if !got_bytes.is_some_and(|got| sources::size_matches(want, got)) {
+                        last_err = Some(Error::Msg(format!(
+                            "The download didn't finish: it was {} bytes, not the {} the source lists.",
+                            got_bytes.map(|n| n.to_string()).unwrap_or_else(|| "an unknown number of".into()),
+                            want
+                        )));
+                        failed = true;
+                    }
+                }
+            }
         if failed || files.is_empty() {
+            let paths: Vec<PathBuf> = files.iter().map(|f| f.file.clone()).collect();
+            remove_group_downloads(&downloads, &before_downloads, &paths);
             continue;
         }
         // The name the unpacker goes by: what the file really is, not what the link said.
@@ -6975,6 +7150,12 @@ async fn install_from_source(
             }
         }
         if !unpacked {
+            // This group placed some of its files before one was refused: take both the
+            // placed files and its downloads back out, so the next group starts clean
+            // and the two copies never merge in the game folder.
+            remove_placed(&target, &placed);
+            let paths: Vec<PathBuf> = fixed.iter().map(|f| f.file.clone()).collect();
+            remove_group_downloads(&downloads, &before_downloads, &paths);
             continue;
         }
         let os = assets::os_now();
@@ -7020,9 +7201,8 @@ async fn install_from_source(
         return Ok(());
         }
     }
-    let n = tries.len();
     Err(match last_err {
-        Some(e) if n > 1 => Error::Msg(format!("{e} (Tried {n} copies from your sources.)")),
+        Some(e) if groups_tried > 1 => Error::Msg(format!("{e} (Tried {groups_tried} download groups from your sources.)")),
         Some(e) => e,
         None => Error::Msg("No link of that download worked.".into()),
     })
@@ -11150,13 +11330,13 @@ fn set_proxy(st: State<'_, App>, mode: String, url: String, user: String, pass: 
     let mut l = st.lib.lock().unwrap();
     let pass = match pass {
         Some(p) => p,
-        None => secret::open(&l.settings.proxy_pass).unwrap_or_default(),
+        None => secret::open_in("proxy", &l.settings.proxy_pass).unwrap_or_default(),
     };
     net::set_proxy(&mode, &url, &user, &pass).map_err(Error::Msg)?;
     l.settings.proxy = mode;
     l.settings.proxy_url = url.trim().to_string();
     l.settings.proxy_user = user;
-    l.settings.proxy_pass = if pass.is_empty() { String::new() } else { secret::seal(&pass).unwrap_or_default() };
+    l.settings.proxy_pass = if pass.is_empty() { String::new() } else { secret::seal_in("proxy", &pass).unwrap_or_default() };
     l.save(&st.dir)?;
     Ok(json!({ "shown": net::proxy_shown(), "has_pass": !l.settings.proxy_pass.is_empty() }))
 }
@@ -12460,7 +12640,7 @@ pub fn run() {
             // The player's proxy (Settings → Networking): off, the system's, or their own.
             {
                 let l = Library::load(&dir);
-                let pass = secret::open(&l.settings.proxy_pass).unwrap_or_default();
+                let pass = secret::open_in("proxy", &l.settings.proxy_pass).unwrap_or_default();
                 if let Err(e) = net::set_proxy(&l.settings.proxy, &l.settings.proxy_url, &l.settings.proxy_user, &pass) {
                     trail::note(format!("Proxy setting not used: {e}"));
                 }
@@ -14331,6 +14511,16 @@ mod tests {
     }
 
     #[test]
+    fn several_files_from_one_link_get_indexed_names() {
+        let list = "https://pixeldrain.com/l/list1";
+        assert_eq!(source_file_name(list, "https://pixeldrain.com/api/file/a?download", 0, true), "0-download");
+        assert_eq!(source_file_name(list, "https://pixeldrain.com/api/file/b?download", 1, true), "1-download");
+        assert_eq!(source_file_name(list, "https://pixeldrain.com/api/file/a?download", 0, false), "download");
+        assert_eq!(source_file_name("https://gofile.io/d/x", "https://cdn.example/game.zip?token=1", 2, true), "2-game.zip");
+        assert_eq!(source_file_name("https://example.com/game.7z", "https://cdn.example/other.zip", 0, true), "0-game.7z");
+    }
+
+    #[test]
     fn a_source_iso_is_placed_in_the_game_folder_as_the_copy() {
         let d = std::env::temp_dir().join(format!("rl-source-iso-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -14353,6 +14543,43 @@ mod tests {
         std::fs::write(downloads.join("notes.txt"), b"hello").unwrap();
         let err = place_source_download(&downloads.join("notes.txt"), &d.join("game"), &d.join("staging")).unwrap_err().to_string();
         assert!(err.contains("isn't an archive"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_torrent_file_is_not_a_source_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-torrent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let downloads = d.join("download");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("game.torrent"), b"d8:announce31:https://tracker.example/announce").unwrap();
+        let err = place_source_download(&downloads.join("game.torrent"), &d.join("game"), &d.join("staging")).unwrap_err().to_string();
+        assert!(err.contains("torrent file"), "{err}");
+        assert!(!d.join("game").join("game.torrent").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_html_page_is_not_a_source_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-html-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let downloads = d.join("download");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("page.html"), b"<!DOCTYPE html><html><body>Please wait</body></html>").unwrap();
+        let err = place_source_download(&downloads.join("page.html"), &d.join("game"), &d.join("staging")).unwrap_err().to_string();
+        assert!(err.contains("web page"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_html_page_named_as_an_archive_is_not_a_source_copy() {
+        let d = std::env::temp_dir().join(format!("rl-source-html-zip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let downloads = d.join("download");
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::write(downloads.join("game.zip"), b"<html><body>not an archive</body></html>").unwrap();
+        let err = place_source_download(&downloads.join("game.zip"), &d.join("game"), &d.join("staging")).unwrap_err().to_string();
+        assert!(err.contains("web page"), "{err}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

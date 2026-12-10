@@ -401,3 +401,123 @@ test('a non-game input is not offered the downloaded copy', async () => {
   assert.deepEqual(calls.ask, []);
   assert.equal(calls.invoke.some((x) => x.cmd === 'source_copy_for'), false);
 });
+
+// Which copy to download (pickSourceOption): the core's recommendation wins; without one, the
+// most sites, then the smallest known size, then the first listed.
+function pickContext() {
+  const c = context();
+  vm.runInContext(topFn('pickSourceOption'), c);
+  return c;
+}
+
+test('the recommended option wins even with fewer sites', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 9, hosts: [{ host: 'many.example' }] },
+    { index: 1, sites: 1, recommended: true, hosts: [{ host: 'best.example' }] },
+    { index: 2, sites: 5, hosts: [{ host: 'other.example' }] },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[1]);
+});
+
+test('without a recommendation, the option on the most sites wins', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 2 },
+    { index: 1, sites: 5 },
+    { index: 2, sites: 3 },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[1]);
+});
+
+test('without sites, the host count is the fallback', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, hosts: [{ host: 'a.example' }] },
+    { index: 1, hosts: [{ host: 'a.example' }, { host: 'b.example' }] },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[1]);
+});
+
+test('on equal sites, the smallest known size wins', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 2, sizeBytes: 900 },
+    { index: 1, sites: 2, sizeBytes: 100 },
+    { index: 2, sites: 2, sizeBytes: 500 },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[1]);
+});
+
+test('on equal sites, a known size beats an unknown one', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 2, sizeBytes: null },
+    { index: 1, sites: 2, sizeBytes: 100 },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[1]);
+});
+
+test('on equal sites, an unknown size does not beat a known one', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 2, sizeBytes: 100 },
+    { index: 1, sites: 2, sizeBytes: null },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[0]);
+});
+
+test('a perfect tie keeps the first option', () => {
+  const c = pickContext();
+  const opts = [
+    { index: 0, sites: 2, sizeBytes: 100 },
+    { index: 1, sites: 2, sizeBytes: 100 },
+  ];
+  assert.equal(c.pickSourceOption(opts), opts[0]);
+});
+
+test('no options picks nothing', () => {
+  const c = pickContext();
+  assert.equal(c.pickSourceOption([]), null);
+  assert.equal(c.pickSourceOption(null), null);
+  assert.equal(c.pickSourceOption(undefined), null);
+});
+
+function installContext(opts) {
+  const calls = { invoke: [], toast: [], dlArgs: [] };
+  const c = context({
+    invoke: async (cmd, args) => {
+      calls.invoke.push({ cmd, args });
+      if (cmd === 'source_options') return opts;
+      return null;
+    },
+    toast: (text, bad) => { calls.toast.push({ text, bad }); },
+    fail: () => {},
+    dlArgs: (id, args) => { calls.dlArgs.push({ id, args }); },
+    srcTwinReset: () => {},
+    render: () => {},
+  });
+  vm.runInContext(topFn('pickSourceOption') + topFn('startSourceInstall'), c);
+  return { c, calls };
+}
+
+test('startSourceInstall downloads the recommended option and says where from', async () => {
+  const opts = [
+    { index: 0, sites: 9, hosts: [{ host: 'many.example', links: 5 }] },
+    { index: 1, sites: 1, recommended: true, hosts: [{ host: 'best.example' }] },
+  ];
+  const { c, calls } = installContext(opts);
+  await c.startSourceInstall('src-1');
+  assert.deepEqual(calls.toast, [{ text: 'Downloading from best.example.', bad: undefined }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.dlArgs)), [{ id: 'src-1', args: { id: 'src-1', srcOption: 1 } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1 } }]);
+  assert.equal(c.S.jobs['src-1'].phase, 'prepare');
+});
+
+test('startSourceInstall with no options says so and downloads nothing', async () => {
+  const { c, calls } = installContext([]);
+  await c.startSourceInstall('src-1');
+  assert.deepEqual(calls.toast, [{ text: 'That game has no download left.', bad: true }]);
+  assert.deepEqual(calls.dlArgs, []);
+  assert.equal(calls.invoke.some((x) => x.cmd === 'install_source'), false);
+});

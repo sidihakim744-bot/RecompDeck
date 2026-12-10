@@ -8118,7 +8118,7 @@ async function sourceBrowser(url) {
   const versions = async (id) => {
     let opts = [];
     try { opts = await invoke('source_options', { id }); } catch (e) { fail(e); }
-    subView(`<div class="choices">${opts.length ? opts.map((o) => `<div class="choice"><span><b>${esc(o.title || tf('Download {n}', { n: o.index + 1 }))}</b><small>${esc([o.fileSize, (o.hosts || []).map((h) => h.host + (h.links > 1 ? ` (${h.links})` : '')).join(' · '), o.uploadDate ? String(o.uploadDate).slice(0, 10) : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('') : `<p class="muted">${esc(t('No download left.'))}</p>`}</div>`);
+    subView(`<div class="choices">${opts.length ? opts.map((o) => `<div class="choice"><span><b>${esc(o.title || tf('Download {n}', { n: o.index + 1 }))}</b>${o.recommended ? ` <span class="tag">${esc(t('Recommended'))}</span>` : ''}<small>${esc([o.fileSize, (o.hosts || []).map((h) => h.host + (h.links > 1 ? ` (${h.links})` : '')).join(' · '), o.uploadDate ? String(o.uploadDate).slice(0, 10) : ''].filter(Boolean).join(' · '))}</small></span></div>`).join('') : `<p class="muted">${esc(t('No download left.'))}</p>`}</div>`);
   };
   const m = modal(`<h2>${esc(title)}</h2><p>${esc(tf('{n} games in this source.', { n: games.length }))}</p>
     <div class="acts"><input class="field sm" id="sb-q" type="search" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><select class="sel" id="sb-sort" aria-label="${esc(t('Sort'))}"><option value="name">${esc(t('By name'))}</option><option value="hosts">${esc(t('By sites'))}</option><option value="date">${esc(t('By date'))}</option></select></div>
@@ -8311,16 +8311,40 @@ async function offerSourceTwin(id) {
   return true;
 }
 
+// Which of a game's copies to download: the core ranks them (source_options: recommended,
+// sites, sizeBytes) and marks the one it recommends, so the window follows that instead of
+// ranking them again. Only when a core sends no recommendation (an older core, without the
+// new fields) does the window fall back: most sites first (the most fallbacks when one is
+// down), then the smallest known size — the same copy, less to transfer — then the first.
+function pickSourceOption(opts) {
+  if (!opts || !opts.length) return null;
+  const marked = opts.find((o) => o && o.recommended);
+  if (marked) return marked;
+  const sitesOf = (o) => o && typeof o.sites === 'number' && Number.isFinite(o.sites) ? o.sites
+    : o && Array.isArray(o.hosts) ? o.hosts.length : 0;
+  const sizeOf = (o) => o && typeof o.sizeBytes === 'number' && Number.isFinite(o.sizeBytes) ? o.sizeBytes : null;
+  let best = opts[0];
+  for (const o of opts.slice(1)) {
+    if (!o) continue;
+    const sites = sitesOf(o);
+    const bestSites = sitesOf(best);
+    if (sites > bestSites) { best = o; continue; }
+    if (sites < bestSites) continue;
+    const size = sizeOf(o);
+    const bestSize = sizeOf(best);
+    if (size !== null && (bestSize === null || size < bestSize)) best = o;
+  }
+  return best;
+}
+
 // A game from a download source: which download (each lists the sites it's on), then the usual
 // job and progress, installing from that link instead of a release.
 async function startSourceInstall(id) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
-  // The best copy is picked here, by itself: the one on the most sites (the most fallbacks when
-  // one is down). The player only presses Download.
-  const links = (o) => (o.hosts || []).reduce((n, h) => n + (h.links || 1), 0);
-  const best = opts.reduce((a, b) => (links(b) > links(a) ? b : a), opts[0]);
+  // The core's recommended copy, through pickSourceOption; the player only presses Download.
+  const best = typeof pickSourceOption === 'function' ? pickSourceOption(opts) : opts[0];
   const pick = best.index;
   const sites = (best.hosts || []).map((h) => h.host).join(', ');
   if (sites) toast(tf('Downloading from {sites}.', { sites }));
