@@ -6793,9 +6793,16 @@ async function refreshState() {
 }
 const ENDED = {};
 
-// How long loadCatalog waits for the list before showing the offline state instead: the core
-// bounds a cold launch itself, and this is the belt to its braces (a window never waits forever).
-const CATALOG_WAIT_MS = 20000;
+// How long loadCatalog waits for the list before showing the offline state instead: a little
+// longer than the core's own bound for a cold launch (60 s, COLD_CATALOG_BUDGET in catalog.rs),
+// so the core's answer -- the list, or its error when the bound runs out -- is what ends the
+// wait. The window never waits without limit.
+const CATALOG_WAIT_MS = 65000;
+// While no list has arrived yet, loadCatalog asks again on its own after these waits (the last
+// one repeated), so a slow or briefly unanswered site fills the Catalog without the player
+// pressing Refresh, and a dead site is only asked this often, never in a loop. The Library
+// stays usable between tries: nothing here blocks it.
+const CATALOG_RETRY_MS = [5000, 15000, 30000];
 async function withCatalogTimeout(promise, ms = CATALOG_WAIT_MS) {
   let timer;
   try {
@@ -6803,7 +6810,46 @@ async function withCatalogTimeout(promise, ms = CATALOG_WAIT_MS) {
   } finally { clearTimeout(timer); }
 }
 
-async function loadCatalog(force, asked, waitMs) {
+let catalogAsk = null; // the loadCatalog running right now, shared by every caller
+let catalogRetryTimer = null;
+let catalogRetryStep = 0;
+
+function catalogIsEmpty() {
+  return !S.cat || !(S.cat.apps || []).length;
+}
+
+// A list is there (just arrived, or was already there): no reason to ask again on our own.
+function catalogRetriesStop() {
+  if (catalogRetryTimer !== null) { clearTimeout(catalogRetryTimer); catalogRetryTimer = null; }
+  catalogRetryStep = 0;
+}
+
+// Still no list: ask again after the next wait (retryMs when given, as the tests do; an empty
+// list of waits means this load does not retry). One timer at a time, whatever failed.
+function catalogRetrySoon(waitMs, retryMs) {
+  if (!catalogIsEmpty() || S.listGate || catalogRetryTimer !== null) return;
+  const delays = retryMs || CATALOG_RETRY_MS;
+  if (!delays.length) return;
+  const wait = delays[Math.min(catalogRetryStep, delays.length - 1)];
+  catalogRetryStep += 1;
+  catalogRetryTimer = setTimeout(() => {
+    catalogRetryTimer = null;
+    loadCatalog(false, null, waitMs, retryMs).then(() => {
+      if (!catalogIsEmpty() && typeof render === 'function') render(true);
+    });
+  }, wait);
+}
+
+async function loadCatalog(force, asked, waitMs, retryMs) {
+  // One ask at a time: the boot ask, the background events and the retries above can all land
+  // at once, and a second ask for the same list only makes the core fetch it twice. A caller
+  // that arrives while one is running shares its answer instead of asking again.
+  if (catalogAsk) return catalogAsk;
+  catalogAsk = catalogLoad(force, asked, waitMs, retryMs);
+  try { return await catalogAsk; } finally { catalogAsk = null; }
+}
+
+async function catalogLoad(force, asked, waitMs, retryMs) {
   try {
     const r = await withCatalogTimeout(asked || invoke('get_catalog', { force: !!force }), waitMs);
     S.cat = Object.assign({ apps: [], origins: [] }, r.data);
@@ -6819,6 +6865,9 @@ async function loadCatalog(force, asked, waitMs) {
     // Only for entries that don't say which systems they're for: the list's own answer is trusted.
     const ask = S.cat.apps.filter((a) => a.repo && !a.soon && !(a.systems || []).length && !(a.assets && Object.keys(a.assets).length)).map((a) => a.id);
     if (ask.length) invoke('build_check', { ids: ask }).then((b) => { S.builds = Object.assign({}, S.builds, b); if (Object.values(b).some(Boolean)) { render(true); if (window.tvRefresh) window.tvRefresh(); } }).catch(() => {});
+    // A list that arrived ends the asking-on-our-own; one that came back empty keeps it going.
+    if (!catalogIsEmpty()) catalogRetriesStop();
+    else catalogRetrySoon(waitMs, retryMs);
   } catch (e) {
     // No list on disk and the site can't be reached: the Library still works, and the "Offline"
     // mark says why Discover is empty. No popup.
@@ -6827,6 +6876,10 @@ async function loadCatalog(force, asked, waitMs) {
     const why = String((e && e.message) || e || '').replace(/^[A-Z_]+\|/, '');
     S.listGate = /only open to testers/.test(why) ? why : '';
     S.offline = !S.listGate;
+    // Not the end of it: while the Catalog is still empty, the ask tries again on its own
+    // after a bounded wait (never when a list is already there, and not for the tester gate,
+    // which only signing in as a tester clears).
+    catalogRetrySoon(waitMs, retryMs);
   }
 }
 // Android: the Library follows the games installed on the device, checked at start and whenever the
