@@ -28,3 +28,7 @@ source-lists/
 .env.*
 secrets.json
 *.secret.json
+
+# Artefacts des compilations locales directes (jamais versionnes).
+dist/local-builds/
+src-tauri/gen/android/.kotlin/
