@@ -957,7 +957,7 @@ impl Library {
         let tmp = dir.join("library.json.tmp");
         // Settings can hold a credential fallback (the Steam key where there is no credential
         // store): keep the file owner-only like the other secret files.
-        crate::secret::write_private(&tmp, serde_json::to_vec_pretty(self)?)?;
+        crate::secret::write_private(&tmp, &serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(tmp, dir.join("library.json"))
     }
 
