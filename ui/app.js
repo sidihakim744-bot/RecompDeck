@@ -6037,7 +6037,10 @@ function pageSettings() {
           row(t('Debrid service'), t('Unlocks 1fichier, Mega and torrent links, and makes the rest faster. Your key goes where this launcher keeps its other secrets (the system\'s credential store when it has one), never in the settings file.'),
             `<span class="acts"><select class="sel" id="db-service" aria-label="${esc(t('Debrid service'))}">${dbServices.map(([v, n]) => `<option value="${v}"${(db.service || '') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><input class="field sm" id="db-key" type="password" autocomplete="off" placeholder="${db.has_key ? '••••••' : t('API key')}" aria-label="${esc(t('API key'))}"><button type="button" class="btn sm main" data-act="debrid-save">${esc(t('Save'))}</button></span>`)
           + row(t('Sign in with Real-Debrid'), t('With an app client id, a code is shown and entered on Real-Debrid\'s site: no API key is typed.'),
-            `<span class="acts"><input class="field sm" id="db-client" type="text" placeholder="${esc(t('Client ID'))}" spellcheck="false" autocomplete="off" maxlength="120" aria-label="${esc(t('Client ID'))}"><button type="button" class="btn sm" data-act="debrid-signin">${esc(t('Sign In'))}</button></span>`));
+            `<span class="acts"><input class="field sm" id="db-client" type="text" placeholder="${esc(t('Client ID'))}" spellcheck="false" autocomplete="off" maxlength="120" aria-label="${esc(t('Client ID'))}"><button type="button" class="btn sm" data-act="debrid-signin">${esc(t('Sign In'))}</button></span>`))
+        // Game accounts (optional): shown only when the helpers are there, so a pageSettings
+        // drawn without them (as some tests draw it) still works.
+        + (typeof gameAccountsGroup === 'function' ? gameAccountsGroup(group, row) : '');
       break;
     }
     case 'network':
@@ -9133,6 +9136,77 @@ function steamRemoveRow(row) {
   return row(t('Remove from Steam'), line + off, `<button type="button" class="btn sm danger" data-act="steam-remove"${none ? ' disabled' : ''}>${esc(t('Remove All'))}</button>`);
 }
 
+// Settings → Download sources → Game accounts (optional). Steam connects only with the player's
+// own API key and SteamID64 (never a Steam password); Epic and GOG are store links, with no
+// sign-in asked for here. Rendering asks the core for nothing: the connected state is known only
+// from steam_set's answer in this session, so opening Settings makes no steam_* call at all, and
+// a missing or failed answer elsewhere is an empty state, never a broken Settings page.
+function steamGamesFiltered(games, q) {
+  const list = (Array.isArray(games) ? games.slice() : []).filter((g) => g && g.appid != null);
+  const needle = String(q || '').trim().toLowerCase();
+  const hit = needle ? list.filter((g) => String(g.name || '').toLowerCase().includes(needle) || String(g.appid).includes(needle)) : list;
+  // Most-played first, the name as tie-break, so the list reads the same every time.
+  return hit.sort((a, b) => (Number(b.playtime_hours) || 0) - (Number(a.playtime_hours) || 0) || String(a.name || '').localeCompare(String(b.name || '')));
+}
+
+function steamAchievementsHtml(r) {
+  const unlocked = Number(r && r.unlocked) || 0, total = Number(r && r.total) || 0;
+  const items = r && Array.isArray(r.items) ? r.items : [];
+  const rows = items.length ? items.map((a) => `<div class="choice"><span><b>${esc(a.name || '')}</b><small>${esc(a.unlocked ? t('Unlocked') : t('Locked'))}</small></span>${a.icon ? `<img width="32" height="32" src="${esc(a.icon)}" alt="" loading="lazy">` : ''}</div>`).join('')
+    : `<p class="muted">${esc(t('No Achievements Listed.'))}</p>`;
+  return `<p>${esc(tf('{unlocked} of {total} Achievements Unlocked', { unlocked, total }))}</p>${rows}<div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Close'))}</button></div>`;
+}
+
+function steamTrailersHtml(r) {
+  const movies = (r && Array.isArray(r.movies) ? r.movies : []).filter((m) => m && m.mp4);
+  const head = `<h2>${esc(t('Trailers'))}</h2>${r && r.name ? `<p><b>${esc(r.name)}</b></p>` : ''}${r && r.short_description ? `<p>${esc(r.short_description)}</p>` : ''}`;
+  const close = `<div class="acts"><button type="button" class="btn main" data-x="no">${esc(t('Close'))}</button></div>`;
+  if (!movies.length) return head + `<p class="muted">${esc(t('No Trailers Available.'))}</p>${close}`;
+  const first = movies[0];
+  const thumbs = movies.slice(1).map((m) => `<button type="button" class="btn sm" data-x="trailer" data-src="${esc(m.mp4)}"${m.poster ? ` data-poster="${esc(m.poster)}"` : ''}>${m.poster ? `<img width="120" src="${esc(m.poster)}" alt="" loading="lazy">` : esc(m.name || t('Trailers'))}</button>`).join('');
+  return head + `<video controls style="max-width:100%" src="${esc(first.mp4)}"${first.poster ? ` poster="${esc(first.poster)}"` : ''}></video>`
+    + (thumbs ? `<div class="acts">${thumbs}</div>` : '') + close;
+}
+
+function gameAccountsGroup(group, row) {
+  const acc = S.steamAccount || {};
+  const connected = !!acc.connected;
+  const busy = S.steamBusy || {};
+  let steamBody = row(t('Steam'), t('Optional. With your own Steam API key and SteamID64, your Steam games show here: play, install, trailers and achievements through Steam itself.'),
+      `<button type="button" class="btn sm" data-act="steam-apikey">${esc(t('Get a Steam API Key'))}</button>`)
+    + row(t('Steam API Key'), t('Your Steam password is never asked for.'),
+      `<span class="acts"><input class="field sm" id="steam-key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(t('Steam API Key'))}" aria-label="${esc(t('Steam API Key'))}"><input class="field sm" id="steam-id" type="text" autocomplete="off" spellcheck="false" inputmode="numeric" placeholder="SteamID64" aria-label="${esc(t('SteamID64'))}" value="${esc(connected ? acc.steam_id || '' : '')}"><button type="button" class="btn sm main" data-act="steam-save">${esc(t('Save'))}</button></span>`);
+  if (connected) {
+    const loading = !!S.steamGamesBusy;
+    const showBtn = S.steamGames == null ? `<button type="button" class="btn sm" data-act="steam-games"${loading ? ' disabled' : ''}>${esc(loading ? t('Loading your Steam games…') : t('Show My Steam Games'))}</button>` : '';
+    steamBody += row(t('Steam Account'), tf('Connected as {id}.', { id: acc.steam_id || '' }),
+      `<span class="set-ctl2">${showBtn}<button type="button" class="btn sm" data-act="steam-disconnect">${esc(t('Disconnect'))}</button></span>`);
+  }
+  if (connected && Array.isArray(S.steamGames)) {
+    const games = steamGamesFiltered(S.steamGames, S.steamGamesQ);
+    steamBody += row(t('My Steam Games'), tf('{n} games', { n: games.length }),
+      `<input class="field sm" id="steam-games-q" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Filter Your Steam Games'))}" aria-label="${esc(t('Filter Your Steam Games'))}" value="${esc(S.steamGamesQ || '')}">`);
+    if (!S.steamGames.length) steamBody += row(t('My Steam Games'), t('No games in your Steam library came back.'), '');
+    else if (!games.length) steamBody += row(t('My Steam Games'), t('No game matches your filter.'), '');
+    else steamBody += games.map((g) => {
+      const appid = String(g.appid);
+      const wait = busy[appid] === 'trailers' ? ' · ' + t('Loading trailers…') : busy[appid] === 'achievements' ? ' · ' + t('Loading achievements…') : '';
+      const ctl = `<span class="acts">${g.icon ? `<img width="32" height="32" src="${esc(g.icon)}" alt="" loading="lazy">` : ''}`
+        + `<button type="button" class="btn sm" data-act="steam-play" data-appid="${esc(appid)}">${esc(t('Play'))}</button>`
+        + `<button type="button" class="btn sm" data-act="steam-install" data-appid="${esc(appid)}">${esc(t('Install via Steam'))}</button>`
+        + `<button type="button" class="btn sm" data-act="steam-trailers" data-appid="${esc(appid)}" data-name="${esc(g.name || '')}"${busy[appid] === 'trailers' ? ' disabled' : ''}>${esc(t('Trailers'))}</button>`
+        + `<button type="button" class="btn sm" data-act="steam-achievements" data-appid="${esc(appid)}" data-name="${esc(g.name || '')}"${busy[appid] === 'achievements' ? ' disabled' : ''}>${esc(t('Achievements'))}</button></span>`;
+      return row(g.name || appid, tf('{n} hours played', { n: Math.round(Number(g.playtime_hours) || 0) }) + wait, ctl);
+    }).join('');
+  }
+  // Epic and GOG: a store link only. No identifier, password or session token is asked for here,
+  // because the launcher has no direct connection to either store to use one with.
+  const storeLine = t('Connect in the store to download your games in their launcher. No password or sign-in token is asked for here.');
+  return group(t('Game accounts (optional)'), steamBody
+    + row(t('Epic Games Store'), storeLine, `<button type="button" class="btn sm" data-act="epic-open">${esc(t('Open Epic Games Store'))}</button>`)
+    + row(t('GOG'), storeLine, `<button type="button" class="btn sm" data-act="gog-open">${esc(t('Open GOG'))}</button>`));
+}
+
 // Asks first: on the desktop with a box for the launcher's own entry; in Big Picture, which has no
 // boxes in its dialogs, as a third button. null: cancelled, else whether the launcher goes too.
 async function askSteamRemove(n, launcherIn) {
@@ -10900,6 +10974,83 @@ async function act(el, e) {
       } catch (err) { fail(err); }
       return;
     }
+    // Game accounts (optional): Steam by the player's own key, Epic and GOG as store links.
+    // Failures go through fail() and leave the empty state standing; the key is never shown.
+    case 'steam-apikey': return invoke('open_url', { url: 'https://steamcommunity.com/dev/apikey' }).catch(fail);
+    case 'epic-open': return invoke('open_url', { url: 'https://store.epicgames.com/' }).catch(fail);
+    case 'gog-open': return invoke('open_url', { url: 'https://www.gog.com' }).catch(fail);
+    case 'steam-save': {
+      const keyEl = document.getElementById('steam-key'), idEl = document.getElementById('steam-id');
+      try {
+        const r = await invoke('steam_set', { key: keyEl ? keyEl.value.trim() : '', steamId: idEl ? idEl.value.trim() : '' }) || {};
+        S.steamAccount = { connected: !!r.connected, steam_id: r.steam_id || '' };
+        S.steamGames = null; S.steamGamesQ = '';
+        toast(r.connected ? tf('Connected to Steam as {id}.', { id: r.steam_id || '' }) : t('Steam isn\'t connected. Check your API key and SteamID64.'), !r.connected);
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'steam-disconnect': {
+      try {
+        await invoke('steam_set', { key: '', steamId: '' });
+        S.steamAccount = { connected: false, steam_id: '' };
+        S.steamGames = null; S.steamGamesQ = '';
+        toast(t('Steam disconnected.'));
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'steam-games': {
+      if (S.steamGamesBusy) return;
+      S.steamGamesBusy = true;
+      if (S.view === 'settings') setSection('sources', false);
+      try {
+        const r = await invoke('steam_owned');
+        S.steamGames = Array.isArray(r) ? r : [];
+      } catch (err) { fail(err); }
+      S.steamGamesBusy = false;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'steam-play':
+    case 'steam-install': {
+      const appid = String(el.dataset.appid || '');
+      if (!/^\d+$/.test(appid)) return;
+      return invoke('open_url', { url: a === 'steam-play' ? `steam://run/${appid}` : `steam://install/${appid}` }).catch(fail);
+    }
+    case 'steam-trailers': {
+      const appid = String(el.dataset.appid || '');
+      if (!/^\d+$/.test(appid)) return;
+      S.steamBusy = Object.assign({}, S.steamBusy, { [appid]: 'trailers' });
+      if (S.view === 'settings') setSection('sources', false);
+      try {
+        const r = await invoke('steam_store', { appid: Number(appid) }) || {};
+        modal(steamTrailersHtml(r), (x) => {
+          if (x.dataset.x !== 'trailer') return;
+          const box = x.closest('.modal'), v = box && box.querySelector('video');
+          if (!v) return;
+          v.src = x.dataset.src;
+          if (x.dataset.poster) v.poster = x.dataset.poster; else v.removeAttribute('poster');
+          if (v.play) v.play().catch(() => {});
+        }, t('Trailers'));
+      } catch (err) { fail(err); }
+      S.steamBusy = Object.assign({}, S.steamBusy, { [appid]: null });
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'steam-achievements': {
+      const appid = String(el.dataset.appid || '');
+      if (!/^\d+$/.test(appid)) return;
+      S.steamBusy = Object.assign({}, S.steamBusy, { [appid]: 'achievements' });
+      if (S.view === 'settings') setSection('sources', false);
+      try {
+        const r = await invoke('steam_achievements', { appid: Number(appid) }) || {};
+        modal(`<h2>${esc(el.dataset.name || t('Achievements'))}</h2>` + steamAchievementsHtml(r), null, t('Achievements'));
+      } catch (err) { fail(err); }
+      S.steamBusy = Object.assign({}, S.steamBusy, { [appid]: null });
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
     case 'source-refresh':
       try {
         await invoke('source_refresh', { url: el.dataset.url || null });
@@ -11369,8 +11520,17 @@ function refreshList(which) {
   if (which === 'dq') { const h = $('.dhead h1'); if (h) h.textContent = S.q.trim() ? t('Search') : S.find.genre ? t(GENRES[S.find.genre]) : t('Catalog'); const c = $('.bigsearch .clear'); if (c) c.hidden = !S.q.trim(); const c2 = $('#dstick .clear'); if (c2) c2.hidden = !S.q.trim(); }
 }
 let qTimer, tileTimer;
+let steamQTimer;
 document.addEventListener('input', (e) => {
   const id = e.target.id;
+  // The local filter over the player's Steam games: redraws only this section, after a pause,
+  // and the field keeps its place (the section redraw morphs in place).
+  if (id === 'steam-games-q') {
+    S.steamGamesQ = e.target.value;
+    clearTimeout(steamQTimer);
+    steamQTimer = setTimeout(() => { if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }, 120);
+    return;
+  }
   // The Settings filter: sections whose name doesn't match leave the list (hidden tabs are
   // skipped by keyboard and pad focus on their own). The body stays on the section picked.
   if (id === 'set-f') {
