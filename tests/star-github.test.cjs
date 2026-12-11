@@ -73,7 +73,7 @@ test('Star on GitHub opens the repo and remembers it', async () => {
   api.paintStarCta();
   api.starOpen();
   await new Promise((ok) => setTimeout(ok, 0));
-  assert.deepEqual(calls.open, ['https://github.com/elripalda/RecompLauncher']);
+  assert.deepEqual(calls.open, ['https://github.com/sidihakim744-bot/RecompDeck']);
   assert.ok(calls.saved.some((p) => p.star_done));
   assert.equal(box.hidden, true);
 });
