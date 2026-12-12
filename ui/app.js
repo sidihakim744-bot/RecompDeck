@@ -1518,13 +1518,73 @@ function progLabel(j) {
   if (j.phase === 'clone') return [t('Getting its project files'), ''];
   return [tf('{done} of {total}', { done: fmtB(j.done), total: fmtB(j.total) }), j.speed ? tf('{speed}/s', { speed: fmtB(j.speed) }) : ''];
 }
+// One install as its parts: the recomp's download, its original game's download (only while
+// that job exists), and the unpacking after the recomp's bytes. Each part says how far it is,
+// whether it is done, whether nothing is known yet (no total: the bar shows it empty rather
+// than inventing a share), and its width weight. Widths follow the known download sizes, so
+// the part that is most of the bytes takes most of the bar; a part with no known size
+// (unpacking, or a total that has not come in) takes the average of the sized ones, or an
+// equal share when none is known — a fixed stand-in, never a guess at bytes. A recomp job
+// gone beside a live twin reads as done: jobs run one after the other, so the recomp finished
+// before its original game started.
+function installSegments(recompJob, twinJob) {
+  if (!recompJob && !twinJob) return [];
+  const POST = ['verify', 'unpack', 'place', 'swap', 'settings', 'tidy', 'installing'];
+  const past = (j) => !!j && (POST.includes(j.phase) || POST.includes(j.step));
+  const fillOf = (j) => (past(j) ? 100 : pct(j));
+  const segs = [{ key: 'recomp', pct: recompJob ? fillOf(recompJob) : 100, known: !!(recompJob && recompJob.total), weight: recompJob && recompJob.total ? recompJob.total : 0 }];
+  if (twinJob) segs.push({ key: 'original', pct: fillOf(twinJob), known: !!twinJob.total, weight: twinJob.total ? twinJob.total : 0 });
+  segs.push({ key: 'unpack', pct: !recompJob || past(recompJob) ? 100 : 0, known: false, weight: 0 });
+  const sized = segs.filter((s) => s.weight > 0);
+  const share = sized.length ? sized.reduce((n, s) => n + s.weight, 0) / sized.length : 1;
+  for (const s of segs) {
+    if (!s.weight) s.weight = share;
+    s.done = s.pct >= 100;
+    s.indet = !s.done && !s.known;
+  }
+  return segs;
+}
+// The original game downloaded for a recomp (S.twinOf: source id -> recomp id, set in
+// startSourceInstall when the copy is confirmed), or '' when none was.
+const srcTwinId = (recompId) => Object.keys(S.twinOf || {}).find((s) => S.twinOf[s] === recompId) || '';
+const segJobOf = (id) => S.jobs[id] || (S.paused || {})[id] || null;
+// The recomp a grouped install is anchored on: a source game downloaded for a recomp shows
+// its recomp's bar, everything else anchors on itself.
+const segAnchorOf = (id) => (S.twinOf || {})[id] || id;
+// Which job of a grouped install is speaking: the recomp's while it is here (a queued recomp
+// is not speaking yet), else the original game's.
+function segSpeakId(id) {
+  const anchor = segAnchorOf(id);
+  const rj = segJobOf(anchor);
+  if (rj && rj.phase !== 'queued') return anchor;
+  const twinId = srcTwinId(anchor);
+  return twinId && segJobOf(twinId) ? twinId : anchor;
+}
+function segWord(k) {
+  return t({ recomp: 'Recomp', original: 'Original Game', unpack: 'Unpack & Set Up' }[k] || k);
+}
+// One install's segmented track (see installSegments): a segment per part, sized by the bytes,
+// with the gaps between segments showing. The words beside it still say the phase and step;
+// this label is for a screen reader.
+function segInnerHTML(segs) {
+  return segs.map((s) => `<span class="seg${s.done ? ' done' : ''}${s.indet ? ' indet' : ''}" style="flex:${s.weight} 1 0"><i data-seg="${esc(s.key)}" style="width:${s.pct}%"></i></span>`).join('');
+}
+function segTrackHTML(segs) {
+  const label = segs.map((s) => `${segWord(s.key)} ${s.pct}%`).join(' · ');
+  const busy = segs.every((s) => s.indet);
+  return `<div class="track segs${busy ? ' busy' : ''}" role="img" aria-label="${esc(label)}">${segInnerHTML(segs)}</div>`;
+}
 function progress(id) {
-  const j = S.jobs[id] || (S.paused || {})[id];
+  const anchor = segAnchorOf(id);
+  const twinId = srcTwinId(anchor);
+  const segs = installSegments(segJobOf(anchor), twinId ? segJobOf(twinId) : null);
+  const j = segJobOf(segSpeakId(anchor)) || segJobOf(id);
   const [l, r] = progLabel(j);
   const busy = !j || (j.phase !== 'download' && j.phase !== 'paused') || !j.total;
   // A backup that takes too long can be skipped: the update goes on without it.
   const right = j && j.phase === 'backup' ? `<button type="button" class="link-btn" data-act="skip-backup">${esc(t('Skip'))}</button>` : esc(r);
-  return `<div class="prog" data-prog="${esc(id)}"><div class="track${busy ? ' busy' : ''}"><i style="width:${pct(j)}%"></i></div><div class="lbl"><span>${esc(l)}</span><span>${right}</span></div></div>`;
+  const track = segs.length ? segTrackHTML(segs) : `<div class="track${busy ? ' busy' : ''}"><i style="width:${pct(j)}%"></i></div>`;
+  return `<div class="prog" data-prog="${esc(anchor)}">${track}<div class="lbl"><span>${esc(l)}</span><span>${right}</span></div></div>`;
 }
 
 const HEART = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FF5E7A" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.5 1.2 4.4 2.6.9-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>';
@@ -5452,10 +5512,12 @@ function dlLine(id) {
   if (left) parts.push(tf('{time} left', { time: took(Math.max(1, Math.round(left))) }));
   return [what].concat(parts.map(esc)).join(' · ');
 }
-// Only that line changes while a download runs; the bar is paintProgress's.
+// Only that line changes while a download runs; the bar is paintProgress's. A grouped
+// install's line is anchored on its recomp and follows whichever job is speaking.
 function paintDlLine(id) {
-  const el = document.querySelector(`[data-dl-phase="${CSS.escape(id)}"]`);
-  if (el) el.innerHTML = dlLine(id);
+  const anchor = segAnchorOf(id);
+  const el = document.querySelector(`[data-dl-phase="${CSS.escape(anchor)}"]`) || document.querySelector(`[data-dl-phase="${CSS.escape(id)}"]`);
+  if (el) el.innerHTML = dlLine(segSpeakId(el.dataset.dlPhase));
 }
 // A build right after an update (#429's Build Again After Updates) on Downloads: how far its
 // setup step is, from the builder's own progress (0 while it's still reading the copy).
@@ -5670,9 +5732,16 @@ function pageDownloads() {
   const pillOf = (id, tag) => (tag ? scanPill({ id, tag, update: true }) : '');
   const nameLine = (id, tag) => `<div class="dl-name"><b>${esc(appOf(id).name)}</b>${pillOf(id, tag)}</div>`;
   const nextTag = (id) => (S.library[id] ? S.updates[id] : '');
-  const movingRow = (id) => { const held = !S.jobs[id];
-    const two = held ? `<button type="button" class="btn main sm" data-act="dl-resume" data-id="${esc(id)}">${esc(t('Resume'))}</button>` : canPause(id) ? `<button type="button" class="btn sm" data-act="dl-pause" data-id="${esc(id)}">${esc(t('Pause'))}</button>` : '';
-    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id))}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(id)}</span>${progress(id)}</div>${two}${xBtn(id)}</div>`; };
+  // One moving row, for one job — or, with twinId, for a recomp and the original game
+  // downloaded for it together: every linked job still here keeps its Pause/Resume and its
+  // cross, so grouping a row never loses an action.
+  const movingRow = (id, twinId = '') => {
+    const actsFor = (jid) => {
+      const two = !S.jobs[jid] ? `<button type="button" class="btn main sm" data-act="dl-resume" data-id="${esc(jid)}">${esc(t('Resume'))}</button>` : canPause(jid) ? `<button type="button" class="btn sm" data-act="dl-pause" data-id="${esc(jid)}">${esc(t('Pause'))}</button>` : '';
+      return `${two}${xBtn(jid)}`;
+    };
+    const two = [id, twinId].filter((jid) => jid && segJobOf(jid)).map(actsFor).join('');
+    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id))}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(segSpeakId(id))}</span>${progress(id)}</div>${two}</div>`; };
   // A build for an update has the pill of the version it builds; a first Easy Setup has none.
   const buildTag = (id) => (id === S.building || updateBuildDue(id) ? (S.library[id] || {}).tag : '');
   // Only a build that has sent its first step has Open: before that (waiting its turn, or a build
@@ -5690,7 +5759,22 @@ function pageDownloads() {
   // A queued game whose build is already running (started from its page) shows as building.
   const building = buildsNow();
   const buildWaiting = S.buildQ.filter((id) => !S.jobs[id] && !building.includes(id));
-  const dlRows = act.filter((id) => !waits(id)).map(movingRow).concat(building.map(buildRow), act.filter(waits).map(waitingRow), buildWaiting.map((id) => quietRow(id, esc(t('Waiting to build')), 'build-cancel'))).join('');
+  // A recomp and the original game downloaded for it are one install: one moving row while
+  // either job is here, anchored on the recomp even after its own job finished. Waiting,
+  // build and plugin rows are not regrouped, so a twin still waiting keeps its quiet row and
+  // a moving twin of a waiting recomp stands alone here.
+  const movingRows = [];
+  const seenDl = new Set();
+  for (const id of act) {
+    if (waits(id) || seenDl.has(id)) continue;
+    const recompId = (S.twinOf || {})[id] || id;
+    if (recompId !== id && waits(recompId)) { seenDl.add(id); movingRows.push(movingRow(id)); continue; }
+    const linked = srcTwinId(recompId);
+    const twinId = recompId !== id ? id : linked && act.includes(linked) && !waits(linked) ? linked : '';
+    seenDl.add(id); seenDl.add(recompId); if (twinId) seenDl.add(twinId);
+    movingRows.push(movingRow(recompId, twinId));
+  }
+  const dlRows = movingRows.concat(building.map(buildRow), act.filter(waits).map(waitingRow), buildWaiting.map((id) => quietRow(id, esc(t('Waiting to build')), 'build-cancel'))).join('');
   const dlCount = act.length + building.length + buildWaiting.length;
   const pauseBtn = Object.keys(S.jobs).some(canPause) ? `<button type="button" class="btn sm" data-act="dl-pause-all">${esc(t('Pause all'))}</button>` : '';
   const upRows = ups.map((id) => { const a = appOf(id);
@@ -6908,14 +6992,42 @@ function back() {
   out.oncancel = swap;
 }
 
-// Only the progress bars move during a download; the rest of the page stays put.
+// Only the progress bars move during a download; the rest of the page stays put. A grouped
+// install's bar is anchored on its recomp, so a tick for the original game's job paints the
+// recomp's bar too: the fills move by segment (data-seg), and the track is only rebuilt when
+// a segment comes or goes (a job starting or ending beside the other).
 function paintProgress(id) {
   const j = S.jobs[id];
-  for (const el of $$(`[data-prog="${CSS.escape(id)}"]`)) {
-    const [l, r] = progLabel(j), tr = $('.track', el);
-    tr.classList.toggle('busy', !j || j.phase !== 'download' || !j.total);
-    $('i', tr).style.width = pct(j) + '%';
-    const s = $$('.lbl span', el); s[0].textContent = l; s[1].textContent = r;
+  const els = new Set([...$$(`[data-prog="${CSS.escape(segAnchorOf(id))}"]`), ...$$(`[data-prog="${CSS.escape(id)}"]`)]);
+  for (const el of els) {
+    const recompId = el.dataset.prog;
+    const twinId = srcTwinId(recompId);
+    const segs = installSegments(segJobOf(recompId), twinId ? segJobOf(twinId) : null);
+    const tr = $('.track', el);
+    if (!tr) continue;
+    if (segs.length && tr.classList.contains('segs')) {
+      const have = $$('i[data-seg]', tr).map((n) => n.dataset.seg).join(',');
+      if (have !== segs.map((s) => s.key).join(',')) tr.innerHTML = segInnerHTML(segs);
+      for (const s of segs) {
+        const fill = $(`i[data-seg="${s.key}"]`, tr);
+        if (!fill) continue;
+        fill.style.width = s.pct + '%';
+        const wrap = fill.parentElement;
+        wrap.classList.toggle('done', s.done);
+        wrap.classList.toggle('indet', s.indet);
+        wrap.style.flex = `${s.weight} 1 0`;
+      }
+      tr.classList.toggle('busy', segs.every((s) => s.indet));
+      tr.setAttribute('aria-label', segs.map((s) => `${segWord(s.key)} ${s.pct}%`).join(' · '));
+    } else {
+      const dj = segJobOf(segSpeakId(recompId)) || j;
+      tr.classList.toggle('busy', !dj || dj.phase !== 'download' || !dj.total);
+      const fill = $('i', tr);
+      if (fill) fill.style.width = pct(dj) + '%';
+    }
+    const [l, r] = progLabel(segJobOf(segSpeakId(recompId)) || j);
+    const s = $$('.lbl span', el);
+    if (s.length > 1) { s[0].textContent = l; s[1].textContent = r; }
   }
   for (const el of $$(`[data-prog-bar="${CSS.escape(id)}"]`)) el.style.width = pct(j) + '%';
 }
@@ -8635,6 +8747,10 @@ async function sourceCandidates(id) {
 // A source title that looks like the original game: the player confirms which copy to download.
 // Its files are checked afterwards against the recomp manifest, or picked by hand if there is
 // nothing to check by. No candidate is not a failed recomp: Easy Setup can still be used.
+// Every candidate is confirmed, even a perfect score: the core sends a name score (the share of
+// the shorter name's words the other has, so 100 can still be a subset, a GOTY edition say) and
+// which of the recomp's names matched, but no exact-match flag — and a name alone never starts
+// downloading the original game without the player saying which copy it is.
 async function offerSourceTwin(id) {
   const a = byId(id);
   if (!a || a.source) return false;
@@ -8650,7 +8766,7 @@ async function offerSourceTwin(id) {
   buttons.push({ label: t('Not Now'), v: null });
   const picked = await ask(t('Download'), '', buttons);
   if (!picked) return false;
-  await startSourceInstall(picked);
+  await startSourceInstall(picked, id);
   return true;
 }
 
@@ -8682,7 +8798,7 @@ function pickSourceOption(opts) {
 
 // A game from a download source: which download (each lists the sites it's on), then the usual
 // job and progress, installing from that link instead of a release.
-async function startSourceInstall(id) {
+async function startSourceInstall(id, recompId) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
@@ -8691,6 +8807,8 @@ async function startSourceInstall(id) {
   const pick = best.index;
   const sites = (best.hosts || []).map((h) => h.host).join(', ');
   if (sites) toast(tf('Downloading from {sites}.', { sites }));
+  // The recomp this copy was confirmed for, so Downloads can group the two jobs on one line.
+  if (recompId && recompId !== id) (S.twinOf = S.twinOf || {})[id] = recompId;
   dlArgs(id, { id, srcOption: pick });
   S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
   // The copy being downloaded is no longer an offer: the note on the recomp's page is asked for

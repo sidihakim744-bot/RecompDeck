@@ -121,6 +121,7 @@ const CATALOG = {
   lostodyssey: { name: 'Lost Odyssey', repo: 'freefrank/LostOdysseyRecomp' },
   odyssey: { name: 'Odyssey Recomp', repo: 'aboood40091/odyssey' },
   mine: { name: 'Mine', repo: 'me/mine' },
+  srcgame: { name: 'Original Game Copy', source: 'One' },
 };
 
 // The desktop Downloads page, drawn for real with plain stand-ins for its helpers.
@@ -132,8 +133,8 @@ function desktopPage(hist, library, more = {}) {
     pct: () => 0, DOWN: '', dlLine: (id) => `line of ${id}`, dlTarget: () => 'Update to v2', buildLine: () => 'Building the game · 3%', buildPct: () => 3,
     updateBuildDue: (id) => (more.due || []).includes(id),
   });
-  const consts = ['INFO_I', 'BUILT_I', 'BUILT_TIP', 'OPEN_I', 'CHEV_D', 'XS', 'when', 'clockOf', 'canPause'].map(topConst).join('\n');
-  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
+  const consts = ['INFO_I', 'BUILT_I', 'BUILT_TIP', 'OPEN_I', 'CHEV_D', 'XS', 'when', 'clockOf', 'canPause', 'srcTwinId', 'segJobOf', 'segAnchorOf'].map(topConst).join('\n');
+  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segSpeakId') + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
   vm.runInContext(code, c);
   return c.pageDownloads();
 }
@@ -298,6 +299,53 @@ test('the build comes after the downloads that are moving and before the ones wa
   const html = desktopPage([], {}, { jobs: MOVING, building: 'odyssey2' });
   const order = [...html.matchAll(/data-act="(?:cancel|build-cancel)" data-id="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(order, ['lostodyssey', 'odyssey2', 'odyssey', 'mine']);
+});
+
+// A recomp and the original game downloaded for it (S.twinOf) are one install on Downloads:
+// one moving row anchored on the recomp, each linked job keeping its own buttons.
+const TWIN_JOBS = {
+  lostodyssey: { id: 'lostodyssey', phase: 'download', done: 50, total: 100 },
+  srcgame: { id: 'srcgame', phase: 'download', done: 25, total: 100 },
+};
+
+test('a recomp and its original game moving together are one Downloads row, with both jobs\' buttons', () => {
+  const html = desktopPage([], {}, { jobs: TWIN_JOBS, twinOf: { srcgame: 'lostodyssey' } });
+  assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
+  assert.match(html, /<div class="dl-name"><b>Lost Odyssey<\/b><\/div><span class="dl-phase" data-dl-phase="lostodyssey">line of lostodyssey<\/span>/);
+  assert.doesNotMatch(html, /data-dl-phase="srcgame"/);
+  assert.match(html, /data-act="dl-pause" data-id="lostodyssey"/);
+  assert.match(html, /data-act="dl-pause" data-id="srcgame"/);
+  assert.equal(html.match(/data-act="cancel" data-id="lostodyssey"/g).length, 1);
+  assert.equal(html.match(/data-act="cancel" data-id="srcgame"/g).length, 1);
+});
+
+test('when the recomp job is gone, the grouped row stays anchored on it and its line describes the original game', () => {
+  const html = desktopPage([], {}, { jobs: { srcgame: TWIN_JOBS.srcgame }, twinOf: { srcgame: 'lostodyssey' } });
+  assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
+  assert.match(html, /<div class="dl-name"><b>Lost Odyssey<\/b><\/div><span class="dl-phase" data-dl-phase="lostodyssey">line of srcgame<\/span>/);
+  assert.equal(html.match(/data-prog="lostodyssey"/g).length, 1);
+  assert.match(html, /data-act="dl-pause" data-id="srcgame"/);
+  assert.equal(html.match(/data-act="cancel" data-id="srcgame"/g).length, 1);
+  assert.doesNotMatch(html, /data-act="dl-pause" data-id="lostodyssey"/);
+  assert.doesNotMatch(html, /data-act="cancel" data-id="lostodyssey"/);
+});
+
+test('a paused recomp beside its moving original game keeps Resume on the grouped row', () => {
+  const html = desktopPage([], {}, { jobs: { srcgame: TWIN_JOBS.srcgame }, paused: { lostodyssey: { phase: 'paused', done: 50, total: 100 } }, twinOf: { srcgame: 'lostodyssey' } });
+  assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
+  assert.match(html, /data-act="dl-resume" data-id="lostodyssey"/);
+  assert.match(html, /data-act="dl-pause" data-id="srcgame"/);
+  assert.equal(html.match(/data-act="cancel" data-id="lostodyssey"/g).length, 1);
+  assert.equal(html.match(/data-act="cancel" data-id="srcgame"/g).length, 1);
+});
+
+test('an original game still waiting is not regrouped: it keeps its quiet row', () => {
+  const jobs = { lostodyssey: TWIN_JOBS.lostodyssey, srcgame: { id: 'srcgame', phase: 'queued' } };
+  const html = desktopPage([], {}, { jobs, twinOf: { srcgame: 'lostodyssey' } });
+  assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
+  assert.match(html, /<b>Original Game Copy<\/b>/);
+  assert.match(html, /<span class="dl-state">Queued<\/span>/);
+  assert.equal(html.match(/data-act="cancel" data-id="srcgame"/g).length, 1);
 });
 
 test('a game queued to build says it waits to build', () => {

@@ -652,6 +652,15 @@ button.prog.su-prog:focus-visible,.prog.su-prog:focus-visible{outline:2px solid 
 .prog .track i{display:block;height:100%;background:var(--cyan);transition:width .2s}
 .prog .track.busy i{width:35%!important;animation:busy 1.1s ease-in-out infinite alternate}
 @keyframes busy{from{transform:translateX(-10%)}to{transform:translateX(200%)}}
+/* A grouped install's segmented track: one segment per part, sized by the bytes, the gaps
+   between segments showing what is behind the track. Done fills its segment; a part with
+   nothing known yet (indet) stays empty rather than showing a share nobody knows. While
+   every part is indet the track carries the busy animation above, so the empty segments
+   slide like the old single bar did. */
+.prog .track.segs{display:flex;gap:2px;background:none}
+.prog .seg{flex:1 1 0;min-width:0;height:100%;border-radius:99px;background:var(--fill3);overflow:hidden}
+.prog .seg.done>i{background:var(--cyan)}
+.prog .seg.indet>i{background:transparent}
 .prog .lbl{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);gap:12px}
 .mods{display:flex;flex-direction:column}
 .mod{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
