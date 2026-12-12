@@ -319,6 +319,17 @@ test('a recomp and its original game moving together are one Downloads row, with
   assert.equal(html.match(/data-act="cancel" data-id="srcgame"/g).length, 1);
 });
 
+test('the Downloads count is the rows shown: a regrouped pair counts once', () => {
+  const html = desktopPage([], {}, { jobs: TWIN_JOBS, twinOf: { srcgame: 'lostodyssey' } });
+  assert.match(html, /<h2>Downloading<span class="dl-n">1<\/span><\/h2>/);
+});
+
+test('a regrouped pair with its original still waiting counts both rows', () => {
+  const jobs = { lostodyssey: TWIN_JOBS.lostodyssey, srcgame: { id: 'srcgame', phase: 'queued' } };
+  const html = desktopPage([], {}, { jobs, twinOf: { srcgame: 'lostodyssey' } });
+  assert.match(html, /<h2>Downloading<span class="dl-n">2<\/span><\/h2>/);
+});
+
 test('when the recomp job is gone, the grouped row stays anchored on it and its line describes the original game', () => {
   const html = desktopPage([], {}, { jobs: { srcgame: TWIN_JOBS.srcgame }, twinOf: { srcgame: 'lostodyssey' } });
   assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
