@@ -3771,3 +3771,59 @@ body.anb-fixed #anbar.anb-phone{padding-right:46px}
   .side{padding-right:118px}
   #brand .mk{width:32px;height:32px}
 }
+
+/* ---- Home: an editorial hero and bigger shelf covers ---- */
+.slider{height:clamp(420px,44vw,640px)}
+.sl-in{left:56px;bottom:60px;right:40%}
+.sl-in h2{font-size:clamp(38px,4vw,62px)}
+.sl-logo{height:clamp(90px,12vw,200px)}
+.sl-in p{font-size:17.5px;-webkit-line-clamp:3}
+.sl-cover{right:56px;bottom:60px;width:clamp(180px,15vw,252px)}
+.sl-ui{top:auto;left:56px;bottom:20px;gap:8px;align-items:center}
+.sl-ui .dot{width:44px;height:6px;border-radius:3px;background:rgba(244,248,252,.3)}
+.sl-ui .dot::after{inset:-14px -4px}
+.sl-ui .dot.on{width:72px;background:var(--cyan)}
+.sl-pos{margin-left:10px;font:700 13px/1 Figtree,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.85)}
+.sl-arrows button{width:48px;height:48px}
+.shelf{gap:18px}
+.shelf-h h2{font-size:28px}
+.shelf-h p{font-size:15px}
+@media (max-width:1100px){
+  .sl-in{left:28px;right:28px;bottom:88px}
+  .sl-cover{width:150px;right:28px;bottom:88px}
+  .sl-ui{left:28px}
+}
+@media (max-width:760px){.sl-cover{display:none}}
+
+/* ---- Catalog: one wide search, then a controls bar of rows ---- */
+.dhead h1{font-size:52px}
+.dhead p{font-size:17px;max-width:760px}
+.bigsearch{width:min(880px,100%)}
+.bigsearch input{height:62px;font-size:18px;padding-left:60px}
+.bigsearch>svg{top:21px;left:24px;width:22px;height:22px}
+.bigsearch .clear{top:13px;right:14px;width:38px;height:38px}
+.dctl.rows.disc-bar{padding:16px 18px;gap:14px;border-radius:var(--r-l)}
+.dctl.rows.disc-bar>.grp{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:0;min-height:0;padding:0}
+.dctl.rows.disc-bar>.grp+.grp{border-top:1px solid var(--line);padding-top:14px}
+.dctl.rows.disc-bar .dc-lab{width:auto;padding:0;font-size:12.5px}
+.dctl.rows.disc-bar .dc-lab.dc-sort{margin-left:18px}
+.dctl.rows.disc-bar .seg.big button{height:42px;padding:0 18px;font-size:15px}
+.dctl.rows.disc-bar .pill-sel,.dctl.rows.disc-bar .toggle{flex:0 1 auto;width:auto;height:48px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--fill)}
+.dctl.rows.disc-bar .pill-sel{padding-left:16px}
+.dctl.rows.disc-bar .pill-sel .drop{height:46px}
+.dctl.rows.disc-bar .toggle{border-radius:var(--r-m);padding:0 14px 0 16px}
+.dctl.rows.disc-bar .toggle .switch{margin-left:10px}
+.dctl.rows.disc-bar .pill-sel:hover,.dctl.rows.disc-bar .toggle:hover{background:var(--fill2)}
+.count-line{font-size:16px;text-align:left}
+@media (max-width:1100px){.dhead h1{font-size:40px}.dctl.rows.disc-bar .pill-sel,.dctl.rows.disc-bar .toggle{flex:1 1 42%}}
+
+/* ---- Library: the search and actions get their own wide bar; filters read as one segmented row ---- */
+.lib-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;width:100%}
+.lib-bar .lib-search{flex:1 1 340px;min-width:0}
+.lib-bar .smallsearch input{height:50px;font-size:16px}
+.lib-seg{align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l);padding:8px;gap:6px}
+.lib-seg .chip{border-color:transparent;background:transparent;height:44px}
+.lib-seg .chip:hover{background:var(--fill2)}
+.lib-seg .chip.on{background:var(--ink);color:var(--bg)}
+.lib-seg .chip.main{background:var(--cyan);color:#04161b;border-color:transparent}
+@media (max-width:1100px){.lib-bar .lib-search{flex-basis:100%}}
