@@ -3936,3 +3936,85 @@ main.enter-game .gp-top,main.enter-game .tabs,main.enter-game .g-body{animation-
   main.enter .page>*,main.enter .grid>.tile,main.enter-soft .grid>.tile,main.enter-game .gp-hero>img{animation:none!important}
   .tile:hover .poster,.tile-b:focus-visible .poster,.tile:active .poster,.btn:active:not(:disabled),.chip:active{transform:none}
 }
+
+/* ============================================================================================
+   Archive system, part 2: shell and Home. The top bar gains the signal segment that runs
+   through the whole app; the selected section is a flat block with an amber foot rule. Home's
+   banner is a printed cover: warm shade over the art, a ghost slide number, the box art raised
+   against a registered amber frame, and shelf heads numbered like archive entries.
+   ============================================================================================ */
+.side::before{content:"";position:absolute;top:0;left:0;width:72px;height:3px;background:var(--cyan);z-index:3}
+.brand{position:relative}
+#brand .wm{font-stretch:125%;font-weight:850;font-size:20px;letter-spacing:-.04em}
+#brand .wm b{color:var(--cyan)}
+.nav{transition:background var(--dur-press) ease,color var(--dur-press) ease,box-shadow var(--dur-open) ease}
+.nav:hover{background:var(--fill2)}
+.nav.on{background:var(--card2);box-shadow:inset 0 -3px 0 var(--cyan)}
+.nav.on svg{color:var(--cyan)}
+.nav .n{border-radius:var(--r-xs)}
+.nav .n:not(:empty){background:var(--cyan);color:var(--acc-ink);border-radius:var(--r-xs);padding:1px 5px;font-variant-numeric:tabular-nums}
+.side:is(.mini,.auto) .nav .n:not(:empty){border-radius:var(--r-xs)}
+.pin .th{border-radius:var(--r-s)}
+.pin.on .th{box-shadow:0 0 0 2px var(--cyan)}
+.topbar.solid{background:rgba(13,11,9,.88);border-bottom-color:var(--line2)}
+body.light .topbar.solid{background:rgba(247,242,231,.9)}
+.win button{border-radius:var(--r-s);transition:background var(--dur-press) ease,color var(--dur-press) ease}
+.win button:hover{background:var(--fill2)}
+.offline-pill,.upd-pill{border-radius:var(--r-s)}
+.upd-pill{background:var(--cyan);color:var(--acc-ink)}
+.offline-pill{background:rgba(232,184,75,.14);border-color:rgba(232,184,75,.45);color:var(--ink)}
+body.light .offline-pill{color:#856000}
+/* Home banner */
+.slider{border:1px solid var(--line2);border-radius:var(--r-l);box-shadow:0 28px 56px -32px rgba(0,0,0,.85)}
+.slide{transition:opacity 220ms ease,visibility 0s 220ms}
+.slide.on{transition:opacity 220ms ease}
+.slide>.bg{transform:scale(1.015);transition:transform 1200ms ease}
+.slide.on>.bg{transform:scale(1)}
+.slide::after{background:var(--noise),linear-gradient(90deg,rgba(12,10,8,.92) 0%,rgba(12,10,8,.62) 44%,rgba(12,10,8,.08) 78%),linear-gradient(0deg,rgba(12,10,8,.78),transparent 55%)}
+body.oled .slide::after{background:var(--noise),linear-gradient(90deg,rgba(0,0,0,.94) 0%,rgba(0,0,0,.66) 44%,rgba(0,0,0,.05) 78%),linear-gradient(0deg,rgba(0,0,0,.82),transparent 55%)}
+.slider{counter-reset:sl}
+.slide::before{counter-increment:sl;content:counter(sl,decimal-leading-zero);position:absolute;z-index:1;top:70px;right:44px;font:850 58px/1 Archivo,sans-serif;font-stretch:125%;letter-spacing:-.03em;color:transparent;-webkit-text-stroke:1px rgba(243,234,211,.38);pointer-events:none}
+body.light .slide::before{-webkit-text-stroke-color:rgba(247,240,221,.4)}
+.sl-in{left:56px;bottom:58px;right:42%}
+.sl-in h2{font-stretch:125%;font-weight:850;font-size:clamp(36px,4vw,60px);line-height:.98;letter-spacing:-.035em}
+.sl-in p{color:#E9E0C8;font-size:16.5px}
+.sl-kind{color:#EFE6CF}
+.sl-kind b{color:var(--k,var(--cyan))}
+.sl-live::after{animation-duration:2.4s}
+.sl-cover{right:64px;bottom:84px;width:clamp(170px,14vw,232px);border-radius:var(--r-m);box-shadow:0 30px 54px -22px rgba(0,0,0,.9)}
+.sl-cover::before{content:"";position:absolute;inset:-11px;border:1px solid rgba(232,184,75,.75);border-radius:var(--r-m);pointer-events:none}
+.slide.on .sl-cover{animation-name:coverIn}
+@keyframes coverIn{from{opacity:0;transform:translateY(14px)}}
+.sl-ui{left:56px;bottom:22px;top:auto}
+.sl-ui .dot{width:26px;height:6px;border-radius:2px;background:rgba(243,234,211,.3);transition:width var(--dur-open) ease,background var(--dur-press) ease}
+.sl-ui .dot.on{width:54px;background:var(--cyan)}
+.sl-pos{font-variant-numeric:tabular-nums;color:#EFE6CF}
+.sl-arrows button{border-radius:var(--r-m);background:rgba(12,10,8,.55);border-color:rgba(243,234,211,.25);transition:background var(--dur-press) ease}
+.sl-arrows button:hover{background:rgba(12,10,8,.8)}
+.btn.glass{background:rgba(12,10,8,.62);border-color:rgba(243,234,211,.28);backdrop-filter:blur(12px);border-radius:var(--r-m)}
+.btn.glass:hover{background:rgba(12,10,8,.82)}
+body.light .slide .btn.glass,body.light .gp-hero .btn.glass{background:rgba(12,10,8,.66);color:#F7F0DD;border-color:rgba(243,234,211,.3)}
+/* Shelves: numbered archive entries, one square amber mark and a rule under the head */
+.page{counter-reset:shelfidx}
+.shelf-h h2{counter-increment:shelfidx;font-stretch:118%;font-weight:850;font-size:27px;letter-spacing:-.025em;display:flex;align-items:baseline;min-width:0}
+.shelf-h h2::before{content:counter(shelfidx,decimal-leading-zero);flex:none;margin-right:14px;font:700 12px/1 Figtree,sans-serif;letter-spacing:.12em;color:var(--cyan);font-variant-numeric:tabular-nums;transform:translateY(-3px)}
+.shelf-h{gap:18px}
+.shelf-h p{color:var(--muted);max-width:640px}
+.pager .ar{border-radius:var(--r-m);background:var(--card);transition:background var(--dur-press) ease,border-color var(--dur-press) ease,opacity var(--dur-press) ease}
+.pager .ar:hover:not(:disabled){background:var(--card2);border-color:var(--line3)}
+.pager .see{border-radius:var(--r-m);color:var(--cyan);transition:background var(--dur-press) ease,color var(--dur-press) ease}
+.track{transition:transform 220ms var(--ease)}
+@media (prefers-reduced-motion:reduce){.track{transition:none}.slide>.bg{transition:none}}
+.callout{border-radius:var(--r-l);background:var(--card);border:1px solid var(--line2)}
+.callout .ic{border-radius:var(--r-m);background:rgba(232,184,75,.14);color:var(--cyan)}
+body.light .callout .ic{background:rgba(133,96,0,.12)}
+.news{border-radius:var(--r-l);transition:background var(--dur-press) ease,border-color var(--dur-press) ease,transform var(--dur-open) ease}
+.news:hover{transform:translateY(-2px)}
+.news img,.news .ph{border-radius:var(--r-s)}
+@media (max-width:1100px){
+  .sl-in{left:28px;bottom:64px;right:28px}
+  .sl-cover{right:28px;bottom:76px;width:138px}
+  .sl-ui{left:28px}
+  .slide::before{top:64px;right:28px;font-size:42px}
+}
+@media (max-width:760px){.sl-cover{display:none}.slide::before{display:none}}
