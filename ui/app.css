@@ -3863,3 +3863,32 @@ body.light .gp-hero-in .gp-chips .tag{background:rgba(255,255,255,.7)}
   .tabs,.gp-includes{padding:0 24px}
   .g-body{padding-left:24px;padding-right:24px}
 }
+
+/* ---- Downloads: grouped cards with roomier rows ---- */
+.dl-page{max-width:1260px}
+.dl-page .head h1{font-size:44px}
+.dl-shelf{gap:14px}
+.dl-shelf .shelf-h h2{font-size:26px}
+.dl-shelf .shelf-h h2 .dl-n{font-size:15px;color:var(--dim);margin-left:10px}
+.dl-list{border-radius:var(--r-l)}
+.dl-row{gap:20px;padding:18px 22px;min-height:76px}
+.dl-row .cap{width:148px;height:72px;border-radius:var(--r-m)}
+.dl-row img,.dl-row .ph{width:52px;height:52px;border-radius:var(--r-m)}
+.dl-row .mid{gap:5px;min-width:0}
+.dl-row .mid b{font-size:17.5px}
+.dl-moving{background:var(--fill2)}
+.dl-day{font-size:16px}
+@media (max-width:900px){.dl-row .cap{width:104px;height:56px}}
+
+/* ---- Settings: sections as a horizontal bar that sticks under the top of the page ---- */
+.set-page{max-width:1320px}
+.set-wrap{display:flex;flex-direction:column;gap:24px}
+.set-nav{position:sticky;top:10px;flex-direction:row;gap:6px;max-height:none;overflow-x:auto;overflow-y:hidden;z-index:8;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l)}
+.set-tab{height:48px;padding:0 16px;border-radius:var(--r-m);font-size:15.5px}
+.set-body .switch{width:60px;height:34px}
+.set-body .switch::after{width:28px;height:28px}
+.set-body .switch[aria-checked=true]::after{transform:translateX(26px)}
+.set-body .toggle .switch{width:52px;height:30px}
+.set-body .toggle .switch::after{width:24px;height:24px}
+.set-body .toggle .switch[aria-checked=true]::after{transform:translateX(22px)}
+@media (max-width:1100px){.set-nav{top:8px}}
