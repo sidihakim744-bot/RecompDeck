@@ -96,7 +96,7 @@ input,select,textarea{font:inherit;color:var(--ink)}
 #collapse .arr{transition:transform .3s var(--ease);transform-origin:14.5px 12px}
 .side:is(.mini,.auto) #collapse .arr{transform:scaleX(-1)}
 
-.mainwrap{flex:1;min-width:0;position:relative;display:flex;flex-direction:column}
+.mainwrap{flex:1;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column}
 .topbar{position:absolute;top:calc(-1 * var(--shell-h));left:0;right:0;height:var(--shell-h);z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:6px;pointer-events:none}
 .topbar>*{pointer-events:auto}
 .topbar[data-tauri-drag-region]{pointer-events:auto}
