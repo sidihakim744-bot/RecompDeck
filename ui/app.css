@@ -4138,3 +4138,78 @@ body.light .gp-actionrow{box-shadow:0 16px 32px -20px rgba(33,26,16,.35)}
 body.light .src-note{border-color:rgba(133,96,0,.4)}
 @media (max-width:1100px){.gp-name h1{font-size:clamp(34px,8vw,48px)}.gp-acts .btn.big{min-width:0}}
 @media (prefers-reduced-motion:reduce){.tab-pill{transition:none}.tabs button:hover{box-shadow:none}}
+
+/* ============================================================================================
+   Archive system, part 5: Downloads, personal sources, Settings and setup. Moving downloads
+   get a flat amber wash (no stripe, no glow) and segmented progress in the signal colour;
+   ↑/↓ queue controls keep their place and size. A player's sources are numbered entries with
+   a square in their own colour. Settings' sticky bar reads like the shell's tab row.
+   ============================================================================================ */
+.dl-list{border-radius:var(--r-l);border-color:var(--line2)}
+.dl-row{transition:background-color var(--dur-press) ease}
+.dl-row:hover{background:var(--fill2)}
+.dl-moving{background:rgba(232,184,75,.055)}
+body.light .dl-moving{background:rgba(133,96,0,.06)}
+.dl-row .cap,.dl-row img,.dl-row .ph{border-radius:var(--r-s);box-shadow:inset 0 0 0 1px var(--line)}
+.dl-row .cap{border:1px solid var(--line)}
+.dl-row .btn.sq.sm{border-radius:var(--r-s)}
+.dl-row .mid b{font-family:Archivo,Figtree,sans-serif;font-stretch:106%;font-weight:750;letter-spacing:-.01em}
+.dl-phase{color:var(--muted)}
+.dl-time{font-variant-numeric:tabular-nums;color:var(--dim)}
+.dl-state{display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--fill);font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.dl-moving .prog .track{height:6px;border-radius:var(--r-xs);background:var(--fill3)}
+.dl-moving .prog .track i{background:var(--cyan)}
+.prog .track{border-radius:var(--r-xs)}
+.prog .track i{background:var(--cyan)}
+.prog .track.busy i{background:var(--cyan)}
+.dl-notes{border-radius:var(--r-s)}
+.scan-pill{border-radius:var(--r-s)}
+.stats>div{border-radius:var(--r-l);border-color:var(--line2)}
+.stats span{font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
+.stats b{font-family:Archivo,Figtree,sans-serif;font-stretch:112%;font-weight:850;font-size:21px;font-variant-numeric:tabular-nums}
+.dl-day{font-stretch:118%;font-weight:800}
+.dl-checkall .btn.busy svg{animation-duration:1.4s}
+/* Personal sources: numbered entries in the player's own order */
+.src-row{gap:18px}
+.src-row .k{flex:1 1 240px}
+.src-row .k b{display:flex;align-items:center;min-width:0}
+.src-idx{flex:none;margin-right:13px;font:850 13px/1 Archivo,sans-serif;font-stretch:112%;letter-spacing:.08em;color:var(--cyan);font-variant-numeric:tabular-nums}
+.src-dot{flex:none;width:10px;height:10px;margin-right:11px;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(12,10,8,.35)}
+.src-row.off .k{opacity:.55}
+.src-ctl{flex-wrap:wrap;justify-content:flex-end;gap:8px;min-width:0}
+.src-ctl .field.sm{width:158px;flex:none}
+.src-color{flex:none;width:44px;height:40px;padding:2px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--card2);cursor:pointer;transition:border-color var(--dur-press) ease}
+.src-color:hover{border-color:var(--line3)}
+.src-color::-webkit-color-swatch-wrapper{padding:2px}
+.src-color::-webkit-color-swatch{border:0;border-radius:5px}
+#src-url{flex:1 1 240px;min-width:0}
+.set-row .acts{min-width:0;flex-wrap:wrap}
+@media (max-width:900px){.src-ctl .field.sm{width:132px}.dl-row .dl-state{display:none}}
+/* Settings: the sticky section bar follows the shell's language */
+.set-nav{border-color:var(--line2);border-radius:var(--r-l);background:var(--card)}
+.set-tab{border-radius:var(--r-m);transition:background var(--dur-press) ease,color var(--dur-press) ease,box-shadow var(--dur-press) ease}
+.set-tab:hover{background:var(--fill2)}
+.set-tab.on{background:var(--card2);box-shadow:inset 0 -3px 0 var(--cyan)}
+.set-tab.on svg{color:var(--cyan)}
+.set-gh h3{font-stretch:118%;font-weight:850;font-size:21px;display:flex;align-items:center;min-width:0}
+.set-gh h3::before{content:"";flex:none;width:9px;height:9px;margin-right:12px;background:var(--cyan)}
+.set-sub{font-size:11.5px;letter-spacing:.16em;color:var(--dim)}
+.set-row .k span{color:var(--muted)}
+.set-row .k b{font-stretch:106%}
+/* Easy Setup and setup steps: flat stages, square step chips, square picks */
+.su-in{background:var(--card);border-radius:var(--r-l);overflow:hidden}
+.su-stage{background:var(--bg2);border-right-color:var(--line2)}
+.su-glow{opacity:.16}
+.su-x{border-radius:var(--r-m)}
+.su-x:hover{background:var(--fill2)}
+.pick{border-radius:var(--r-l);background:var(--card2);transition:border-color var(--dur-press) ease,background var(--dur-press) ease,transform var(--dur-open) ease}
+.pick:hover{border-color:rgba(232,184,75,.55);background:rgba(232,184,75,.05)}
+body.light .pick .fmt,body.light .ready .set-row .k .fmt{background:rgba(133,96,0,.09);border-color:rgba(133,96,0,.35)}
+.su-bar{border-radius:var(--r-xs)}
+.su-bar i{border-radius:var(--r-xs);transition:width 220ms ease}
+.su-ok{border-radius:var(--r-m)}
+.ss-rail .s{border-radius:var(--r-s)}
+.ss-rail .s i{border-radius:var(--r-s)}
+.ss-rail .s.now i{background:var(--cyan);color:var(--acc-ink)}
+.ss-cap{letter-spacing:.16em}
+@media (prefers-reduced-motion:reduce){.pick:hover{transform:none}.su-bar i{transition:none}}

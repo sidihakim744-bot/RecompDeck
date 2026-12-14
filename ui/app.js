@@ -6269,19 +6269,24 @@ function pageSettings() {
       }
       const age = (a) => (a == null ? t('not read yet') : a < 3600 ? tf('{n} min ago', { n: Math.max(1, Math.floor(a / 60)) }) : tf('{n} h ago', { n: Math.floor(a / 3600) }));
       const list = S.sources === null ? `<div class="set-row"><div class="k"><b>${esc(t('Reading your sources…'))}</b></div></div>`
-        : (S.sources || []).length ? S.sources.map((s, i) => row(s.label || s.url,
-            `${tf('{n} games', { n: s.games })} · ${age(s.age)}${s.enabled ? '' : ' · ' + t('Off')}`,
-            `<span class="set-ctl2 src-ctl">`
-            + `<input class="field sm" data-src-name="${esc(s.url)}" value="${esc(s.label || '')}" maxlength="40" placeholder="${esc(s.site || '')}" aria-label="${esc(t('Name'))}">`
-            + `<input type="color" class="src-color" data-src-color="${esc(s.url)}" value="${esc(s.color || '#34f2e8')}" aria-label="${esc(t('Colour'))}">`
-            + `<button type="button" class="btn sm" data-act="source-save" data-url="${esc(s.url)}">${esc(t('Save'))}</button>`
-            + `<button type="button" class="btn sm" data-act="source-toggle" data-url="${esc(s.url)}">${esc(s.enabled ? t('On') : t('Off'))}</button>`
-            + `<button type="button" class="btn sm" data-act="source-browse" data-url="${esc(s.url)}">${esc(t('Games'))}</button>`
-            + `<button type="button" class="btn sm" data-act="source-up" data-url="${esc(s.url)}"${i === 0 ? ' disabled' : ''} aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">↑</button>`
-            + `<button type="button" class="btn sm" data-act="source-down" data-url="${esc(s.url)}"${i === S.sources.length - 1 ? ' disabled' : ''} aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">↓</button>`
-            + `<button type="button" class="btn sm" data-act="source-refresh" data-url="${esc(s.url)}">${esc(t('Refresh'))}</button>`
-            + `<button type="button" class="btn sm" data-act="source-remove" data-url="${esc(s.url)}">${esc(t('Remove'))}</button>`
-            + `</span>`)).join('')
+        : (S.sources || []).length ? S.sources.map((s, i) => {
+            // One numbered entry per source (the player's own list, in their order), with a
+            // square in its chosen colour. Name, colour, order and on/off stay theirs to set.
+            const col = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#E8B84B';
+            const ctl = `<span class="set-ctl2 src-ctl">`
+              + `<input class="field sm" data-src-name="${esc(s.url)}" value="${esc(s.label || '')}" maxlength="40" placeholder="${esc(s.site || '')}" aria-label="${esc(t('Name'))}">`
+              + `<input type="color" class="src-color" data-src-color="${esc(s.url)}" value="${esc(col)}" aria-label="${esc(t('Colour'))}">`
+              + `<button type="button" class="btn sm" data-act="source-save" data-url="${esc(s.url)}">${esc(t('Save'))}</button>`
+              + `<button type="button" class="btn sm" data-act="source-toggle" data-url="${esc(s.url)}">${esc(s.enabled ? t('On') : t('Off'))}</button>`
+              + `<button type="button" class="btn sm" data-act="source-browse" data-url="${esc(s.url)}">${esc(t('Games'))}</button>`
+              + `<button type="button" class="btn sm" data-act="source-up" data-url="${esc(s.url)}"${i === 0 ? ' disabled' : ''} aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">↑</button>`
+              + `<button type="button" class="btn sm" data-act="source-down" data-url="${esc(s.url)}"${i === S.sources.length - 1 ? ' disabled' : ''} aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">↓</button>`
+              + `<button type="button" class="btn sm" data-act="source-refresh" data-url="${esc(s.url)}">${esc(t('Refresh'))}</button>`
+              + `<button type="button" class="btn sm" data-act="source-remove" data-url="${esc(s.url)}">${esc(t('Remove'))}</button>`
+              + `</span>`;
+            const sub = `${tf('{n} games', { n: s.games })} · ${age(s.age)}${s.enabled ? '' : ' · ' + t('Off')}`;
+            return `<div class="set-row src-row${s.enabled ? '' : ' off'}"><div class="k"><b><span class="src-idx" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><span class="src-dot" style="background:${esc(col)}" aria-hidden="true"></span>${esc(s.label || s.url)}</b><span>${esc(sub)}</span></div>${ctl}</div>`;
+          }).join('')
         : `<div class="set-row"><div class="k"><b>${esc(t('No source yet'))}</b><span>${esc(t('Add a list of games by its link, and its games show in the Catalog ready to install.'))}</span></div></div>`;
       // The optional debrid service: its name here, its key only in the app's own data folder.
       if (S.debrid === undefined) {
@@ -6322,7 +6327,7 @@ function pageSettings() {
       body = group(t('Appearance'), `<div class="set-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Theme'))}">${[['dark', t('Dark')], ['oled', t('OLED')], ['light', tc('Light|theme')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark') === k}" data-act="theme" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
         // Your own accent and corners, over the theme's.
         + row(t('Accent colour'), t('The one thing to do, links and highlights. Empty: the theme\'s own.'),
-          `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#34f2e8')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
+          `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
         + row(t('Corner roundness'), t('How round buttons, cards and panels are.'), `<div class="seg" role="radiogroup" aria-label="${esc(t('Corner roundness'))}">${[[4, t('Sharp')], [8, t('Normal')], [12, t('Round')]].map(([r, n]) => `<button type="button" role="radio" aria-checked="${(Number(ui.radius) || 12) === r}" data-act="radius" data-r="${r}">${esc(n)}</button>`).join('')}</div>`)
         + row(t('On game cards'), t('What each card shows besides its cover and name.'),
           `<span class="set-ctl2">${sw('source', cardOpts().source, t('The source badge'), 'card-opt')}${sw('status', cardOpts().status, t('Installed, update and soon badges'), 'card-opt')}</span>`)
