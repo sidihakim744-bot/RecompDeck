@@ -11,7 +11,7 @@
   /* RecompDeck's own look: the developer mark's ink, cream and gold instead of the site's
      midnight blue and cyan. */
   --bg:#0E1116;--bg2:#0A0D11;--side:#0A0D11;--card:#151A21;--card2:#1B2129;--card3:#232B35;
-  --ink:#F2EAD8;--muted:#B9B29F;--dim:#8E8878;
+  --ink:#F2EAD8;--muted:#B9B29F;--dim:#A39C8A;
   --cyan:#E8B84B;--blue:#8A6A2F;--warn:#f5b83d;--bad:#ff7a7a;--ai:#c9b6ff;
   --line:rgba(242,234,216,.08);--line2:rgba(242,234,216,.14);--line3:rgba(242,234,216,.24);
   --fill:rgba(242,234,216,.035);--fill2:rgba(242,234,216,.065);--fill3:rgba(242,234,216,.11);
@@ -23,15 +23,19 @@
      colours; the light theme has its own, the other way round. */
   --noise:url(img/noise.png);
   --r:12px;--r-xs:4px;--r-s:6px;--r-m:8px;--r-l:12px;--ease:cubic-bezier(.2,.8,.2,1);
-  --side-w:248px;
+  /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32) and the smallest comfortable press target. The
+     larger sizes below are the desktop refonte: same cream and gold, more air around everything. */
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
+  --touch:44px;
+  --side-w:276px;
 }
 body.oled{--bg:#000;--bg2:#000;--side:#000;--card:#0b0b0d;--card2:#131316;--card3:#1b1b1f}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden}
-body{font:500 15px/1.5 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;user-select:none;cursor:default}
+body{font:500 17px/1.55 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;user-select:none;cursor:default}
 h1,h2,h3{font-family:Archivo,Figtree,sans-serif;font-stretch:112%;letter-spacing:-.02em;margin:0;line-height:1.12}
-h1{font-size:32px;font-weight:800}h2{font-size:22px;font-weight:800}h3{font-size:17px;font-weight:700;font-stretch:106%;letter-spacing:-.01em}
+h1{font-size:36px;font-weight:800}h2{font-size:24px;font-weight:800}h3{font-size:19px;font-weight:700;font-stretch:106%;letter-spacing:-.01em}
 a{color:var(--cyan);text-decoration:none}a:hover{color:var(--ink)}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -2092,7 +2096,7 @@ body.tv-on .tile-size{display:none}
    Pictures with text over them (the Home slider, a game's header, the badges on covers) keep
    their dark look so the words stay readable. */
 body.light{--noise:url(img/noise-light.png);--paper:#F7F8FA;--bg:#ECEEF2;--bg2:#E3E6EB;--side:#E6E9EE;--card:var(--paper);--card2:#EFF1F4;--card3:#E3E7EC;
-  --ink:#0E1626;--muted:#465163;--dim:#5A6577;--cyan:#077570;--cyan-h:#055C58;--blue:#2A6AA5;
+  --ink:#0E1626;--muted:#465163;--dim:#4F5B6C;--cyan:#077570;--cyan-h:#055C58;--blue:#2A6AA5;
   --warn:#8A5A00;--bad:#B42318;--ai:#5B3FD1;--ok:#127A45;
   --line:rgba(14,22,38,.09);--line2:rgba(14,22,38,.15);--line3:rgba(14,22,38,.26);
   --fill:rgba(14,22,38,.035);--fill2:rgba(14,22,38,.06);--fill3:rgba(14,22,38,.1);
