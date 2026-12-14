@@ -1244,3 +1244,24 @@ body.light .tv-badge.soon{color:#1a1400}
 .tv-about-wm{display:block;font:800 30px/1 Archivo,sans-serif;letter-spacing:-.02em;color:var(--ink)}
 .tv-boot .word{height:auto;font:800 58px/1 Archivo,sans-serif;letter-spacing:-.02em;opacity:0;animation:rl-fade .9s ease 1s forwards}
 .tv-boot .word span{background:linear-gradient(180deg,#F0C868,#D8A63A);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* Refonte at reading distance: the same language as the desktop's larger scale — a thicker
+   focus ring so the picked thing is obvious from the sofa, and every word a step larger.
+   Sizes only; the fixed 1920x1080 stage and its margins stay as they are. */
+.tv-stage [data-f].f{box-shadow:0 0 0 6px var(--tvink,#F4F8FC),0 18px 44px rgba(0,0,0,.5),0 0 34px rgba(52,242,232,.42)!important}
+body.light .tv-stage [data-f].f{box-shadow:0 0 0 6px var(--acc),0 18px 44px rgba(14,22,38,.18),0 0 34px rgba(7,117,112,.3)!important}
+.tv-tab.f{box-shadow:0 0 0 5px var(--tvink,#F4F8FC),0 0 0 8px rgba(52,242,232,.55)!important}
+.tv-name{font-size:21px}
+.tv-sub{font-size:18px}
+.tv-kick{font-size:19px}
+.tv-meta{font-size:26px}
+.tv-head p{font-size:23px}
+.tv-tab{height:58px;font-size:22px}
+.tv-btn{height:78px;font-size:24px}
+.tv-chip{height:60px;font-size:21px}
+.tv-item{min-height:92px;font-size:23px}
+.tv-panel dt,.tv-panel dd{font-size:20px}
+.tv-about{font-size:22px}
+.tv-card .cap b{font-size:23px}
+.tv-card .cap span{font-size:18px}
+.tv-hints{font-size:21px}
