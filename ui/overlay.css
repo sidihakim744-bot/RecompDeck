@@ -3,27 +3,31 @@
 @font-face{font-family:Figtree;font-weight:500;src:url(fonts/figtree-500.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:600;src:url(fonts/figtree-600.woff2) format("woff2")}
 @font-face{font-family:Figtree;font-weight:700;src:url(fonts/figtree-700.woff2) format("woff2")}
+/* The in-game quick menu in the archive look: warm ink panel, the signal segment on its top
+   edge, square keys, and a focused row picked out by a flat amber ring instead of a glow. */
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
-body{font:500 20px/1.4 Figtree,system-ui,sans-serif;color:#F4F8FC}
-.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:url(img/noise.png),linear-gradient(90deg,rgba(5,8,13,.55) 0%,rgba(5,8,13,.25) 40%,rgba(5,8,13,.08) 100%);opacity:0;transition:opacity .18s ease}
+body{font:500 20px/1.4 Figtree,system-ui,sans-serif;color:#F7F0DD}
+.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:url(img/noise.png),linear-gradient(90deg,rgba(12,10,8,.55) 0%,rgba(12,10,8,.25) 40%,rgba(12,10,8,.08) 100%);opacity:0;transition:opacity .18s ease}
 .stage.in{opacity:1}
-.panel{position:absolute;left:0;top:0;bottom:0;width:600px;box-sizing:border-box;padding:56px 48px 40px;display:flex;flex-direction:column;gap:28px;background:rgba(9,14,24,.92);border-right:1px solid rgba(244,248,252,.14);box-shadow:30px 0 80px rgba(0,0,0,.45);transform:translateX(-40px);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.panel{position:absolute;left:0;top:0;bottom:0;width:600px;box-sizing:border-box;padding:56px 48px 40px;display:flex;flex-direction:column;gap:28px;background:rgba(20,17,13,.95);border-right:1px solid rgba(243,234,211,.2);box-shadow:30px 0 80px rgba(0,0,0,.45);transform:translateX(-40px);transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+.panel::before{content:"";position:absolute;top:0;left:0;width:72px;height:4px;background:#E8B84B}
 .stage.in .panel{transform:none}
 .top{display:flex;align-items:center;gap:12px}
-.brand{font:700 semi-expanded 20px Archivo,sans-serif}
-.clock{margin-left:auto;font-size:19px;font-weight:600;color:#dbe5ee}
+.brand{font:850 21px Archivo,sans-serif;font-stretch:125%;letter-spacing:-.03em}
+.clock{margin-left:auto;font-size:19px;font-weight:600;color:#E9E0C8;font-variant-numeric:tabular-nums}
 .game div{display:flex;flex-direction:column;gap:4px}
-.name{font:700 semi-expanded 30px/1.15 Archivo,sans-serif}
-.sub{font-size:18px;color:#bfcddd}
+.name{font:850 31px/1.1 Archivo,sans-serif;font-stretch:125%;letter-spacing:-.03em}
+.sub{font-size:18px;color:#C9BFA8}
 .items{display:flex;flex-direction:column;gap:10px}
-.items button{height:70px;padding:0 22px;border-radius:18px;display:flex;align-items:center;gap:16px;border:0;font:600 22px Figtree,sans-serif;color:#F4F8FC;background:rgba(244,248,252,.06);text-align:left;cursor:pointer;outline:none}
-.items button.danger{color:#ff8a8a;background:rgba(255,107,107,.08)}
-.items button.f{color:#05080d;background:#F4F8FC;box-shadow:0 0 0 4px rgba(52,242,232,.6),0 0 34px rgba(52,242,232,.3)}
-.items button.danger.f{color:#05080d;background:#ffb4b4}
-.tag{margin-left:auto;height:30px;padding:0 10px;border-radius:8px;display:grid;place-items:center;font:700 14px Figtree,sans-serif;color:inherit;opacity:.75;border:1.5px solid currentColor}
+.items button{height:70px;padding:0 22px;border-radius:8px;display:flex;align-items:center;gap:16px;border:1px solid rgba(243,234,211,.12);font:600 22px Figtree,sans-serif;color:#F7F0DD;background:rgba(243,234,211,.06);text-align:left;cursor:pointer;outline:none;transition:background .12s ease}
+.items button.danger{color:#FF9A8A;background:rgba(255,138,122,.08)}
+.items button.f{color:#171208;background:#F3EAD3;box-shadow:inset 0 0 0 3px #E8B84B}
+.items button.danger.f{color:#171208;background:#FFC9C2;box-shadow:inset 0 0 0 3px #E8B84B}
+.tag{margin-left:auto;height:30px;padding:0 10px;border-radius:6px;display:grid;place-items:center;font:700 14px Figtree,sans-serif;color:inherit;opacity:.8;border:1.5px solid currentColor}
 .tag:empty{display:none}
 .grow{flex:1}
-.note{margin:0;font-size:16px;color:#b6c6da}
-.hints{display:flex;gap:30px;padding-top:18px;border-top:1px solid rgba(244,248,252,.12);font-size:18px;font-weight:600;color:#c9d3e0}
+.note{margin:0;font-size:16px;color:#C9BFA8}
+.hints{display:flex;gap:30px;padding-top:18px;border-top:1px solid rgba(243,234,211,.14);font-size:18px;font-weight:600;color:#E9E0C8}
 .hints span{display:flex;align-items:center;gap:10px}
-.hints b{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:800 15px Figtree,sans-serif;color:#05080d;background:#F4F8FC}
+.hints b{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font:800 15px Figtree,sans-serif;color:#171208;background:#F3EAD3;box-shadow:inset 0 -3px 0 #E8B84B}
+@media (prefers-reduced-motion:reduce){.stage,.panel,.items button{transition:none}}

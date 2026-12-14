@@ -19,14 +19,15 @@ body.light .mdisc{--md-cast:.42}
 @keyframes mdSlide{0%{transform:translateY(-24%);opacity:0}55%{transform:translateY(2.2%);opacity:1}68%{transform:translateY(-.7%)}80%{transform:translateY(.6%)}100%{transform:none}}
 @keyframes mdClick{0%,50%{opacity:0}58%{opacity:.75}100%{opacity:0}}
 
-/* Working: discs spin with the light staying put; cartridges pulse their arrow and catch a sheen
-   across the label; both glow underneath. */
-.md-disc.is-busy .md-spin,.md-umd.is-busy .md-spin{animation:mdSpin 1.5s linear infinite}
-.mdisc.is-busy .md-glow{animation:mdGlow 2.4s ease-in-out infinite}
-.md-cart.is-busy .md-arrow{animation:mdArrow 1.6s ease-in-out infinite}
-.md-cart.is-busy .md-shimmer{opacity:1;animation:mdSheen 3s cubic-bezier(.45,0,.25,1) infinite}
+/* Working: discs turn slowly with the light staying put; cartridges pulse their arrow and catch
+   a sheen across the label; both sit in a shallow glow. Slower and quieter than before, so a
+   long unpack reads as steady work, not hurry. */
+.md-disc.is-busy .md-spin,.md-umd.is-busy .md-spin{animation:mdSpin 2.4s linear infinite}
+.mdisc.is-busy .md-glow{animation:mdGlow 2.8s ease-in-out infinite}
+.md-cart.is-busy .md-arrow{animation:mdArrow 1.8s ease-in-out infinite}
+.md-cart.is-busy .md-shimmer{opacity:1;animation:mdSheen 3.6s cubic-bezier(.45,0,.25,1) infinite}
 @keyframes mdSpin{to{transform:rotate(360deg)}}
-@keyframes mdGlow{0%,100%{opacity:.14}50%{opacity:.42}}
+@keyframes mdGlow{0%,100%{opacity:.1}50%{opacity:.3}}
 @keyframes mdArrow{0%,100%{opacity:0}45%{opacity:.85}}
 @keyframes mdSheen{0%{transform:translateX(0)}60%,100%{transform:translateX(560px)}}
 
