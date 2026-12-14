@@ -28,6 +28,7 @@
   --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
   --touch:44px;
   --side-w:276px;
+  --shell-h:78px;
 }
 body.oled{--bg:#000;--bg2:#000;--side:#000;--card:#0b0b0d;--card2:#131316;--card3:#1b1b1f}
 *{box-sizing:border-box}
@@ -46,10 +47,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 ::-webkit-scrollbar-thumb:hover{background-color:rgba(244,248,252,.22)}::-webkit-scrollbar-track{background:transparent}
 
 /* ---------- the window ---------- */
-#app{height:100%;display:flex}
-.side{width:var(--side-w);flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);overflow:hidden;position:relative;z-index:3}
+#app{height:100%;display:flex;flex-direction:column}
+.side{width:100%;height:var(--shell-h);flex:none;display:flex;flex-direction:row;align-items:center;background:var(--side);border-bottom:1px solid var(--line);overflow:hidden;position:relative;z-index:30;padding-right:138px}
 .side.mini,.side.auto{--side-w:76px}
-.brand{height:76px;flex:none;display:flex;align-items:center;padding:0 12px}
+.brand{height:100%;flex:none;display:flex;align-items:center;padding:0 8px 0 14px}
 #brand{display:flex;align-items:center;gap:12px;height:52px;padding:0 9px;border-radius:14px;white-space:nowrap;transition:background .15s}
 #brand:hover{background:var(--fill2)}
 #brand img{width:34px;height:34px;flex:none}
@@ -57,10 +58,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 /* Sections and pins share a scroll area so short windows keep every destination reachable. It
    scrolls with the wheel, touch or a controller but shows no scrollbar: in a short window the bar
    sat over the sidebar's icons, which are only 76px wide when it's narrow. */
-.side-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.side-scroll{flex:1;min-width:0;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .side-scroll::-webkit-scrollbar{display:none}
-.navs{display:flex;flex-direction:column;gap:2px;padding:8px 12px}
-.nav{position:relative;display:flex;align-items:center;gap:14px;height:46px;padding:0 0 0 16px;border-radius:14px;color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;text-align:left;width:100%;transition:background .15s,color .15s}
+.navs{display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 8px;flex:none}
+.nav{position:relative;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:16px;white-space:nowrap;text-align:left;width:auto;flex:none;transition:background .15s,color .15s}
 .nav svg{flex:none}
 .nav:hover{background:var(--fill2);color:var(--ink)}
 .nav.on{background:var(--card2);color:var(--ink)}
@@ -73,10 +74,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .lbl{transition:opacity .2s}
 .side:is(.mini,.auto) .lbl,.side:is(.mini,.auto) .nav .n{opacity:0;pointer-events:none}
 .side:is(.mini,.auto) .nav .n:not(:empty){opacity:1;position:absolute;top:7px;left:30px;margin:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--cyan);color:var(--bg);font-size:10px;line-height:16px;text-align:center}
-.pins-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:18px 28px 6px;white-space:nowrap}
-.side:is(.mini,.auto) .pins-h{height:0;padding:9px 0;overflow:hidden}
-.pins{display:flex;flex-direction:column;gap:2px;padding:0 12px}
-.pin{display:flex;align-items:center;gap:12px;height:46px;padding:0 0 0 10px;border-radius:14px;color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap;text-align:left;width:100%;transition:background .15s,color .15s}
+.pins-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:0 6px 0 12px;white-space:nowrap;flex:none}
+.side:is(.mini,.auto) .pins-h{display:none}
+.pins{display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 8px;flex:none}
+.pin{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px 0 8px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;text-align:left;width:auto;flex:none;transition:background .15s,color .15s}
 .pin:hover{background:var(--fill2);color:var(--ink)}
 .pin.on{background:var(--card2);color:var(--ink)}
 .pin .th{width:32px;height:32px;border-radius:9px;flex:none;overflow:hidden;background:var(--card3);box-shadow:inset 0 0 0 1px rgba(244,248,252,.08);position:relative}
@@ -89,12 +90,12 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .pins.sorting .pin{transition:transform .15s var(--ease),background .15s,color .15s}
 .pins.sorting .pin.moving{transition:none;position:relative;z-index:1;background:var(--card2);color:var(--ink);cursor:grabbing;box-shadow:0 8px 20px -10px rgba(0,0,0,.8)}
 .pin .run{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;background:var(--cyan);border:2px solid var(--side)}
-.side-foot{flex:none;display:flex;flex-direction:column;gap:2px;padding:10px 12px 14px;border-top:1px solid var(--line)}
+.side-foot{flex:none;display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 10px;border-left:1px solid var(--line)}
 #collapse .arr{transition:transform .3s var(--ease);transform-origin:14.5px 12px}
 .side:is(.mini,.auto) #collapse .arr{transform:scaleX(-1)}
 
 .mainwrap{flex:1;min-width:0;position:relative;display:flex;flex-direction:column}
-.topbar{position:absolute;top:0;left:0;right:0;height:42px;z-index:20;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:4px;pointer-events:none}
+.topbar{position:absolute;top:calc(-1 * var(--shell-h));left:0;right:0;height:var(--shell-h);z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:6px;pointer-events:none}
 .topbar>*{pointer-events:auto}
 .topbar[data-tauri-drag-region]{pointer-events:auto}
 .win{display:flex;gap:2px}
@@ -3724,3 +3725,49 @@ body.anb-fixed #anbar.anb-phone{padding-right:46px}
 .set-group>.card{padding:8px 26px}
 .set-nav{gap:4px}
 .set-tab{height:50px;padding:0 16px;font-size:15.5px}
+
+/* ============================================================================================
+   Structural refonte: top command bar. The shell is a horizontal bar across the top of the
+   window (brand, the sections as wide tabs, pinned games in the same row, account / Big
+   Picture / Settings at the right, window buttons over its right end), and the page scrolls
+   underneath it. The older blocks above still describe the small pieces; this last block is
+   what lays the shell out, so it comes after them.
+   ============================================================================================ */
+.side{gap:2px}
+.brand{padding:0 6px 0 16px}
+#brand{height:54px;padding:0 12px 0 6px}
+.side-scroll{gap:2px}
+.navs{gap:4px;padding:6px 6px}
+.nav{height:52px;padding:0 18px;font-size:16.5px;border-radius:var(--r-m)}
+.nav svg{width:22px;height:22px}
+.nav.on{background:var(--card2);color:var(--ink)}
+.nav.on svg{color:var(--cyan)}
+.nav .n{margin:0 0 0 2px}
+.pins-h{padding:0 2px 0 14px;border-left:1px solid var(--line);margin-left:6px}
+.pin{height:52px;padding:0 14px 0 8px}
+.pin .lbl{max-width:150px}
+.pin .pin-fav{margin-left:2px;padding-right:0}
+.side-foot{padding:6px 12px 6px 8px}
+.side-foot .nav{padding:0 14px}
+/* The GitHub star card drops from the top bar instead of sitting in a column. */
+.star-cta{position:absolute;top:calc(var(--shell-h) + 8px);right:148px;width:min(340px,calc(100vw - 32px));z-index:35;padding:0}
+.star-cta .sc-main{width:100%}
+/* Icons-only bar (the player's choice, or a narrow window): labels leave the row entirely
+   instead of holding invisible room in it. */
+.side:is(.mini,.auto) .lbl,.side:is(.mini,.auto) .wm{display:none}
+.side:is(.mini,.auto) .nav{padding:0 14px}
+.side:is(.mini,.auto) #brand{padding:0 8px}
+.side:is(.mini,.auto) .pin .lbl{display:none}
+.side:is(.mini,.auto) .pin{padding:0 8px}
+/* The bar's right end stays clear of the window buttons that sit over it. */
+@media (max-width:1100px){
+  .side{padding-right:126px}
+  .star-cta{right:12px}
+  .side-foot .nav .lbl{display:none}
+  .side-foot .nav{padding:0 12px}
+  .brand .wm{display:none}
+}
+@media (max-width:760px){
+  .side{padding-right:118px}
+  #brand .mk{width:32px;height:32px}
+}

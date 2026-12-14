@@ -6714,31 +6714,31 @@ function pinDrag() {
   box.addEventListener('pointerdown', (e) => {
     const pin = e.target.closest('.pin');
     if (!pin || e.button !== 0 || rows().length < 2) return;
-    drag = { pin, id: pin.dataset.id, y: e.clientY, on: false, pointer: e.pointerId, to: 0 };
+    drag = { pin, id: pin.dataset.id, x: e.clientX, on: false, pointer: e.pointerId, to: 0 };
   });
   box.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
-    const dy = e.clientY - drag.y;
-    if (!drag.on && Math.abs(dy) < 6) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.on && Math.abs(dx) < 6) return;
     if (!drag.on) {
       drag.on = true;
       drag.list = rows();
       drag.from = drag.list.indexOf(drag.pin);
-      drag.step = drag.pin.offsetHeight + (parseFloat(getComputedStyle(box).rowGap) || 0);
+      drag.step = drag.pin.offsetWidth + (parseFloat(getComputedStyle(box).columnGap) || 0);
       drag.pin.setPointerCapture(e.pointerId);
       box.classList.add('sorting');
       drag.pin.classList.add('moving');
     }
     // The dragged game follows the pointer; the others slide aside to show where it lands.
     const lowest = -drag.from * drag.step, highest = (drag.list.length - 1 - drag.from) * drag.step;
-    const shift = Math.max(lowest, Math.min(highest, dy));
+    const shift = Math.max(lowest, Math.min(highest, dx));
     drag.to = drag.from + Math.round(shift / drag.step);
-    drag.pin.style.transform = `translateY(${shift}px)`;
+    drag.pin.style.transform = `translateX(${shift}px)`;
     drag.list.forEach((b, i) => {
       if (b === drag.pin) return;
-      const down = drag.to < drag.from && i >= drag.to && i < drag.from;
-      const up = drag.to > drag.from && i <= drag.to && i > drag.from;
-      b.style.transform = down ? `translateY(${drag.step}px)` : up ? `translateY(${-drag.step}px)` : '';
+      const left = drag.to < drag.from && i >= drag.to && i < drag.from;
+      const right = drag.to > drag.from && i <= drag.to && i > drag.from;
+      b.style.transform = left ? `translateX(${drag.step}px)` : right ? `translateX(${-drag.step}px)` : '';
     });
   });
   const drop = (e) => {
@@ -6766,10 +6766,10 @@ function pinDrag() {
   }, true);
   box.addEventListener('keydown', (e) => {
     const pin = e.target.closest('.pin');
-    if (!pin || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    if (!pin || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     e.preventDefault();
     const ids = rows().map((b) => b.dataset.id);
-    const from = ids.indexOf(pin.dataset.id), to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    const from = ids.indexOf(pin.dataset.id), to = from + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
     if (to < 0 || to >= ids.length) return;
     ids.splice(to, 0, ids.splice(from, 1)[0]);
     savePinOrder(ids);
