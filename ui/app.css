@@ -4017,7 +4017,7 @@ body.light .callout .ic{background:rgba(133,96,0,.12)}
   .sl-ui{left:28px}
   .slide::before{top:64px;right:28px;font-size:42px}
 }
-@media (max-width:760px){.sl-cover{display:none}.slide::before{display:none}}
+@media (max-width:760px){.sl-cover{display:none}.slide::before{display:none}.sl-in{min-width:0}.sl-ui .dot.on{width:40px}.dhead h1{font-size:38px}.dhead h1::before{margin-right:12px}}
 
 /* ============================================================================================
    Archive system, part 3: catalogue and tiles. Covers are registered plates: no halo, a
