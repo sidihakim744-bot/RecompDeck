@@ -14,7 +14,7 @@ body{font:500 20px/1.4 Figtree,system-ui,sans-serif;color:#F4F8FC}
 .clock{margin-left:auto;font-size:19px;font-weight:600;color:#dbe5ee}
 .game div{display:flex;flex-direction:column;gap:4px}
 .name{font:700 semi-expanded 30px/1.15 Archivo,sans-serif}
-.sub{font-size:18px;color:#a7b3c4}
+.sub{font-size:18px;color:#bfcddd}
 .items{display:flex;flex-direction:column;gap:10px}
 .items button{height:70px;padding:0 22px;border-radius:18px;display:flex;align-items:center;gap:16px;border:0;font:600 22px Figtree,sans-serif;color:#F4F8FC;background:rgba(244,248,252,.06);text-align:left;cursor:pointer;outline:none}
 .items button.danger{color:#ff8a8a;background:rgba(255,107,107,.08)}
@@ -23,7 +23,7 @@ body{font:500 20px/1.4 Figtree,system-ui,sans-serif;color:#F4F8FC}
 .tag{margin-left:auto;height:30px;padding:0 10px;border-radius:8px;display:grid;place-items:center;font:700 14px Figtree,sans-serif;color:inherit;opacity:.75;border:1.5px solid currentColor}
 .tag:empty{display:none}
 .grow{flex:1}
-.note{margin:0;font-size:16px;color:#8fa3b6}
+.note{margin:0;font-size:16px;color:#b6c6da}
 .hints{display:flex;gap:30px;padding-top:18px;border-top:1px solid rgba(244,248,252,.12);font-size:18px;font-weight:600;color:#c9d3e0}
 .hints span{display:flex;align-items:center;gap:10px}
 .hints b{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:800 15px Figtree,sans-serif;color:#05080d;background:#F4F8FC}

@@ -3591,3 +3591,136 @@ body.anb-fixed #anbar.anb-phone{padding-right:46px}
 #brand .wm b{color:var(--cyan);font-weight:800}
 .about-wm{font:800 26px/1 Archivo,sans-serif;letter-spacing:-.02em;color:var(--ink)}
 .about-wm b{color:var(--cyan)}
+
+/* ============================================================================================
+   Refonte (larger desktop scale): the base rules above stay as they are — many small fixes and
+   their tests refer to them — and this last section restates the sizes that changed, so the
+   whole window uses the bigger type scale from :root: taller press targets, wider cards,
+   more air in rows, and the same cream, gold and corner family as "The look" above.
+   ============================================================================================ */
+
+/* Page frame and headings */
+.page{padding:54px 48px 120px;gap:36px}
+.head h1{font-size:40px}
+.head p{margin-top:8px;font-size:16.5px}
+@media (max-width:1100px){.page{padding:46px 32px 110px}.head h1{font-size:34px}}
+@media (min-width:1600px){.page{padding:64px 56px 130px}}
+
+/* Sidebar: wider rows, bigger icons and labels; the collapsed rail keeps its icons centred */
+.brand{height:84px;padding:0 16px}
+#brand{height:58px;padding:0 12px;gap:14px}
+#brand img{width:38px;height:38px}
+#brand .wm{font-size:19px}
+.navs{gap:4px;padding:12px 14px}
+.nav{height:52px;padding-left:18px;border-radius:var(--r-l);gap:16px;font-size:16px}
+.nav svg{width:22px;height:22px}
+.pin{height:52px;border-radius:var(--r-l);font-size:15.5px}
+.pin .th{width:38px;height:38px}
+.pins{gap:4px;padding:0 14px}
+.side-foot{gap:4px;padding:12px 14px 16px}
+.side:is(.mini,.auto) .nav{justify-content:center;padding-left:0}
+.side:is(.mini,.auto) .nav .n:not(:empty){left:44px}
+.side:is(.mini,.auto) .pin{justify-content:center;padding-left:0}
+
+/* Controls: every main button, chip, field and segmented choice is at least a comfortable target */
+.btn{height:46px;padding:0 20px;border-radius:var(--r-m);font-size:15px}
+.btn.big{height:58px;padding:0 28px;font-size:17px}
+.btn.sm{height:40px;padding:0 15px;font-size:14px}
+.btn.sm.icon{width:40px}
+.sq{width:58px;height:58px}
+.sq.sm{width:46px;height:46px}
+.chip{height:42px;padding:0 18px;font-size:14.5px}
+.sel{height:46px;font-size:15px}
+.drop{height:46px;font-size:15px}
+.pill-sel{height:46px}
+.drop.in-pill{height:44px}
+.seg{gap:4px;padding:5px}
+.seg button{height:38px;padding:0 16px;font-size:15px}
+.seg.big button{height:38px}
+.dctl.rows .seg.big button{height:38px}
+.dctl.rows>.grp{min-height:56px}
+.dctl.rows .pill-sel,.dctl.rows .toggle{height:56px}
+.toggle{height:46px;padding:0 10px 0 18px;font-size:14.5px}
+.field{padding:13px 16px;font-size:16px}
+.tag{height:32px;padding:0 12px;font-size:13.5px}
+.linkbtn{font-size:14px}
+/* Switches grow with the rows they sit in; the off colours still come from the theme tokens */
+.switch{width:54px;height:30px}
+.switch::after{width:24px;height:24px}
+.switch[aria-checked=true]::after{transform:translateX(24px)}
+.toggle .switch{width:46px;height:28px}
+.toggle .switch::after{width:22px;height:22px}
+.toggle[aria-checked=true] .switch::after{transform:translateX(18px)}
+
+/* Catalog and Discover: larger covers, larger names under them, airier grids.
+   The Library grid keeps the player's own tile size (#llist above outranks .grid here). */
+.dhead h1{font-size:48px}
+.bigsearch input{height:58px;font-size:17px}
+.bigsearch>svg{top:19px}
+.bigsearch .clear{top:11px}
+.dc-lab{font-size:12px}
+.count-line{font-size:15px}
+.grid{gap:34px 24px;grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+.grid.compact{gap:28px 20px}
+.tile-b{gap:12px}
+.tile .t{height:22px;font-size:16.5px;line-height:22px}
+.tile .s{font-size:14px}
+.badge{height:28px;padding:0 11px;font-size:12.5px}
+@media (max-width:1100px){.grid{gap:28px 18px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.grid.compact{gap:24px 16px}}
+@media (min-width:1600px){.grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}}
+
+/* Home banner words (the banner's own height is untouched) */
+.sl-in p{font-size:17px}
+.sl-in h2{font-size:clamp(34px,3.6vw,54px)}
+
+/* Game page: taller art, bigger title and tabs, a roomier note and side column */
+.gp-hero{height:clamp(400px,44vw,620px)}
+.gp-name h1{font-size:clamp(36px,3.8vw,58px)}
+.gp-name h1.long{font-size:clamp(30px,3vw,48px)}
+.gp-acts{gap:12px}
+.gp-acts .btn.big{min-width:230px}
+.gp-acts .prog{min-width:min(340px,100%);max-width:440px}
+.gp-note{max-width:460px;padding:15px 18px;font-size:14.5px;line-height:1.5}
+.gp-note b{font-size:14.5px}
+.gp-tags .tagpill{font-size:15px}
+.gp-feats li{padding:11px 0;font-size:15px}
+.tabs{margin-top:36px}
+.tabs-in{gap:5px;padding:5px}
+.tabs button{height:46px;padding:0 20px;font-size:15px}
+.tab-pill{height:46px}
+.g-body{gap:32px;grid-template-columns:minmax(0,1fr) 360px;padding-top:32px}
+.card{padding:26px 28px}
+.card h3{font-size:18px}
+.blurb{font-size:19px}
+.dl>div{padding:14px 0}
+.dl dt{font-size:14.5px}
+.dl dd{font-size:15.5px}
+.feat span{height:34px;padding:0 14px;font-size:14px}
+@media (max-width:1240px){.g-body{grid-template-columns:minmax(0,1fr) 320px}}
+@media (max-width:1060px){.g-body{grid-template-columns:minmax(0,1fr)}}
+
+/* Downloads: taller rows, bigger covers, and a segmented bar whose pieces stay apart and
+   never push the row wider than the window */
+.dl-row{gap:20px;padding:16px 20px}
+.dl-row img,.dl-row .ph{width:48px;height:48px}
+.dl-row .cap{width:128px;height:64px}
+.dl-row .mid b{font-size:16px}
+.dl-row .mid span{font-size:13.5px}
+.dl-row .btn.sq.sm{width:42px;height:42px}
+.prog{min-width:0;gap:9px}
+.prog .track{height:12px}
+.prog .track.segs{gap:3px}
+.prog .seg{border-radius:var(--r-xs)}
+.prog .lbl{font-size:14px}
+.dl-row .mid .prog{max-width:560px;width:100%}
+
+/* Settings: airier groups and rows, a taller side menu that still matches the sidebar */
+.set-row{gap:24px;padding:20px 0}
+.set-row:first-child{padding-top:10px}
+.set-row:last-child{padding-bottom:10px}
+.set-row .k b{font-size:16px}
+.set-row .k span{font-size:14px}
+.set-sub{margin-top:24px;font-size:13px}
+.set-group>.card{padding:8px 26px}
+.set-nav{gap:4px}
+.set-tab{height:50px;padding:0 16px;font-size:15.5px}
