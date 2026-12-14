@@ -12246,9 +12246,17 @@ document.addEventListener('error', (e) => {
   if (img.dataset.fallback) { const h = document.createElement('h1'); h.textContent = img.alt; if (img.dataset.fallback !== '1') h.className = img.dataset.fallback; img.replaceWith(h); } else img.remove();
 }, true);
 
-// Right-click: the game's menu on a game, the screenshot's on a screenshot, a short one elsewhere.
+// Right-click: the game's menu on a game, the screenshot's on a screenshot, a short one
+// elsewhere — except on text the player may be copying. A selection, or one of the words the
+// stylesheet lets them select, keeps the web view's own menu (its Copy entry) and Ctrl+C;
+// the custom menus only own their own elements.
+const COPY_TEXT = '.md, .logbox, .about p, .blurb, .modal p, .modal li, .ts-k, .path, .gp-h h1, .gp-name h1, .gp-meta, .gs-v, .pt-list b, .pt-none, .stats b, .set-row .k span, .set-row .k b, .src-note .src-tx, .card p, .card li, .err, .toast, .feat span, .dl-row .mid span, .dl-row .mid b, .gi-hint, .gp-note span, .gp-includes .inc-note, .sup-src';
 document.addEventListener('contextmenu', (e) => {
-  if (e.target.closest('input, textarea, .md, .logbox, .about p')) return;
+  if (e.target.closest('input, textarea')) return;
+  const sel = window.getSelection && window.getSelection();
+  let picked = false;
+  if (sel && !sel.isCollapsed) for (let i = 0; i < sel.rangeCount; i++) picked = picked || sel.getRangeAt(i).intersectsNode(e.target);
+  if (!document.body.classList.contains('tv-on') && (picked || e.target.closest(COPY_TEXT))) return;
   e.preventDefault();
   if (document.querySelector('.scrim, .viewer') || document.body.classList.contains('tv-on')) return;
   const at = { x: e.clientX, y: e.clientY };

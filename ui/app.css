@@ -36,7 +36,7 @@ body.oled{--bg:#000;--bg2:#000;--side:#000;--card:#0C0B09;--card2:#14120F;--card
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden}
-body{font:500 17px/1.55 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;user-select:none;cursor:default}
+body{font:500 17px/1.55 Figtree,system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;cursor:default}
 h1,h2,h3{font-family:Archivo,Figtree,sans-serif;font-stretch:112%;letter-spacing:-.02em;margin:0;line-height:1.12}
 h1{font-size:36px;font-weight:800}h2{font-size:24px;font-weight:800}h3{font-size:19px;font-weight:700;font-stretch:106%;letter-spacing:-.01em}
 a{color:var(--cyan);text-decoration:none}a:hover{color:var(--ink)}
@@ -2432,6 +2432,15 @@ body.playing *,body.playing *::before,body.playing *::after{animation-duration:0
 /* Words you may want to copy can be selected (and copied with Ctrl+C): descriptions, paths, what a
    window says, Troubleshoot's findings, error text. Buttons and tiles stay unselectable. */
 .blurb,.modal p,.modal li,.ts-k,.path,.gp-h h1,.gp-meta,.gs-v,.pt-list b,.stats b,.set-row .k span,.card p,.err,.toast,.feat span,.dl-row .mid span,.logbox,.gi-hint{user-select:text;-webkit-user-select:text;cursor:auto}
+/* The rest of the words a player may copy: settings labels (a source's name and URL ride in
+   one), source notes, game-page notes and download names. Desktop only: Big Picture keeps
+   its own no-selection rule in tv.css. No global none on body either (above): page text is
+   selectable by default, and the chrome opts out below. */
+body:not(.tv-on) :is(.set-row .k b,.src-note .src-tx,.gp-note span,.gp-includes .inc-note,.pt-none,.sup-src,.dl-row .mid b,.card li,.about p,.gp-name h1){user-select:text;-webkit-user-select:text;cursor:auto}
+/* Interactive chrome stays unselectable, so a press there is a click or a drag, never the
+   start of a text selection: the top bar with its window-drag strip, buttons, tiles and
+   posters, tabs, segments and the pinned games pinDrag moves. */
+body:not(.tv-on) :is(.side,.topbar,.topdrag,.btn,.tile,.poster,.tabs,.seg,.pins,.pin,.achp-gcard,button){user-select:none;-webkit-user-select:none}
 
 /* Set Up By Hand */
 .mh{display:flex;flex-direction:column;gap:10px;margin:14px 0}
