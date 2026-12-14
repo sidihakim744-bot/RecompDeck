@@ -99,8 +99,12 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .mainwrap{flex:1;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column}
 .topbar{position:absolute;top:calc(-1 * var(--shell-h));left:0;right:0;height:var(--shell-h);z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:6px;pointer-events:none}
 .topbar>*{pointer-events:auto}
-.topbar[data-tauri-drag-region]{pointer-events:auto}
-.win{display:flex;gap:2px}
+/* Window dragging lives only on this strip, confined to the right-hand space .side reserves
+   for the window buttons (its padding-right), so the bar itself stays click-through and the
+   tab row underneath keeps its clicks. The buttons sit above the strip (positioned, and later
+   in the DOM), so they stay clickable; the strip takes the drag around and between them. */
+.topdrag{position:absolute;top:0;right:0;width:138px;height:100%}
+.win{position:relative;display:flex;gap:2px}
 .win button{width:42px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--muted);transition:color .15s,background .15s}
 .win button:hover{color:var(--ink);background:rgba(244,248,252,.07)}
 .win .close:hover{background:#c42b1c;color:#fff}
@@ -3764,6 +3768,7 @@ body.anb-fixed #anbar.anb-phone{padding-right:46px}
 /* The bar's right end stays clear of the window buttons that sit over it. */
 @media (max-width:1100px){
   .side{padding-right:126px}
+  .topdrag{width:126px}
   .star-cta{right:12px}
   .side-foot .nav .lbl{display:none}
   .side-foot .nav{padding:0 12px}
@@ -3771,6 +3776,7 @@ body.anb-fixed #anbar.anb-phone{padding-right:46px}
 }
 @media (max-width:760px){
   .side{padding-right:118px}
+  .topdrag{width:118px}
   #brand .mk{width:32px;height:32px}
 }
 
