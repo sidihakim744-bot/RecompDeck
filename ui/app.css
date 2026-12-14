@@ -4086,3 +4086,55 @@ body.light .dstick .ds-in{box-shadow:0 18px 36px -18px rgba(33,26,16,.35)}
 .lib-seg .chip.main{background:var(--cyan);color:var(--acc-ink)}
 body.light .lib-seg .chip.on{background:var(--ink);color:var(--paper)}
 @media (prefers-reduced-motion:reduce){.poster::before,.poster::after,.qp{transition:none}.tile:hover .poster,.tile-b:focus-visible .poster{transform:none}}
+
+/* ============================================================================================
+   Archive system, part 4: the game page. A warm shade over the art, the name at full expanded
+   stretch, the sticky action row as an instrument strip with the signal segment on its top
+   edge, underlined tabs whose marker travels in 180ms, and fact lists read as archive entries:
+   small squared labels, tabular values, a square mark on each card heading.
+   ============================================================================================ */
+.gp-amb::after{background:var(--noise),linear-gradient(180deg,rgba(12,10,8,0),var(--bg) 92%)}
+.gp-hero::after{background:linear-gradient(180deg,rgba(12,10,8,.42) 0%,transparent 30%,transparent 50%,rgba(12,10,8,.88) 100%)}
+body.oled .gp-hero::after{background:linear-gradient(180deg,rgba(0,0,0,.5) 0%,transparent 30%,transparent 50%,rgba(0,0,0,.92) 100%)}
+body.light .gp-hero::after{background:linear-gradient(180deg,transparent 50%,rgba(247,242,231,.92) 100%)}
+.gp-name h1{font-stretch:125%;font-weight:850;font-size:clamp(40px,4.6vw,68px);line-height:.96;letter-spacing:-.04em;text-shadow:0 3px 26px rgba(8,6,4,.55)}
+.gp-name h1.long{font-size:clamp(32px,3.6vw,52px)}
+.gp-name .kick{font-size:12px;font-weight:800;letter-spacing:.18em;color:var(--cyan)}
+.gp-back{border-radius:var(--r-m)}
+.gp-hero-in .gp-chips .tag{background:rgba(12,10,8,.62);border-color:rgba(243,234,211,.3);backdrop-filter:blur(8px);border-radius:var(--r-s)}
+body.light .gp-hero-in .gp-chips .tag{background:rgba(247,242,231,.82);border-color:rgba(33,26,16,.2)}
+.gp-cover{position:relative;border-radius:var(--r-m);box-shadow:0 26px 48px -22px rgba(0,0,0,.9)}
+.gp-cover::before,.gp-cover::after{content:"";position:absolute;z-index:3;width:15px;height:15px;pointer-events:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.65))}
+.gp-cover::before{left:7px;top:7px;border-top:2px solid rgba(232,184,75,.9);border-left:2px solid rgba(232,184,75,.9)}
+.gp-cover::after{right:7px;bottom:7px;border-bottom:2px solid rgba(232,184,75,.9);border-right:2px solid rgba(232,184,75,.9)}
+/* The sticky action strip: the signal segment sits on its top-left edge, like the shell's. */
+.gp-actionrow{border-color:var(--line2);border-radius:var(--r-l);background:var(--card);box-shadow:0 20px 40px -24px rgba(0,0,0,.75)}
+.gp-actionrow::before{content:"";position:absolute;top:-1px;left:18px;width:64px;height:3px;background:var(--cyan);border-radius:0 0 2px 2px}
+body.light .gp-actionrow{box-shadow:0 16px 32px -20px rgba(33,26,16,.35)}
+.gp-actionrow .gp-cover::before,.gp-actionrow .gp-cover::after{display:none}
+.gp-actionrow .gp-cover{border-radius:var(--r-s)}
+.gp-acts .btn.big{height:58px;min-width:238px;border-radius:var(--r-m);font-stretch:112%;font-weight:800;letter-spacing:.01em}
+.gp-note{border-radius:var(--r-m);background:var(--card2);backdrop-filter:none;border-color:var(--line2)}
+.gp-note.ended{background:rgba(255,138,122,.09)}
+.gp-note.paused,.gp-note.bad-ver{background:rgba(232,184,75,.09)}
+.gp-note.complete{background:rgba(62,224,143,.08)}
+/* Tabs: the travelling marker keeps to 180ms; the hovered tab borrows the idle rule's colour. */
+.tabs-in{border-bottom-color:var(--line2)}
+.tabs button{font-stretch:112%;font-weight:750;transition:color var(--dur-press) ease,box-shadow var(--dur-press) ease}
+.tabs button:hover{box-shadow:inset 0 -3px 0 var(--line3)}
+.tabs button.on{box-shadow:none}
+.tab-pill{transition:transform var(--dur-open) var(--ease),width var(--dur-open) var(--ease)}
+/* Fact lists and card heads */
+.card h3{font-stretch:118%;font-weight:850;display:flex;align-items:center;min-width:0}
+.card h3::before{content:"";flex:none;width:8px;height:8px;margin-right:11px;background:var(--cyan)}
+.dl dt{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.dl dd{font-variant-numeric:tabular-nums}
+.gp-includes h2{font-stretch:118%;font-weight:850;display:flex;align-items:center}
+.gp-includes h2::before{content:"";flex:none;width:9px;height:9px;margin-right:12px;background:var(--cyan)}
+.blurb{line-height:1.62}
+.ver-pill{border-radius:var(--r-m)}
+.src-note{border-radius:var(--r-l);background:var(--card);border:1px solid rgba(232,184,75,.4)}
+.src-note .src-ic{border-radius:var(--r-m);background:rgba(232,184,75,.14);color:var(--cyan)}
+body.light .src-note{border-color:rgba(133,96,0,.4)}
+@media (max-width:1100px){.gp-name h1{font-size:clamp(34px,8vw,48px)}.gp-acts .btn.big{min-width:0}}
+@media (prefers-reduced-motion:reduce){.tab-pill{transition:none}.tabs button:hover{box-shadow:none}}
