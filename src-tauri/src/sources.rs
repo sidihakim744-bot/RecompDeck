@@ -607,7 +607,7 @@ pub fn kind_of(path: &Path) -> &'static str {
 
 /// Whether this link is a magnet link.
 pub fn is_magnet(uri: &str) -> bool {
-    uri.to_lowercase().starts_with("magnet:")
+    matches!(classify(uri), LinkKind::Magnet)
 }
 
 /// The infohash of a magnet link as 40 lowercase hex characters: the `xt=urn:btih:`
@@ -655,8 +655,7 @@ fn base32_20(hash: &str) -> Option<Vec<u8>> {
 
 /// Whether this link points at a `.torrent` file (its path, ignoring any query).
 pub fn is_torrent_url(uri: &str) -> bool {
-    let path = uri.split(['?', '#']).next().unwrap_or(uri);
-    path.to_lowercase().ends_with(".torrent")
+    matches!(classify(uri), LinkKind::TorrentFile)
 }
 
 /// What a `.torrent` file link answers when nobody can turn it into a magnet:
@@ -976,11 +975,21 @@ fn download_all_sick(d: &Download, health: &HealthMap, now: u64) -> bool {
 /// same "takes" test the installer uses), 2 is debrid-only with no service to unlock it.
 fn download_tier(d: &Download, debrid_active: bool, hosters: &[String]) -> u8 {
     let groups = groups(d);
-    let readable = groups.iter().any(|(_, uris)| uris.iter().any(|u| !needs_debrid(u)));
+    // Readable alone is exactly "not needs_debrid": neither a magnet nor a site only a
+    // debrid service reads. Spelled from classify here so this ranking and
+    // needs_debrid cannot drift apart on what those words mean.
+    let readable = groups.iter().any(|(_, uris)| {
+        uris.iter().any(|u| !matches!(classify(u), LinkKind::Magnet) && !debrid_only_host(u))
+    });
     if readable {
         return 0;
     }
-    let takes = |u: &str| hosters.is_empty() || hoster_in(hosters, u) || needs_debrid(u);
+    let takes = |u: &str| {
+        hosters.is_empty()
+            || hoster_in(hosters, u)
+            || matches!(classify(u), LinkKind::Magnet)
+            || debrid_only_host(u)
+    };
     if debrid_active && d.uris.iter().any(|u| takes(u)) {
         1
     } else {
@@ -1785,18 +1794,100 @@ async fn ad_fetch_files(http: &reqwest::Client, d: &Debrid, id: &str) -> Result<
     Ok(links)
 }
 
+/// What kind of link this is, decided once from the link alone: a magnet, a `.torrent`
+/// file, a page of a site the launcher reads itself (`HostPage`), or anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    Direct,
+    HostPage(HostKind),
+    Magnet,
+    TorrentFile,
+}
+
+/// A site whose pages the launcher reads by itself, one resolver each below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKind {
+    Pixeldrain,
+    MediaFire,
+    Gofile,
+}
+
+/// The host a link names and its path, both lowercased (host and the path prefixes
+/// checked below are case-insensitive, as they were when the whole link was
+/// lowercased and searched). A link with no scheme names its host first, as it did
+/// then; a port or userinfo before the host is not part of the host.
+fn link_host_path(uri: &str) -> (String, String) {
+    let mut rest = uri;
+    if let Some(scheme_end) = uri.find("://") {
+        let first_delim = uri.find(|c: char| c == '/' || c == '?' || c == '#');
+        if first_delim.is_none_or(|d| scheme_end < d) {
+            rest = &uri[scheme_end + 3..];
+        }
+    } else if let Some(s) = uri.strip_prefix("//") {
+        rest = s;
+    }
+    let host_end = rest.find(|c: char| c == '/' || c == '?' || c == '#').unwrap_or(rest.len());
+    let after_host = &rest[host_end..];
+    let path_end = after_host.find(|c: char| c == '?' || c == '#').unwrap_or(after_host.len());
+    let path = if after_host.starts_with('/') { &after_host[..path_end] } else { "" };
+    let host = rest[..host_end].rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or(host);
+    (host.to_lowercase(), path.to_lowercase())
+}
+
+/// Whether `host` is `domain` itself or a subdomain of it: `www.pixeldrain.com` is,
+/// `notpixeldrain.com` and `pixeldrain.com.evil.example` are not.
+fn host_is(host: &str, domain: &str) -> bool {
+    host == domain || host.strip_suffix(domain).is_some_and(|before| before.ends_with('.'))
+}
+
+/// What kind of link this is, the one classification every decision below goes
+/// through. A magnet is named first and a `.torrent` file next — the order the
+/// resolvers always answered in, so a torrent file is never read as a hosted page
+/// even when a native site serves it. Native sites are recognised by their actual
+/// host and page path, not by their name appearing anywhere in the link: a link
+/// that merely mentions one in its path or query is a direct link, as a link on a
+/// look-alike host is. Anything else is tried as it is.
+pub fn classify(uri: &str) -> LinkKind {
+    if uri.to_lowercase().starts_with("magnet:") {
+        return LinkKind::Magnet;
+    }
+    let before_query = uri.split(['?', '#']).next().unwrap_or(uri);
+    if before_query.to_lowercase().ends_with(".torrent") {
+        return LinkKind::TorrentFile;
+    }
+    let (host, path) = link_host_path(uri);
+    if host_is(&host, "pixeldrain.com") && (path.starts_with("/u/") || path.starts_with("/l/")) {
+        return LinkKind::HostPage(HostKind::Pixeldrain);
+    }
+    if host_is(&host, "mediafire.com") && path.starts_with('/') {
+        return LinkKind::HostPage(HostKind::MediaFire);
+    }
+    if host_is(&host, "gofile.io") && path.starts_with("/d/") {
+        return LinkKind::HostPage(HostKind::Gofile);
+    }
+    LinkKind::Direct
+}
+
+/// Sites only a debrid service reads, named as substrings of the link as they always
+/// were: these are not hosts the launcher resolves natively, so they are not
+/// `HostKind`s, and recognising them by host alone would change answers players
+/// with saved links already get.
+fn debrid_only_host(uri: &str) -> bool {
+    let low = uri.to_lowercase();
+    ["1fichier.com", "mega.nz", "mega.co.nz", "rapidgator.net", "nitroflare.com", "turbobit.net", "katfile.com", "ddownload.com"].iter().any(|h| low.contains(h))
+}
+
 /// Is this a site the launcher can't read by itself (so a debrid service is the only way)?
 pub fn needs_debrid(uri: &str) -> bool {
-    let low = uri.to_lowercase();
-    low.starts_with("magnet:") || ["1fichier.com", "mega.nz", "mega.co.nz", "rapidgator.net", "nitroflare.com", "turbobit.net", "katfile.com", "ddownload.com"].iter().any(|h| low.contains(h))
+    matches!(classify(uri), LinkKind::Magnet) || debrid_only_host(uri)
 }
 
 /// Whether this link's page is one the launcher reads by itself (PixelDrain, MediaFire,
-/// Gofile): the same pages `resolve` below handles natively, named once so the choice of
+/// Gofile): the same pages `resolve_all` below handles natively, named once so the choice of
 /// who goes first is made from this, not from a second copy of the site list.
 pub fn is_native_host(uri: &str) -> bool {
-    let low = uri.to_lowercase();
-    low.contains("pixeldrain.com/u/") || low.contains("pixeldrain.com/l/") || low.contains("mediafire.com/") || low.contains("gofile.io/d/")
+    matches!(classify(uri), LinkKind::HostPage(_))
 }
 
 /// Who is asked first for a link's direct URL, and who is the fallback if it fails.
@@ -1815,11 +1906,12 @@ pub enum ResolveFirst {
 /// that already tried it and failed), leaving the debrid fallback on its own.
 pub fn resolve_order(uri: &str, debrid_active: bool, hosters: &[String], native_failed: bool) -> Vec<ResolveFirst> {
     let needs = needs_debrid(uri);
+    let native_host = matches!(classify(uri), LinkKind::HostPage(_));
     let listed = !hosters.is_empty() && hoster_in(hosters, uri);
     let debrid_takes = debrid_active && (hosters.is_empty() || listed || needs);
     let native_takes = !needs && !native_failed;
     let mut order = vec![];
-    if debrid_takes && (needs || listed) && !is_native_host(uri) {
+    if debrid_takes && (needs || listed) && !native_host {
         order.push(ResolveFirst::Debrid);
     }
     if native_takes {
@@ -1962,71 +2054,85 @@ fn pixeldrain_links(list: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The files a link gives, as direct URLs: every file of a PixelDrain list or a Gofile
-/// folder, one for an ordinary page. A page of a site the launcher knows is read for its
-/// files; anything else is tried as it is. Never an empty list when it answers.
-pub async fn resolve_all(http: &reqwest::Client, uri: &str) -> Result<Vec<String>, Error> {
-    let low = uri.to_lowercase();
-    if low.starts_with("magnet:") {
-        return Err(Error::Msg("Torrent links need a debrid service (Settings → Download sources).".into()));
-    }
-    if is_torrent_url(uri) {
-        return Err(torrent_file_error());
-    }
-    if needs_debrid(uri) {
-        return Err(Error::Msg("That site needs a debrid service (Settings → Download sources).".into()));
-    }
-    if low.contains("pixeldrain.com/u/") {
+/// PixelDrain: one file (`/u/…`) is its download link, a list (`/l/…`) is read for
+/// every file it names. `classify` has already seen one of the two page forms;
+/// the single-file form is still checked first, as it was when both were searched for.
+async fn resolve_pixeldrain(http: &reqwest::Client, uri: &str) -> Result<Vec<String>, Error> {
+    let path = link_host_path(uri).1;
+    if path.starts_with("/u/") {
         let id = uri.rsplit('/').next().unwrap_or("");
         return Ok(vec![format!("https://pixeldrain.com/api/file/{id}?download")]);
     }
-    if low.contains("pixeldrain.com/l/") {
-        let id = uri.rsplit('/').next().unwrap_or("");
-        let list: Value = http.get(format!("https://pixeldrain.com/api/list/{id}")).timeout(Duration::from_secs(20)).send().await.map_err(|e| Error::Msg(format!("PixelDrain: {e}")))?.json().await.unwrap_or(Value::Null);
-        let links = pixeldrain_links(&list);
+    let id = uri.rsplit('/').next().unwrap_or("");
+    let list: Value = http.get(format!("https://pixeldrain.com/api/list/{id}")).timeout(Duration::from_secs(20)).send().await.map_err(|e| Error::Msg(format!("PixelDrain: {e}")))?.json().await.unwrap_or(Value::Null);
+    let links = pixeldrain_links(&list);
+    if links.is_empty() {
+        return Err(Error::Msg("That PixelDrain folder has no file.".into()));
+    }
+    Ok(links)
+}
+
+/// MediaFire: a file page gives its one download link, a folder page names its
+/// files and each file's page gives its own.
+async fn resolve_mediafire(http: &reqwest::Client, uri: &str) -> Result<Vec<String>, Error> {
+    let page = http.get(uri).timeout(Duration::from_secs(20)).send().await.map_err(|e| Error::Msg(format!("MediaFire: {e}")))?.text().await.unwrap_or_default();
+    if link_host_path(uri).1.contains("/folder/") {
+        // A folder page names its files but downloads none itself: read each
+        // file's page for its own download link, as a single-file link does.
+        // One file that won't answer loses only itself — the folder still
+        // gives the files that did, unless none did.
+        let files = mediafire_folder_links(&page);
+        if files.is_empty() {
+            return Err(Error::Msg("That MediaFire folder has no file the launcher can find.".into()));
+        }
+        let mut links = vec![];
+        for f in &files {
+            let Ok(fpage) = http.get(f).timeout(Duration::from_secs(20)).send().await else {
+                continue;
+            };
+            if !fpage.status().is_success() {
+                continue;
+            }
+            let text = fpage.text().await.unwrap_or_default();
+            if let Some(direct) = mediafire_direct(&text) {
+                links.push(direct);
+            }
+        }
         if links.is_empty() {
-            return Err(Error::Msg("That PixelDrain folder has no file.".into()));
+            return Err(Error::Msg("MediaFire didn't give a download link for any file in that folder (the files may be gone).".into()));
         }
         return Ok(links);
     }
-    if low.contains("mediafire.com/") {
-        let page = http.get(uri).timeout(Duration::from_secs(20)).send().await.map_err(|e| Error::Msg(format!("MediaFire: {e}")))?.text().await.unwrap_or_default();
-        if low.contains("/folder/") {
-            // A folder page names its files but downloads none itself: read each
-            // file's page for its own download link, as a single-file link does.
-            // One file that won't answer loses only itself — the folder still
-            // gives the files that did, unless none did.
-            let files = mediafire_folder_links(&page);
-            if files.is_empty() {
-                return Err(Error::Msg("That MediaFire folder has no file the launcher can find.".into()));
+    let direct = mediafire_direct(&page).ok_or_else(|| Error::Msg("MediaFire didn't give a download link (the file may be gone).".into()))?;
+    Ok(vec![direct])
+}
+
+/// Gofile: the folder id is the link's last segment; the walk itself is `gofile_all`.
+async fn resolve_gofile(http: &reqwest::Client, uri: &str) -> Result<Vec<String>, Error> {
+    let id = uri.rsplit('/').next().unwrap_or("");
+    gofile_all(http, id).await
+}
+
+/// The files a link gives, as direct URLs: every file of a PixelDrain list or a Gofile
+/// folder, one for an ordinary page. A page of a site the launcher knows is read for its
+/// files; anything else is tried as it is. Never an empty list when it answers.
+/// `classify` decides which resolver answers, and magnets and `.torrent` files
+/// keep the errors that say a debrid service (or a magnet link) is needed.
+pub async fn resolve_all(http: &reqwest::Client, uri: &str) -> Result<Vec<String>, Error> {
+    match classify(uri) {
+        LinkKind::Magnet => Err(Error::Msg("Torrent links need a debrid service (Settings → Download sources).".into())),
+        LinkKind::TorrentFile => Err(torrent_file_error()),
+        LinkKind::HostPage(HostKind::Pixeldrain) => resolve_pixeldrain(http, uri).await,
+        LinkKind::HostPage(HostKind::MediaFire) => resolve_mediafire(http, uri).await,
+        LinkKind::HostPage(HostKind::Gofile) => resolve_gofile(http, uri).await,
+        LinkKind::Direct => {
+            if needs_debrid(uri) {
+                return Err(Error::Msg("That site needs a debrid service (Settings → Download sources).".into()));
             }
-            let mut links = vec![];
-            for f in &files {
-                let Ok(fpage) = http.get(f).timeout(Duration::from_secs(20)).send().await else {
-                    continue;
-                };
-                if !fpage.status().is_success() {
-                    continue;
-                }
-                let text = fpage.text().await.unwrap_or_default();
-                if let Some(direct) = mediafire_direct(&text) {
-                    links.push(direct);
-                }
-            }
-            if links.is_empty() {
-                return Err(Error::Msg("MediaFire didn't give a download link for any file in that folder (the files may be gone).".into()));
-            }
-            return Ok(links);
+            // Not a page the launcher knows: the link as it is (a direct file link, usually).
+            Ok(vec![uri.to_string()])
         }
-        let direct = mediafire_direct(&page).ok_or_else(|| Error::Msg("MediaFire didn't give a download link (the file may be gone).".into()))?;
-        return Ok(vec![direct]);
     }
-    if low.contains("gofile.io/d/") {
-        let id = uri.rsplit('/').next().unwrap_or("");
-        return gofile_all(http, id).await;
-    }
-    // Not a page the launcher knows: the link as it is (a direct file link, usually).
-    Ok(vec![uri.to_string()])
 }
 
 /// What Gofile's answer means, in the player's words: its API gives only a code, and saying
@@ -2762,6 +2868,160 @@ mod tests {
         assert!(is_torrent_url("https://example.org/GAME.TORRENT?token=1"));
         assert!(!is_torrent_url("https://example.org/game.zip"));
         assert!(!is_torrent_url("magnet:?xt=urn:btih:abc"));
+    }
+
+    #[test]
+    fn classify_pixeldrain_file_and_list_pages() {
+        for uri in [
+            "https://pixeldrain.com/u/abc123",
+            "https://pixeldrain.com/l/abc123",
+            "https://www.pixeldrain.com/u/abc123",
+            "HTTPS://PIXELDRAIN.COM/U/ABC123",
+            "pixeldrain.com/u/abc123",
+        ] {
+            assert_eq!(classify(uri), LinkKind::HostPage(HostKind::Pixeldrain), "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_mediafire_file_and_folder_pages() {
+        for uri in [
+            "https://mediafire.com/file/a",
+            "https://www.mediafire.com/file/abc123def/Some+Game.zip/file",
+            "https://www.mediafire.com/folder/abc123/Some+Game",
+        ] {
+            assert_eq!(classify(uri), LinkKind::HostPage(HostKind::MediaFire), "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_gofile_folder_page() {
+        for uri in ["https://gofile.io/d/abc123", "https://www.gofile.io/d/abc123"] {
+            assert_eq!(classify(uri), LinkKind::HostPage(HostKind::Gofile), "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_magnets_with_and_without_a_hash() {
+        for uri in [
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x",
+            "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "magnet:?dn=no-hash",
+            "MAGNET:?xt=urn:btih:abc",
+        ] {
+            assert_eq!(classify(uri), LinkKind::Magnet, "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_torrent_files_with_a_query_or_fragment() {
+        for uri in [
+            "https://example.org/game.torrent",
+            "https://example.org/GAME.TORRENT?token=1",
+            "https://example.org/game.torrent#fragment",
+        ] {
+            assert_eq!(classify(uri), LinkKind::TorrentFile, "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_other_links_are_direct_as_before() {
+        for uri in [
+            "https://example.org/file.zip",
+            "https://example.org",
+            "",
+            "not a link",
+            "/relative/file.zip",
+            "https://mega.nz/file/abc#k",
+            "https://rapidgator.net/file/abc",
+            "https://pixeldrain.com/u",
+            "https://pixeldrain.com/",
+            "https://mediafire.com",
+            "https://gofile.io/d",
+        ] {
+            assert_eq!(classify(uri), LinkKind::Direct, "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_look_alike_hosts_are_not_native_pages() {
+        // Each of these hosts merely contains a native name (or is suffixed by another
+        // site): the old substring search called the prefixed ones native pages, the
+        // host itself never was one of the launcher's sites.
+        for uri in [
+            "https://notpixeldrain.com/u/abc",
+            "https://pixeldrain.com.evil.example/u/abc",
+            "https://gofile.evil.example/d/abc",
+            "https://notgofile.io/d/abc",
+            "https://fakemediafire.com/file/a",
+            "https://mediafire.com.evil.example/file/a",
+        ] {
+            assert_eq!(classify(uri), LinkKind::Direct, "{uri}");
+            assert!(!is_native_host(uri), "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_a_host_name_in_a_path_or_query_is_not_a_native_page() {
+        for uri in [
+            "https://example.org/redirect?u=https://pixeldrain.com/u/abc",
+            "https://example.org/pixeldrain.com/u/abc",
+            "https://evil.example/d/gofile.io/d/abc",
+        ] {
+            assert_eq!(classify(uri), LinkKind::Direct, "{uri}");
+        }
+    }
+
+    #[test]
+    fn classify_gives_a_torrent_file_precedence_over_a_native_host() {
+        // As the resolvers always answered: a `.torrent` name is read as a torrent
+        // file first, never as the hosted page it happens to sit on.
+        let uri = "https://pixeldrain.com/u/game.torrent";
+        assert_eq!(classify(uri), LinkKind::TorrentFile);
+        assert!(is_torrent_url(uri));
+        assert!(!is_native_host(uri));
+    }
+
+    #[test]
+    fn classify_projections_keep_their_answers_on_covered_links() {
+        // (link, magnet, torrent file, native host, needs debrid): the answers the
+        // four predicates gave before classify existed, on the links they covered.
+        let table = [
+            ("https://pixeldrain.com/u/abc", false, false, true, false),
+            ("https://pixeldrain.com/l/abc", false, false, true, false),
+            ("https://www.mediafire.com/file/a", false, false, true, false),
+            ("https://www.mediafire.com/folder/abc/Game", false, false, true, false),
+            ("https://gofile.io/d/abc", false, false, true, false),
+            ("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", true, false, false, true),
+            ("magnet:?dn=no-hash", true, false, false, true),
+            ("https://example.org/game.torrent", false, true, false, false),
+            ("https://example.org/GAME.TORRENT?token=1", false, true, false, false),
+            ("https://example.org/file.zip", false, false, false, false),
+            ("https://mega.nz/file/abc#k", false, false, false, true),
+            ("https://1fichier.com/?abc", false, false, false, true),
+            ("https://rapidgator.net/file/abc", false, false, false, true),
+        ];
+        for (uri, magnet, torrent, native, debrid) in table {
+            assert_eq!(is_magnet(uri), magnet, "is_magnet {uri}");
+            assert_eq!(is_torrent_url(uri), torrent, "is_torrent_url {uri}");
+            assert_eq!(is_native_host(uri), native, "is_native_host {uri}");
+            assert_eq!(needs_debrid(uri), debrid, "needs_debrid {uri}");
+        }
+    }
+
+    #[test]
+    fn download_tier_keeps_its_answers_from_classify() {
+        let native = dl("native", "", "", &["https://pixeldrain.com/u/a"]);
+        assert_eq!(download_tier(&native, false, &[]), 0);
+        let mixed = dl("mixed", "", "", &["https://mega.nz/file/a", "https://gofile.io/d/b"]);
+        assert_eq!(download_tier(&mixed, false, &[]), 0);
+        let mega = dl("mega", "", "", &["https://mega.nz/file/a"]);
+        assert_eq!(download_tier(&mega, false, &[]), 2);
+        assert_eq!(download_tier(&mega, true, &[]), 1);
+        assert_eq!(download_tier(&mega, true, &["other.example".into()]), 1);
+        let magnet = dl("magnet", "", "", &["magnet:?xt=urn:btih:abc"]);
+        assert_eq!(download_tier(&magnet, false, &[]), 2);
+        assert_eq!(download_tier(&magnet, true, &[]), 1);
     }
 
     #[test]
