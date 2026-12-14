@@ -2194,6 +2194,16 @@ function homeFacts(apps) {
   const facts = cell(recompCount(apps), t('Recomps')) + cell(recompCount(apps.filter(hasAndroid)), t('Android')) + cell(consoles, t('Consoles')) + cell(libInstalls().length, t('Installed')) + cell(updatesReadyApps().length, t('Update ready'));
   return facts ? `<section class="home-facts" aria-label="${esc(t('Catalog'))}">${facts}</section>` : '';
 }
+// Games downloading or paused right now, from the jobs already in memory: Home's row and what
+// is downloading never need another ask to the core.
+function downloadingApps() {
+  return uniq([...Object.keys(S.jobs || {}), ...Object.keys(S.paused || {})]).map((id) => byId(id) || libApp(S.library[id])).filter((a) => a && !a.soon).sort(byDl);
+}
+// The Android row: recomps that have an Android version (hasAndroid, the Runs On definition),
+// most downloaded first, each game once.
+function androidApps(list) {
+  return oneEach(list.filter(hasAndroid).sort(byDl)).slice(0, 16);
+}
 
 function pageHome() {
   const apps = visible();
@@ -2219,7 +2229,9 @@ function pageHome() {
     ${homeFacts(apps)}
     ${homeLayout({
       played: () => (played.length ? shelf('played', t('Jump back in'), played, { mine: true, quick: true, see: true, sub: (a) => esc(S.library[a.id] && S.library[a.id].last_played ? tf('Played {when}', { when: ago(S.library[a.id].last_played) }) : t('Not played yet')) }) : ''),
+      downloading: () => { const list = downloadingApps(); return list.length ? shelf('downloading', t('Downloading'), list.slice(0, 16), { sub: (a) => esc((progLabel(segJobOf(a.id) || {})[0] || '')) }) : ''; },
       attention: () => { const list = typeof attentionApps === 'function' ? attentionApps(Object.values(S.library).map((g) => libApp(g)).filter(Boolean)) : []; return list.length ? shelf('attention', t('Needs Attention'), list, { mine: true, quick: true, sub: (a) => esc(typeof attentionKind === 'function' && attentionKind(a) === 'update' ? t('Update ready') : t('Setup Required')) }) : ''; },
+      updready: () => { const list = updatesReadyApps(); return list.length ? shelf('updready', t('Update ready'), list.slice(0, 16), { see: true, mine: true, quick: true }) : ''; },
       favs: () => (fav.length ? shelf('favs', t('Favorites'), fav, { mine: true, quick: true, see: true }) : ''),
       newforyou: () => { const list = typeof newForYouApps === 'function' ? newForYouApps((S.settings.ui || {}).new_for_you) : []; return list.length ? shelf('newforyou', t('New For Your Copies'), list, { head: `<button type="button" class="btn sm" data-act="newforyou-clear">${esc(t('Clear'))}</button>` }) : ''; },
       ready: () => (ready.length >= 4 ? shelf('ready', t('Ready to Play'), ready, { see: true, note: t('The launcher sets these up for you. No extra steps.') }) : ''),
@@ -2227,7 +2239,8 @@ function pageHome() {
       follow: () => (follows().length ? shelf('follow', t('From developers you follow'), oneEach(games.filter((a) => a.dev && follows().includes(a.dev)).sort(byNew), true), { see: true, sub: (a) => esc((devOf(a) || {}).name || a.author || '') }) : ''),
       found: () => (found.length ? foundSection(found) : (S.settings.rom_dirs || []).length ? '' : foundCallout()),
       trend: () => trendShelf(pool),
-      new: () => shelf('new', t('Just added'), oneEach([...games].sort(byNew), true), { see: true, turnkey: true }),
+      new: () => shelf('new', t('Just added'), oneEach([...games].sort(byNew), true).slice(0, 16), { see: true, turnkey: true }),
+      android: () => { const list = androidApps(games); return list.length ? shelf('android', t('Popular on Android'), list, { see: true, turnkey: true }) : ''; },
       easy: () => (easy.length >= 2 ? shelf('easy', t('Drop in Your Copy'), easy, { see: true, note: t('Pick your copy of the game (a disc image or ROM) and these are set up for you, with their settings right in the launcher.') }) : ''),
       news: () => newsSection(),
     })}
@@ -2237,7 +2250,7 @@ function pageHome() {
 // ---------- Home's order, from the website (admin: Launcher > Home page) ----------
 // The rows in their built-in order. '@app_home' is where the App Home Banner sat before the website
 // could move it; it's used only when the website's list hasn't come (yet, or ever).
-const HOME_ROWS = ['played', 'attention', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'easy', 'news'];
+const HOME_ROWS = ['played', 'downloading', 'attention', 'updready', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'android', 'easy', 'news'];
 // The website's list ({v: 1, items, hide}): undefined until asked, null when there isn't one, and then
 // Home keeps its built-in order. It's asked for at start, every 10 minutes, and when Home opens
 // (at most once a minute), so a change in the admin shows the next time a player opens Home.
@@ -2386,7 +2399,7 @@ function byLine(a) {
   return name ? tf('By {who}', { who: name }) : '';
 }
 function trendShelf(pool) {
-  const fallback = () => shelf('popular', t('Popular right now'), oneEach(pool.filter(notPC).sort(byDl)), { see: true, turnkey: true });
+  const fallback = () => shelf('popular', t('Popular right now'), oneEach(pool.filter(notPC).sort(byDl)).slice(0, 16), { see: true, turnkey: true });
   // On its way: a row of empty posters the same height, so nothing moves when it comes in.
   if (S.trend === undefined) return `<section class="shelf trend-wait" aria-hidden="true"><div class="shelf-h"><div><h2>${esc(t('Trending This Week'))}</h2></div></div><div class="viewport"><div class="track">${'<div class="tile ghost"><div class="poster"><span class="ph"></span></div><span class="t"></span></div>'.repeat(8)}</div></div></section>`;
   const list = trendList(pool);
@@ -2569,6 +2582,7 @@ setInterval(() => {
 // and filtered so the list starts with what the shelf showed.
 const SEE_ALL = {
   played: { lib: { filter: 'inst', sort: 'played' } },
+  updready: { lib: { filter: 'update', sort: 'played' } },
   favs: { lib: { filter: 'fav', sort: 'played' } },
   ready: { find: { sort: 'new', easy: true } },
   updated: { find: { sort: 'updated' } },
@@ -2576,6 +2590,7 @@ const SEE_ALL = {
   found: { find: { sort: 'popular', show: 'owned' } },
   popular: { find: { sort: 'popular' } },
   new: { find: { sort: 'new' } },
+  android: { find: { sort: 'popular', runs: 'android' } },
   easy: { find: { sort: 'popular', easy: true } },
 };
 // Discover with nothing narrowing it. Hide Ended, Runs On and Hide AI-assisted are the player's

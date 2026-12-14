@@ -158,7 +158,7 @@ test('See all on the followed and found shelves picks their Show choice', () => 
 test('every Home shelf has a See all, and each one has somewhere to go', () => {
   const home = fn(app, 'pageHome');
   const keys = [...home.matchAll(/shelf\('(\w+)'[^\n]*?see: true/g)].map((m) => m[1]);
-  assert.deepEqual(keys.sort(), ['easy', 'favs', 'follow', 'new', 'played', 'ready', 'updated']);
+  assert.deepEqual(keys.sort(), ['android', 'easy', 'favs', 'follow', 'new', 'played', 'ready', 'updated', 'updready']);
   // Trending This Week (and Popular right now, its stand-in when the chart can't come) see all popular.
   const trend = fn(app, 'trendShelf');
   assert.match(trend, /shelf\('popular', [^\n]*see: true/);

@@ -63,7 +63,7 @@ function ctx(apps, extra = {}) {
     line('const uniq = (a)'), line('const turnkeyFirst'), line('const originName'),
     line('const wasUpdated ='),
     fn('oneEach'), fn('recentlyUpdated'), fn('trendList'), fn('trendShelf'),
-    line('const libInstalls =', games), fn('updatesReadyApps'), fn('homeFacts'), fn('pageHome'), fn('slideKick'),
+    line('const libInstalls =', games), fn('updatesReadyApps'), fn('homeFacts'), fn('downloadingApps'), fn('androidApps'), fn('pageHome'), fn('slideKick'),
     line('const HOME_ROWS'), fn('homePlan'), fn('homeLayout'),
   ].join('\n'), c);
   return c;
@@ -102,7 +102,29 @@ test('with an empty Library the banner, fiche, Tendances and Nouveautés are all
   // Nouveautés: newest release first.
   assert.match(html, /\[new:Just added:a5,a2,a3,a1,a4\]/);
   // Library rows have nothing to show.
-  for (const k of ['played', 'favs', 'ready', 'easy', 'follow']) assert.doesNotMatch(html, new RegExp(`\\[${k}:`), k);
+  for (const k of ['played', 'favs', 'ready', 'easy', 'follow', 'updready', 'downloading']) assert.doesNotMatch(html, new RegExp(`\\[${k}:`), k);
+});
+
+test('the Android row is there with an empty Library, most downloaded Android version first', () => {
+  const html = run(ctx(APPS), 'pageHome()');
+  // a2 has its Android build in assets, a1 and a5 in systems; the Coming Soon one stays out.
+  assert.match(html, /\[android:Popular on Android:a2,a1,a5\]/);
+});
+
+test('updates-ready and downloading rows appear only with their data, and the fiche counts them', () => {
+  const c = ctx(APPS, { S: { library: { a1: { id: 'a1', last_played: 5 } }, updates: { a1: 'v2' }, jobs: { a4: { phase: 'download' } } } });
+  const html = run(c, 'pageHome()');
+  assert.match(html, /\[played:Jump back in:a1\]/);
+  assert.match(html, /\[updready:Update ready:a1\]/);
+  assert.match(html, /\[downloading:Downloading:a4\]/);
+  const facts = run(c, 'homeFacts(visible())');
+  assert.match(facts, /<b>1<\/b><span>Installed<\/span>/);
+  assert.match(facts, /<b>1<\/b><span>Update ready<\/span>/);
+});
+
+test('a paused download counts as downloading', () => {
+  const c = ctx(APPS, { S: { paused: { a5: { phase: 'paused' } } } });
+  assert.match(run(c, 'pageHome()'), /\[downloading:Downloading:a5\]/);
 });
 
 test('a catalog of only PC recomps still gets a hero: its most downloaded', () => {

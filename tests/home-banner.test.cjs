@@ -27,7 +27,7 @@ function home(ui) {
     trendShelf: () => '', newsSection: () => '', offlineNote: () => '', sponsBand: () => '',
     t: same, tf: same, esc: same, ago: same,
     homeBanner: () => '', homeBox: () => '',
-    slider: () => '[banner]', homeFacts: () => '',
+    slider: () => '[banner]', homeFacts: () => '', downloadingApps: none, updatesReadyApps: none, androidApps: none,
     shelf: (key) => `[${key}]`
   });
   vm.runInContext(fn('pageHome'), c);
