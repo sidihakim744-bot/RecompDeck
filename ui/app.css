@@ -4281,3 +4281,22 @@ body.light .oob-lang[aria-checked=true]{background:rgba(133,96,0,.08)}
 .oob-pick:active{transform:translateY(1px)}
 .oob-logo svg{filter:drop-shadow(0 14px 30px rgba(232,184,75,.22))}
 @media (prefers-reduced-motion:reduce){.loading::after{animation:none}.oob-aurora i{animation:none}}
+
+/* ============================================================================================
+   Archive system, part 7: Home discovery. The banner gives a little height back so the fiche
+   and the first shelf are in reach at once; the fiche is a flat archive card with the signal
+   segment on its top edge and tabular Archivo figures over spaced capitals. The slide's kind,
+   downloads, console and "Based on" lines read as printed micro-labels over the art.
+   ============================================================================================ */
+.slider{height:clamp(380px,40vw,560px)}
+.sl-kind{font:700 12px/1.4 Figtree,sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.slide .based{font:700 12px/1.4 Figtree,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#EFE6CF}
+.slide .based svg{flex:none}
+.home-facts{position:relative;display:flex;flex-wrap:wrap;overflow:hidden;border:1px solid var(--line2);border-radius:var(--r-l);background:var(--card);padding:22px 6px 20px}
+.home-facts::before{content:"";position:absolute;top:0;left:0;width:72px;height:3px;background:var(--cyan)}
+.hf{flex:1 1 132px;display:flex;flex-direction:column;gap:7px;padding:2px 22px;border-left:1px solid var(--line)}
+.hf:first-child{border-left:0}
+.hf b{font:850 30px/1 Archivo,sans-serif;font-stretch:118%;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--ink)}
+.hf span{font:700 11px/1.2 Figtree,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+@media (max-width:760px){.hf{flex-basis:44%}.hf:nth-child(odd){border-left:0}.slider{height:clamp(340px,62vw,440px)}}
+@media (prefers-reduced-motion:reduce){.home-facts{transition:none}}

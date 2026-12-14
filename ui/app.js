@@ -2178,13 +2178,32 @@ function newForYouApps(ids) {
   const list = (Array.isArray(ids) ? ids : []).map((id) => byId(id)).filter(Boolean);
   return [...new Map(list.map((a) => [a.id, a])).values()];
 }
+// Installed recomps with an update waiting, most downloaded first. Home's fiche and its
+// Update ready row both read it, so the count and the row always agree.
+function updatesReadyApps() {
+  return Object.keys(S.updates || {}).filter((id) => S.library[id]).map((id) => byId(id)).filter((a) => a && !a.soon).sort(byDl);
+}
+// The archive fiche under the banner: counts worked out from the catalog already loaded, the
+// same ones Discover counts (recompCount over the visible apps, so a hidden or AI-assisted
+// recomp the player turned off stays out), never a hard-coded number. Android is hasAndroid,
+// the one definition the Runs On filter uses. Consoles are the origins the loaded recomps come
+// from, the PC origin left out; Installed and Update ready only show when there are any.
+function homeFacts(apps) {
+  const consoles = new Set(apps.filter((a) => !a.soon && a.origin && a.origin !== 'pc').map((a) => a.origin)).size;
+  const cell = (n, label) => (n ? `<span class="hf"><b>${fmtNum(n)}</b><span>${esc(label)}</span></span>` : '');
+  const facts = cell(recompCount(apps), t('Recomps')) + cell(recompCount(apps.filter(hasAndroid)), t('Android')) + cell(consoles, t('Consoles')) + cell(libInstalls().length, t('Installed')) + cell(updatesReadyApps().length, t('Update ready'));
+  return facts ? `<section class="home-facts" aria-label="${esc(t('Catalog'))}">${facts}</section>` : '';
+}
 
 function pageHome() {
   const apps = visible();
   if (!apps.length) return S.cat ? `<div class="page">${offlineNote()}<div class="empty"><h2>${esc(t('Nothing in the Catalog right now'))}</h2></div></div>` : `<div class="loading">${esc(t('Loading…'))}</div>`;
   const mine = apps.filter(forOS);
   const pool = (mine.length ? mine : apps).filter((a) => !a.soon);
-  const feats = turnkeyFirst(bannerApps() || oneEach(uniq([...pool.filter((a) => a.featured && (a.hero || a.cover)), ...pool.filter((a) => a.hero && notPC(a)).sort(byDl), ...pool.filter(notPC).sort(byDl)].map((a) => a.id)).map(byId)).slice(0, 6));
+  // No banner the website picked: Home's own picks, most downloaded with art first, and as a
+  // last resort the catalogue's most downloaded at all, so the banner is never an empty block
+  // (a catalogue of only PC recomps used to leave it out entirely).
+  const feats = turnkeyFirst(bannerApps() || oneEach(uniq([...pool.filter((a) => a.featured && (a.hero || a.cover)), ...pool.filter((a) => a.hero && notPC(a)).sort(byDl), ...pool.filter(notPC).sort(byDl), ...pool.filter((a) => a.hero || a.cover).sort(byDl), ...[...pool].sort(byDl)].map((a) => a.id)).map(byId)).slice(0, 6));
   S.slide = Math.min(S.slide || 0, Math.max(0, feats.length - 1));
   // The banner and the weekly chart stay per recomp (picked and ranked as one); the rows list its games.
   const games = withGames(pool);
@@ -2197,6 +2216,7 @@ function pageHome() {
   const showBanner = feats.length && !(S.settings.ui || {}).hide_hero;
   return `<div class="page home">${offlineNote()}
     ${showBanner ? slider(feats) : ''}
+    ${homeFacts(apps)}
     ${homeLayout({
       played: () => (played.length ? shelf('played', t('Jump back in'), played, { mine: true, quick: true, see: true, sub: (a) => esc(S.library[a.id] && S.library[a.id].last_played ? tf('Played {when}', { when: ago(S.library[a.id].last_played) }) : t('Not played yet')) }) : ''),
       attention: () => { const list = typeof attentionApps === 'function' ? attentionApps(Object.values(S.library).map((g) => libApp(g)).filter(Boolean)) : []; return list.length ? shelf('attention', t('Needs Attention'), list, { mine: true, quick: true, sub: (a) => esc(typeof attentionKind === 'function' && attentionKind(a) === 'update' ? t('Update ready') : t('Setup Required')) }) : ''; },
@@ -2466,11 +2486,13 @@ function slideTitle(a) {
   if (!src || BAD_LOGOS.has(src)) return `<h2>${esc(a.name)}</h2>`;
   return `<div class="sl-logo"><img src="${esc(src)}" alt=""><h2>${esc(a.name)}</h2></div>`;
 }
-// The line above a slide's name: the kind of pick in its own colour (a live dot for Playing Now), its fact, its console.
+// The line above a slide's name: the kind of pick in its own colour (a live dot for Playing Now), its fact,
+// how many players downloaded it, and its console. The buttons under the name already follow the game's
+// state (Play, Install, Update, or the segmented progress while downloading).
 function slideKick(a) {
   const k = bannerKick(a.id);
   const label = k.label || (a.featured ? t('Featured') : t('Popular right now'));
-  return `<span class="kick sl-kind"${k.kind ? ` data-kind="${esc(k.kind)}"` : ''}>${k.kind === 'playing' ? '<i class="sl-live" aria-hidden="true"></i>' : ''}<b>${esc(label)}</b>${k.fact ? ` · ${esc(k.fact)}` : ''}${a.origin ? ` · ${esc(originName(a.origin))}` : ''}</span>`;
+  return `<span class="kick sl-kind"${k.kind ? ` data-kind="${esc(k.kind)}"` : ''}>${k.kind === 'playing' ? '<i class="sl-live" aria-hidden="true"></i>' : ''}<b>${esc(label)}</b>${k.fact ? ` · ${esc(k.fact)}` : ''}${a.downloads ? ` · ${esc(tf('{n} downloads', { n: fmtN(a.downloads) }))}` : ''}${a.origin ? ` · ${esc(originName(a.origin))}` : ''}</span>`;
 }
 function slider(feats) {
   return `<section class="slider" id="slider" aria-roledescription="carousel" aria-label="${esc(t('Featured'))}">${feats.map((a, i) => `<div class="slide${i === S.slide ? ' on' : ''}" data-i="${i}" aria-hidden="${i !== S.slide}">${pic(a.hero || a.cover, 'bg')}
