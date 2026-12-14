@@ -1265,3 +1265,18 @@ body.light .tv-stage [data-f].f{box-shadow:0 0 0 6px var(--acc),0 18px 44px rgba
 .tv-card .cap b{font-size:23px}
 .tv-card .cap span{font-size:18px}
 .tv-hints{font-size:21px}
+
+/* Structural refonte, Big Picture side: the same top bar as the desktop's — brand at the
+   left, the sections as wide segmented tabs in the middle, status at the right — with the
+   picked tab as a flat block (no pill), bigger section titles and covers for reading
+   distance. The focus ring above stays: from the sofa it has to be unmissable. */
+.tv-nav{border-radius:18px;padding:8px}
+.tv-tab{height:60px;padding:0 28px;border-radius:12px;font-size:23px}
+.tv-tab-pill{top:8px;height:60px;border-radius:12px}
+.tv-brand{font-size:28px}
+.tv-wm{font-size:24px}
+.tv-sec h3,.tv-block h3,.tv-subh{font-size:32px}
+.tv-head h2{font-size:64px}
+.tv-card{width:460px;height:258px}
+.tv-row .tv-cell{width:234px}
+.tv-stage.narrow .tv-tab{padding:0 20px}
