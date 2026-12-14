@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED — чистый чёрный для экономии батареи",
  "Pick 3 to 5 tabs. {n} chosen.": "Выберите от 3 до 5 вкладок. Выбрана {n}.|Выберите от 3 до 5 вкладок. Выбрано {n}.|Выберите от 3 до 5 вкладок. Выбрано {n}.",
  "Popular on Android": "Популярное на Android",
+ "Popular on {os}": "Популярное на {os}",
  "Ranked by players": "По числу игроков",
  "Read the README": "Читать README",
  "RecompDeck {v}": "RecompDeck {v}",

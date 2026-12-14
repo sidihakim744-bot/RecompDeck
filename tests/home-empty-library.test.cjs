@@ -25,8 +25,8 @@ function line(start, src = app) {
 // Five live recomps (two PC-free heroes among them, one PC-origin), one Coming Soon Android
 // one that no count may include: totals 5 recomps, 3 with Android, 3 consoles (n64, ps2, switch).
 const APPS = [
-  { id: 'a1', name: 'Alpha', downloads: 300, released: '2026-01-01', origin: 'n64', systems: ['windows', 'android'], hero: '/a.jpg', cover: '/a.jpg' },
-  { id: 'a2', name: 'Beta', downloads: 900, released: '2026-03-01', origin: 'ps2', assets: { android: {} }, hero: '/b.jpg', cover: '/b.jpg' },
+  { id: 'a1', name: 'Alpha', downloads: 300, released: '2026-01-01', origin: 'n64', systems: ['windows', 'linux', 'android'], hero: '/a.jpg', cover: '/a.jpg' },
+  { id: 'a2', name: 'Beta', downloads: 900, released: '2026-03-01', origin: 'ps2', assets: { android: {}, linux: {} }, hero: '/b.jpg', cover: '/b.jpg' },
   { id: 'a3', name: 'Gamma', downloads: 5000, released: '2026-02-01', origin: 'pc', systems: ['windows'], hero: '/g.jpg', cover: '/g.jpg' },
   { id: 'a4', name: 'Delta', downloads: 100, released: '2025-12-01', origin: 'n64', systems: ['linux'], hero: '/d.jpg', cover: '/d.jpg' },
   { id: 'a5', name: 'Epsilon', downloads: 50, released: '2026-04-01', origin: 'switch', systems: ['android'], hero: '/e.jpg', cover: '/e.jpg' },
@@ -38,10 +38,10 @@ function ctx(apps, extra = {}) {
   const S = Object.assign({
     settings: { ui: {} }, library: {}, updates: {}, jobs: {}, paused: {}, easy: new Set(),
     cat: { origins: [{ id: 'n64', name: 'Nintendo 64' }, { id: 'ps2', name: 'PlayStation 2' }, { id: 'switch', name: 'Switch' }] },
-    os: 'linux', slide: 0, shelf: {}, trend: null,
+    os: 'linux', builds: {}, slide: 0, shelf: {}, trend: null,
   }, extra.S || {});
   const c = vm.createContext({
-    S,
+    S, OS_NAME: { windows: 'Windows', linux: 'Linux', macos: 'Mac', android: 'Android' },
     esc: (s) => String(s == null ? '' : s), t: (s) => s,
     tf: (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)),
     fmtNum: (n) => String(n),
@@ -59,11 +59,11 @@ function ctx(apps, extra = {}) {
   });
   vm.runInContext([
     line('const isPC'), line('const notPC'), line('const byDl'), line('const byNew'), line('const fmtN'),
-    line('const recompCount ='), line('const recompsIn =', games), line('const hasAndroid'),
+    line('const recompCount ='), line('const recompsIn =', games), line('const hasAndroid'), line('const runsOn'),
     line('const uniq = (a)'), line('const turnkeyFirst'), line('const originName'),
     line('const wasUpdated ='),
     fn('oneEach'), fn('recentlyUpdated'), fn('trendList'), fn('trendShelf'),
-    line('const libInstalls =', games), fn('updatesReadyApps'), fn('homeFacts'), fn('downloadingApps'), fn('androidApps'), fn('pageHome'), fn('slideKick'),
+    line('const libInstalls =', games), fn('updatesReadyApps'), fn('homeFacts'), fn('downloadingApps'), fn('platformApps'), fn('pageHome'), fn('slideKick'),
     line('const HOME_ROWS'), fn('homePlan'), fn('homeLayout'),
   ].join('\n'), c);
   return c;
@@ -105,10 +105,27 @@ test('with an empty Library the banner, fiche, Tendances and Nouveautés are all
   for (const k of ['played', 'favs', 'ready', 'easy', 'follow', 'updready', 'downloading']) assert.doesNotMatch(html, new RegExp(`\\[${k}:`), k);
 });
 
-test('the Android row is there with an empty Library, most downloaded Android version first', () => {
+test('the Popular on Linux row is there with an empty Library, most downloaded Linux build first', () => {
   const html = run(ctx(APPS), 'pageHome()');
-  // a2 has its Android build in assets, a1 and a5 in systems; the Coming Soon one stays out.
-  assert.match(html, /\[android:Popular on Android:a2,a1,a5\]/);
+  // a2 has its Linux build in assets, a1 and a4 in systems; the Coming Soon one stays out.
+  assert.match(html, /\[platform:Popular on Linux:a2,a1,a4\]/);
+});
+
+test('the platform row names the platform this app runs on', () => {
+  const html = run(ctx(APPS, { S: { os: 'windows' } }), 'pageHome()');
+  // a3 and a1 have Windows builds; a2 and a4 do not.
+  assert.match(html, /\[platform:Popular on Windows:a3,a1\]/);
+});
+
+test('with no build for this platform, the platform row is simply absent', () => {
+  const none = APPS.map((a) => ({
+    ...a,
+    systems: (a.systems || []).filter((k) => k !== 'linux'),
+    assets: a.assets ? { android: a.assets.android } : a.assets,
+  }));
+  const html = run(ctx(none), 'pageHome()');
+  assert.doesNotMatch(html, /\[platform:/);
+  assert.doesNotMatch(html, /Popular on Linux/);
 });
 
 test('updates-ready and downloading rows appear only with their data, and the fiche counts them', () => {

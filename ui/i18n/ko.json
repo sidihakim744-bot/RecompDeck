@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED는 배터리를 아끼는 완전한 검정입니다",
  "Pick 3 to 5 tabs. {n} chosen.": "탭을 3~5개 고르세요. {n}개 선택됨.",
  "Popular on Android": "Android 인기",
+ "Popular on {os}": "{os} 인기",
  "Ranked by players": "플레이어 수 순",
  "Read the README": "README 읽기",
  "RecompDeck {v}": "RecompDeck {v}",

@@ -99,12 +99,15 @@ test('the page count keeps one width, so the arrows don\'t move while paging', (
   assert.match(css, /\.pager \.see\.gap\{visibility:hidden/);
 });
 
-function seeAll() {
-  const S = { lib: { sel: null, filter: 'all', sort: 'az', origin: 'n64' }, lq: 'zel', q: 'mario', find: { sort: 'stars', genre: 'rpg', origin: 'ps2', tag: 'x', show: 'inst', easy: false, mp: true, great: true, deckgreat: true, picked: true, hideEnded: true } };
+function seeAll(os = 'windows') {
+  const S = { os, settings: { ui: {} }, lib: { sel: null, filter: 'all', sort: 'az', origin: 'n64' }, lq: 'zel', q: 'mario', find: { sort: 'stars', genre: 'rpg', origin: 'ps2', tag: 'x', show: 'inst', easy: false, mp: true, great: true, deckgreat: true, picked: true, hideEnded: true } };
   const went = [];
   const block = app.match(/^const SEE_ALL = [\s\S]*?^};/m)[0];
-  const run = new Function('S', 'go', `${block} ${line('FIND_CLEAR')} ${fn(app, 'seeAll')} return seeAll;`);
-  return { S, went, see: run(S, (v) => went.push(v)) };
+  // setRuns is the real one; saveUi stands in for saveSettings, whose in-memory half (the
+  // settings updated at once, the core told after) is all a visit to Discover can see.
+  const saveUi = (patch) => { S.settings.ui = Object.assign({}, S.settings.ui || {}, patch); };
+  const run = new Function('S', 'go', 'saveUi', `${block} ${line('FIND_CLEAR')} ${line('runsPick')} async ${fn(app, 'setRuns')} ${fn(app, 'seeAll')} return seeAll;`);
+  return { S, went, see: run(S, (v) => went.push(v), saveUi) };
 }
 
 test('See all on Jump back in opens the Library, installed games, recently played', () => {
@@ -147,6 +150,21 @@ test('See all on Ready to Play and Drop in Your Copy turn on Easy Setup', () => 
   assert.equal(S.find.sort, 'popular');
 });
 
+test('See all on Popular on this PC sorts by popular and runs on this platform', () => {
+  const win = seeAll('windows');
+  win.see('platform');
+  assert.deepEqual(win.went, ['discover']);
+  assert.equal(win.S.find.sort, 'popular');
+  assert.equal(win.S.find.runs, 'windows');
+  // On Linux the Runs On choice lives in the settings (runsPick reads runs_linux there,
+  // find.runs is ignored), so setting find.runs alone would leave Discover unfiltered.
+  const lin = seeAll('linux');
+  lin.see('platform');
+  assert.equal(lin.S.find.sort, 'popular');
+  assert.equal(lin.S.settings.ui.runs_linux, 'linux');
+  assert.equal(lin.S.find.runs, undefined);
+});
+
 test('See all on the followed and found shelves picks their Show choice', () => {
   const { S, see } = seeAll();
   see('follow');
@@ -158,7 +176,7 @@ test('See all on the followed and found shelves picks their Show choice', () => 
 test('every Home shelf has a See all, and each one has somewhere to go', () => {
   const home = fn(app, 'pageHome');
   const keys = [...home.matchAll(/shelf\('(\w+)'[^\n]*?see: true/g)].map((m) => m[1]);
-  assert.deepEqual(keys.sort(), ['android', 'easy', 'favs', 'follow', 'new', 'played', 'ready', 'updated', 'updready']);
+  assert.deepEqual(keys.sort(), ['easy', 'favs', 'follow', 'new', 'platform', 'played', 'ready', 'updated', 'updready']);
   // Trending This Week (and Popular right now, its stand-in when the chart can't come) see all popular.
   const trend = fn(app, 'trendShelf');
   assert.match(trend, /shelf\('popular', [^\n]*see: true/);

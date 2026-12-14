@@ -2199,10 +2199,11 @@ function homeFacts(apps) {
 function downloadingApps() {
   return uniq([...Object.keys(S.jobs || {}), ...Object.keys(S.paused || {})]).map((id) => byId(id) || libApp(S.library[id])).filter((a) => a && !a.soon).sort(byDl);
 }
-// The Android row: recomps that have an Android version (hasAndroid, the Runs On definition),
-// most downloaded first, each game once.
-function androidApps(list) {
-  return oneEach(list.filter(hasAndroid).sort(byDl)).slice(0, 16);
+// The Popular on this platform row: recomps that have a build for the platform this app is
+// running on (runsOn, the Runs On definition Discover filters by), most downloaded first,
+// each game once. On a PC the Android row only pointed a desktop player at phone versions.
+function platformApps(list) {
+  return oneEach(list.filter((a) => runsOn(a).includes(S.os)).sort(byDl)).slice(0, 16);
 }
 
 function pageHome() {
@@ -2240,7 +2241,7 @@ function pageHome() {
       found: () => (found.length ? foundSection(found) : (S.settings.rom_dirs || []).length ? '' : foundCallout()),
       trend: () => trendShelf(pool),
       new: () => shelf('new', t('Just added'), oneEach([...games].sort(byNew), true).slice(0, 16), { see: true, turnkey: true }),
-      android: () => { const list = androidApps(games); return list.length ? shelf('android', t('Popular on Android'), list, { see: true, turnkey: true }) : ''; },
+      platform: () => { const list = platformApps(games); return list.length ? shelf('platform', tf('Popular on {os}', { os: OS_NAME[S.os] }), list, { see: true, turnkey: true }) : ''; },
       easy: () => (easy.length >= 2 ? shelf('easy', t('Drop in Your Copy'), easy, { see: true, note: t('Pick your copy of the game (a disc image or ROM) and these are set up for you, with their settings right in the launcher.') }) : ''),
       news: () => newsSection(),
     })}
@@ -2250,7 +2251,7 @@ function pageHome() {
 // ---------- Home's order, from the website (admin: Launcher > Home page) ----------
 // The rows in their built-in order. '@app_home' is where the App Home Banner sat before the website
 // could move it; it's used only when the website's list hasn't come (yet, or ever).
-const HOME_ROWS = ['played', 'downloading', 'attention', 'updready', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'android', 'easy', 'news'];
+const HOME_ROWS = ['played', 'downloading', 'attention', 'updready', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
 // The website's list ({v: 1, items, hide}): undefined until asked, null when there isn't one, and then
 // Home keeps its built-in order. It's asked for at start, every 10 minutes, and when Home opens
 // (at most once a minute), so a change in the admin shows the next time a player opens Home.
@@ -2590,7 +2591,7 @@ const SEE_ALL = {
   found: { find: { sort: 'popular', show: 'owned' } },
   popular: { find: { sort: 'popular' } },
   new: { find: { sort: 'new' } },
-  android: { find: { sort: 'popular', runs: 'android' } },
+  platform: { find: { sort: 'popular' } },
   easy: { find: { sort: 'popular', easy: true } },
 };
 // Discover with nothing narrowing it. Hide Ended, Runs On and Hide AI-assisted are the player's
@@ -2611,6 +2612,11 @@ function seeAll(key) {
     return go('library');
   }
   S.find = Object.assign({}, S.find, FIND_CLEAR, to.find);
+  // Popular on this PC also sets Runs On to this platform, the shelf's own filter. It goes
+  // through setRuns, the one place that knows where the choice lives: the settings on Linux
+  // (runsPick reads runs_linux there, find.runs is ignored), find elsewhere. The settings are
+  // already updated in memory when setRuns hands back, so Discover draws filtered at once.
+  if (key === 'platform') setRuns(S.os);
   S.q = '';
   return go('discover');
 }

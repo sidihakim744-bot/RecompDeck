@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED est noir pur pour économiser la batterie",
  "Pick 3 to 5 tabs. {n} chosen.": "Choisissez de 3 à 5 onglets. {n} choisis.",
  "Popular on Android": "Populaires sur Android",
+ "Popular on {os}": "Populaires sur {os}",
  "Ranked by players": "Classés par joueurs",
  "Read the README": "Lire le README",
  "RecompDeck {v}": "RecompDeck {v}",

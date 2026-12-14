@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED は電池を節約する純粋な黒です",
  "Pick 3 to 5 tabs. {n} chosen.": "タブを 3〜5 つ選んでください。{n} つ選択中。",
  "Popular on Android": "Android で人気",
+ "Popular on {os}": "{os} で人気",
  "Ranked by players": "プレイヤー数順",
  "Read the README": "README を読む",
  "RecompDeck {v}": "RecompDeck {v}",

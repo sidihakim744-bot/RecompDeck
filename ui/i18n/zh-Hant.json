@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED 為純黑，更省電",
  "Pick 3 to 5 tabs. {n} chosen.": "選擇 3 到 5 個分頁。已選 {n} 個。",
  "Popular on Android": "Android 熱門",
+ "Popular on {os}": "{os} 熱門",
  "Ranked by players": "依玩家數排序",
  "Read the README": "閱讀 README",
  "RecompDeck {v}": "RecompDeck {v}",

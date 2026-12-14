@@ -3463,6 +3463,7 @@
  "OLED is pure black to save battery": "OLED to czysta czerń, która oszczędza baterię",
  "Pick 3 to 5 tabs. {n} chosen.": "Wybierz od 3 do 5 kart. Wybrano {n}.|Wybierz od 3 do 5 kart. Wybrano {n}.|Wybierz od 3 do 5 kart. Wybrano {n}.",
  "Popular on Android": "Popularne na Androidzie",
+ "Popular on {os}": "Popularne na {os}",
  "Ranked by players": "Według liczby graczy",
  "Read the README": "Przeczytaj README",
  "RecompDeck {v}": "RecompDeck {v}",

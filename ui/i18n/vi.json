@@ -3583,6 +3583,7 @@
  "OLED is pure black to save battery": "OLED là màu đen tuyền để tiết kiệm pin",
  "Pick 3 to 5 tabs. {n} chosen.": "Chọn từ 3 đến 5 thẻ. Đã chọn {n}.",
  "Popular on Android": "Phổ biến trên Android",
+ "Popular on {os}": "Phổ biến trên {os}",
  "Ranked by players": "Xếp theo người chơi",
  "Read the README": "Đọc README",
  "RecompDeck {v}": "RecompDeck {v}",
