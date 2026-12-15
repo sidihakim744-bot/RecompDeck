@@ -1322,3 +1322,14 @@ body.light .tv-sheet-in{background:var(--noise),#F7F2E7}
   .tv-hero.swap>*,.tv-boot .word{animation:none!important}
   #tv{transition:none}
 }
+
+/* Archive system, part 8 (motion): panels settle at one calm step, and nothing here may delay
+   the pad: entrances are opacity and a few pixels of travel, never a pause before focus can
+   land. The travelling tab pill keeps its step from the section above; the settings chip pill
+   joins it. The focus ring stays the flat double ring, arriving with the focus itself. */
+.tv-sheet-in,.tv-viewer img,.tv-hero.swap>*,.tv-stage[class*=tvx-]>.tv-region,.tv-stage[class*=tvx-] .tv-row>*,.tv-stage[class*=tvx-] .tv-grid>*,.tv-stage[class*=tvx-] .tv-list>*{animation-duration:220ms}
+.tv-chip-pill{transition:transform 220ms cubic-bezier(.2,.8,.2,1),width 220ms cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){
+  .tv-sheet-in,.tv-viewer img,.tv-hero.swap>*,.tv-chip-pill{animation:none!important;transition:none!important}
+  .tv-stage[class*=tvx-]>.tv-region,.tv-stage[class*=tvx-] .tv-row>*,.tv-stage[class*=tvx-] .tv-grid>*,.tv-stage[class*=tvx-] .tv-list>*{animation:none!important}
+}

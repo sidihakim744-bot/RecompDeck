@@ -2,7 +2,7 @@
    States on .mdisc: is-in (just arrived), is-busy (working), is-done (finished). */
 .mdisc{position:relative;width:100%;aspect-ratio:600/420;--md-cast:.85;contain:layout}
 .md-l{position:absolute;inset:0;width:100%;height:100%;overflow:visible;display:block}
-.md-spin{transform-origin:50% 50%;will-change:transform}
+.md-spin{transform-origin:50% 50%}
 .md-cast{opacity:var(--md-cast)}
 body.oled .mdisc{--md-cast:1}
 body.light .mdisc{--md-cast:.42}
@@ -21,8 +21,9 @@ body.light .mdisc{--md-cast:.42}
 
 /* Working: discs turn slowly with the light staying put; cartridges pulse their arrow and catch
    a sheen across the label; both sit in a shallow glow. Slower and quieter than before, so a
-   long unpack reads as steady work, not hurry. */
-.md-disc.is-busy .md-spin,.md-umd.is-busy .md-spin{animation:mdSpin 2.4s linear infinite}
+   long unpack reads as steady work, not hurry. Only the turning disc carries a layer of its
+   own: an idle disc pays nothing for a future spin. */
+.md-disc.is-busy .md-spin,.md-umd.is-busy .md-spin{animation:mdSpin 2.4s linear infinite;will-change:transform}
 .mdisc.is-busy .md-glow{animation:mdGlow 2.8s ease-in-out infinite}
 .md-cart.is-busy .md-arrow{animation:mdArrow 1.8s ease-in-out infinite}
 .md-cart.is-busy .md-shimmer{opacity:1;animation:mdSheen 3.6s cubic-bezier(.45,0,.25,1) infinite}

@@ -7,7 +7,7 @@
    edge, square keys, and a focused row picked out by a flat amber ring instead of a glow. */
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
 body{font:500 20px/1.4 Figtree,system-ui,sans-serif;color:#F7F0DD}
-.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:url(img/noise.png),linear-gradient(90deg,rgba(12,10,8,.55) 0%,rgba(12,10,8,.25) 40%,rgba(12,10,8,.08) 100%);opacity:0;transition:opacity .18s ease}
+.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:url(img/noise.png),linear-gradient(90deg,rgba(12,10,8,.55) 0%,rgba(12,10,8,.25) 40%,rgba(12,10,8,.08) 100%);opacity:0;transition:opacity .18s cubic-bezier(.2,.8,.2,1)}
 .stage.in{opacity:1}
 .panel{position:absolute;left:0;top:0;bottom:0;width:600px;box-sizing:border-box;padding:56px 48px 40px;display:flex;flex-direction:column;gap:28px;background:rgba(20,17,13,.95);border-right:1px solid rgba(243,234,211,.2);box-shadow:30px 0 80px rgba(0,0,0,.45);transform:translateX(-40px);transition:transform .18s cubic-bezier(.2,.8,.2,1)}
 .panel::before{content:"";position:absolute;top:0;left:0;width:72px;height:4px;background:#E8B84B}

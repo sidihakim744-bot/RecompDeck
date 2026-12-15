@@ -6,11 +6,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-selec
 body{font:600 15px/1.35 Figtree,system-ui,sans-serif;color:#F4F8FC;-webkit-font-smoothing:antialiased}
 /* Top right, sliding in from the right edge. One card for everything: an unlock, a Rare one, a game
    Beaten or Mastered, an event, a new best, a new level, a reward. */
-.toast{position:absolute;top:24px;right:24px;width:420px;box-sizing:border-box;border-radius:12px;overflow:hidden;
+.toast{position:absolute;top:24px;right:24px;width:420px;box-sizing:border-box;border-radius:12px;overflow:hidden;transform-origin:right center;
   background:rgba(15,24,41,.97);border:1px solid rgba(244,248,252,.16);box-shadow:0 12px 32px -12px rgba(0,0,0,.8);
   transform:translateX(32px);opacity:0}
-.toast.in{animation:slide .4s cubic-bezier(.2,.7,.2,1) both}
-.toast.out{animation:leave .3s cubic-bezier(.2,.7,.2,1) both}
+.toast.in{animation:slide .22s cubic-bezier(.2,.7,.2,1) both}
+.toast.out{animation:leave .12s cubic-bezier(.2,.7,.2,1) both}
 .toast.rare{border-color:#FFC857}
 @keyframes slide{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
 @keyframes leave{from{opacity:1;transform:none}to{opacity:0;transform:translateX(32px)}}
@@ -73,7 +73,7 @@ body{font:600 15px/1.35 Figtree,system-ui,sans-serif;color:#F4F8FC;-webkit-font-
 .rw-kind{flex:none;font-size:13px;color:#A7B3C4}
 /* The leaderboard tracker: small and quiet, bottom right of the corner, under the toasts. */
 .trk{position:absolute;right:24px;bottom:16px;max-width:380px;height:44px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 16px 0 12px;border-radius:12px;
-  background:rgba(9,14,24,.82);border:1px solid rgba(244,248,252,.12);color:#A9B4C4;opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease}
+  background:rgba(9,14,24,.82);border:1px solid rgba(244,248,252,.12);color:#A9B4C4;opacity:0;transform:translateY(8px);transition:opacity .22s ease,transform .22s ease}
 .trk.on{opacity:1;transform:none}
 .trk-ic{flex:none;color:#F2C14E}
 .trk-text{min-width:0;display:flex;flex-direction:column;line-height:1.15}
