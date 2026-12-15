@@ -484,6 +484,348 @@ async fn acquire_download_slot(st: &App, id: &str, report: &(dyn Fn(Progress) + 
     }
 }
 
+/// One install waiting its turn in the core's download queue, with the arguments it was asked
+/// with: the window shows this list as it is, and moving a job in it is what ↑/↓ on Downloads
+/// asks for. A job leaves the list when the queue starts it, and from then on it is an ordinary
+/// running install, told about through the usual `install` events.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DlQueuedJob {
+    pub id: String,
+    /// "release" or "source", as in `install::DlEntry`'s kind.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub torrent_native: bool,
+    /// This download's own torrent speed limit (KB/s), when the chooser gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_limit_kbps: Option<i64>,
+    /// An update that builds again after it downloads: it starts only once no build is in the
+    /// way, the rule the window's own updates line used to keep.
+    #[serde(default)]
+    pub waits_build: bool,
+    /// The recomp this job is chained with (an original-game copy and its recomp): when the
+    /// copy is in, the recomp goes next, ahead of whatever queued behind the copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// The download queue as the core keeps it: the waiting jobs in the order they will start, and
+/// the two holds that can stop the next one starting (Pause all, and a build in the way of an
+/// update that waits for one). Kept in one static beside `INSTALL_SEEN`, like the other install
+/// bookkeeping the page is told about.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct DownloadQueue {
+    pub jobs: Vec<DlQueuedJob>,
+    pub pause_all: bool,
+    /// A build is running or queued (told by the window, whose build queue this still is):
+    /// an update that waits for a build before it does not start while this stands.
+    pub builds_busy: bool,
+    /// An update that waits for a build just finished: its build may be about to queue, so the
+    /// next such update waits until the window says no build is in the way.
+    pub awaiting_build: bool,
+    /// A chained copy just finished, and its recomp has not been asked for yet: the freed slot
+    /// is held for that recomp (until it is asked for, the chain is given up, or the hold
+    /// expires), so the chain stays one install from the queue's point of view.
+    pub reserved_group: Option<String>,
+    #[serde(skip)]
+    reserved_until: u64,
+    /// Updates that wait for a build and are running now, by id.
+    #[serde(skip)]
+    running_waits: Vec<String>,
+}
+
+/// How long a finished copy holds its slot for its recomp while the window asks the questions
+/// an install press asks (where it goes, and so on) before asking for the recomp itself.
+const DL_GROUP_HOLD_SECS: u64 = 600;
+
+impl DownloadQueue {
+    /// Adds a job at the tail, unless the same install is already waiting (asking twice for
+    /// one install is one queue place, as it was one job).
+    fn enqueue(&mut self, job: DlQueuedJob) -> bool {
+        if self.jobs.iter().any(|j| j.id == job.id) {
+            return false;
+        }
+        self.jobs.push(job);
+        true
+    }
+
+    /// Takes a waiting job out of the line without ever starting it.
+    fn cancel(&mut self, id: &str) -> Option<DlQueuedJob> {
+        let pos = self.jobs.iter().position(|j| j.id == id)?;
+        let job = self.jobs.remove(pos);
+        if self.reserved_group == job.group && job.group.is_some() {
+            self.reserved_group = None;
+        }
+        Some(job)
+    }
+
+    /// ↑/↓ on a waiting row: swap with the neighbour in the queue's own order.
+    fn move_job(&mut self, id: &str, dir: i64) -> bool {
+        let Some(pos) = self.jobs.iter().position(|j| j.id == id) else { return false };
+        let next = pos as i64 + dir;
+        if next < 0 || next as usize >= self.jobs.len() {
+            return false;
+        }
+        self.jobs.swap(pos, next as usize);
+        true
+    }
+
+    /// Whether this waiting job may start now: an update that builds after it downloads waits
+    /// while a build is in the way or another such update is already running.
+    fn startable(&self, job: &DlQueuedJob) -> bool {
+        !(job.waits_build && (self.builds_busy || self.awaiting_build || !self.running_waits.is_empty()))
+    }
+
+    /// The next job to start, and where it sits: nothing while Pause all holds the line or every
+    /// slot (the semaphore's permits, counted over started jobs) is taken. A chained recomp
+    /// whose copy just finished goes before the rest of the line.
+    fn next_startable(&mut self, running: usize, permits: usize, now: u64) -> Option<usize> {
+        if self.pause_all || running >= permits {
+            return None;
+        }
+        if self.reserved_group.is_some() && now > self.reserved_until {
+            self.reserved_group = None;
+        }
+        if let Some(group) = self.reserved_group.clone() {
+            if let Some(pos) = self.jobs.iter().position(|j| j.group.as_deref() == Some(group.as_str()) && self.startable(j)) {
+                return Some(pos);
+            }
+        }
+        self.jobs.iter().position(|j| self.startable(j))
+    }
+
+    /// A started job's place is taken; a finished one's hands the line on: a finished update
+    /// that builds again closes the way for the next such update until its build has had its
+    /// turn, and a finished chained copy holds the slot for its recomp.
+    fn started(&mut self, job: &DlQueuedJob) {
+        if job.waits_build {
+            self.running_waits.push(job.id.clone());
+        }
+        if self.reserved_group == job.group && job.group.is_some() {
+            self.reserved_group = None;
+        }
+    }
+
+    fn finish(&mut self, job: &DlQueuedJob, done: bool, now: u64) {
+        self.running_waits.retain(|id| id != &job.id);
+        if done && job.waits_build {
+            self.awaiting_build = true;
+        }
+        if done {
+            if let Some(group) = &job.group {
+                self.reserved_group = Some(group.clone());
+                self.reserved_until = now + DL_GROUP_HOLD_SECS;
+            }
+        }
+    }
+}
+
+static DL_QUEUE: Mutex<Option<DownloadQueue>> = Mutex::new(None);
+
+fn with_dl_queue<T>(f: impl FnOnce(&mut DownloadQueue) -> T) -> T {
+    let mut guard = DL_QUEUE.lock().unwrap();
+    f(guard.get_or_insert_with(DownloadQueue::default))
+}
+
+/// The queue as it stands, for the `download_queue` command and the `dlqueue` events: the
+/// waiting jobs in starting order, with their arguments, and the holds on the line.
+fn dl_queue_snapshot() -> DownloadQueue {
+    with_dl_queue(|q| q.clone())
+}
+
+/// Tells every window the queue changed, so desktop, Big Picture and phone draw the same line.
+fn tell_dl_queue(app: &AppHandle) {
+    let _ = app.emit("dlqueue", dl_queue_snapshot());
+}
+
+/// Where a queued job's journal entry goes: beside the downloads its library keeps, the folder
+/// its install will download into (`do_install`'s home, and a source install's library).
+fn queued_downloads_dir(st: &App, job: &DlQueuedJob) -> PathBuf {
+    let lib = st.lib.lock().unwrap();
+    let home = if job.kind == "source" {
+        lib.settings.library_dir.clone()
+    } else {
+        let lib_dir = job.dir.clone().map(PathBuf::from).unwrap_or_else(|| lib.settings.library_dir.clone());
+        match lib.installed.get(&job.id) {
+            Some(g) => g.path.parent().map(Path::to_path_buf).unwrap_or(lib_dir),
+            None => lib_dir,
+        }
+    };
+    home.join(".downloads")
+}
+
+/// A waiting job as a journal entry: its real part file and size are only known once it starts
+/// (an entry left by an earlier run of the same install keeps them), so before that the part
+/// is a placeholder name no download will use — the entry's `queued` mark is what a restart
+/// goes by, not its part.
+fn dl_entry_for_queued(job: &DlQueuedJob, dir: &Path, existing: Option<&install::DlEntry>, order: u64) -> install::DlEntry {
+    let part = existing.map(|e| e.part_path.clone()).unwrap_or_else(|| dir.join(format!(".queue-{}.part", job.id)));
+    let asset_name = match (&job.file, existing) {
+        (Some(f), _) => f.clone(),
+        (None, Some(e)) => e.asset_name.clone(),
+        (None, None) => String::new(),
+    };
+    install::DlEntry {
+        id: job.id.clone(),
+        kind: job.kind.clone(),
+        source_id: if job.kind == "source" { Some(job.id.clone()) } else { existing.and_then(|e| e.source_id.clone()) },
+        option: job.option.or_else(|| existing.and_then(|e| e.option)),
+        repo: existing.and_then(|e| e.repo.clone()),
+        bt_infohash: existing.and_then(|e| e.bt_infohash.clone()),
+        part_path: part.clone(),
+        total_bytes: existing.map(|e| e.total_bytes).unwrap_or(0),
+        dest: existing.map(|e| e.dest.clone()).unwrap_or(part),
+        asset_name,
+        order,
+        queued: true,
+        tag: job.tag.clone(),
+        dir: job.dir.clone(),
+        host: job.host.clone(),
+        torrent_native: job.torrent_native,
+        torrent_limit_kbps: job.torrent_limit_kbps.or_else(|| existing.and_then(|e| e.torrent_limit_kbps)),
+        waits_build: job.waits_build,
+        group: job.group.clone(),
+    }
+}
+
+/// Writes the waiting jobs into their libraries' journals, in queue order, so a launcher that
+/// stops with jobs still waiting restores them in their places (see `DlEntry::order`).
+fn persist_dl_queue(st: &App, q: &DownloadQueue) {
+    for (idx, job) in q.jobs.iter().enumerate() {
+        let dir = queued_downloads_dir(st, job);
+        let existing = install::dl_journal_load(&dir).into_iter().find(|e| e.id == job.id);
+        let entry = dl_entry_for_queued(job, &dir, existing.as_ref(), idx as u64 + 1);
+        let mut entries = install::dl_journal_load(&dir);
+        entries.retain(|e| e.id != job.id);
+        entries.push(entry);
+        let _ = install::dl_journal_save(&dir, &entries);
+    }
+}
+
+/// Takes the journal entry of a job that ended without its download ever starting (asked for,
+/// then turned away before any byte: a build to pick, a release gone): there is nothing to
+/// resume, and leaving the waiting entry would ask for it again at every start. An entry with
+/// a part file from an earlier run stays, as it always did.
+fn dl_queue_forget_never_started(dir: &Path, id: &str) {
+    let mut entries = install::dl_journal_load(dir);
+    let Some(e) = entries.iter().find(|e| e.id == id) else { return };
+    if !(e.queued && e.total_bytes == 0 && e.bt_infohash.is_none()) {
+        return;
+    }
+    entries.retain(|e| e.id != id);
+    let _ = install::dl_journal_save(dir, &entries);
+}
+
+/// The waiting job a journal entry asks for again after a restart, with the arguments it was
+/// asked with (see `DlEntry`'s queue fields).
+fn queued_job_from_entry(e: &install::DlEntry) -> DlQueuedJob {
+    DlQueuedJob {
+        id: e.id.clone(),
+        kind: e.kind.clone(),
+        dir: e.dir.clone(),
+        tag: e.tag.clone(),
+        file: if e.kind == "source" || e.asset_name.is_empty() { None } else { Some(e.asset_name.clone()) },
+        option: e.option,
+        host: e.host.clone(),
+        torrent_native: e.torrent_native,
+        torrent_limit_kbps: e.torrent_limit_kbps,
+        waits_build: e.waits_build,
+        group: e.group.clone(),
+    }
+}
+
+/// Journal entries in the order they take their places in the restored queue: by the order the
+/// queue gave them, and an older journal without one (all zeroes) in the order it was written.
+fn restore_sorted<T>(items: &mut [T], order_of: impl Fn(&T) -> u64) {
+    items.sort_by_key(|x| {
+        let order = order_of(x);
+        (order == 0, order)
+    });
+}
+
+/// Puts jobs on the core's queue and starts whatever may start now. Asking twice for an install
+/// that is already waiting or running is one place, as it was one job; asking again for a
+/// paused one carries it on, which also lifts a Pause all that was holding the line.
+fn enqueue_dl_job(app: &AppHandle, job: DlQueuedJob) -> Res<()> {
+    let st = app.state::<App>();
+    if let Some(why) = files_busy(&st, &job.id) {
+        return Err(Error::Msg(why.into()));
+    }
+    if job.kind == "source" {
+        let ui = st.lib.lock().unwrap().settings.ui.clone();
+        let g = sources::find(&st.dir, &ui, &job.id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
+        if g.downloads.get(job.option.unwrap_or(0)).is_none() {
+            return Err(Error::Msg("That download isn't there anymore.".into()));
+        }
+        if st.lib.lock().unwrap().installed.contains_key(&job.id) {
+            return Err(Error::Msg("It's already installed. Take it out of the Library first to install it again.".into()));
+        }
+    }
+    let was_paused = install::paused(&job.id);
+    let fresh = with_dl_queue(|q| {
+        if was_paused {
+            q.pause_all = false;
+        }
+        q.enqueue(job.clone())
+    });
+    if !fresh {
+        return Ok(());
+    }
+    persist_dl_queue(&st, &dl_queue_snapshot());
+    tell_dl_queue(app);
+    pump_dl_queue(app);
+    Ok(())
+}
+
+/// Starts the next waiting jobs the slots allow, one task each, exactly as an install press
+/// always started them: the queue decides who, and a job that ends any way (done, failed,
+/// cancelled, paused) hands its slot on through here.
+fn pump_dl_queue(app: &AppHandle) {
+    loop {
+        let st = app.state::<App>();
+        let job = {
+            let mut guard = DL_QUEUE.lock().unwrap();
+            let q = guard.get_or_insert_with(DownloadQueue::default);
+            if q.pause_all && install::paused_ids().is_empty() {
+                q.pause_all = false;
+            }
+            let running = st.jobs.lock().unwrap().len();
+            // The semaphore's permits, counted over started jobs: a job in its prepare phase
+            // holds no permit yet, so the count of started jobs is what keeps the line to
+            // the permits, and its download then takes one at once.
+            apply_simultaneous(&st);
+            let permits = st.download_slot.limit();
+            let Some(idx) = q.next_startable(running, permits, library::now()) else { break };
+            let job = q.jobs.remove(idx);
+            q.started(&job);
+            job
+        };
+        persist_dl_queue(&st, &dl_queue_snapshot());
+        tell_dl_queue(app);
+        start_dl_job(app, job);
+    }
+}
+
+/// Bookkeeping for a started job that ended: the queue's holds follow it (see
+/// `DownloadQueue::finish`), a never-started waiting entry goes, and the next job may start.
+fn dl_job_ended(app: &AppHandle, job: &DlQueuedJob, done: bool, paused: bool) {
+    with_dl_queue(|q| q.finish(job, done, library::now()));
+    if !paused {
+        let st = app.state::<App>();
+        dl_queue_forget_never_started(&queued_downloads_dir(&st, job), &job.id);
+    }
+    pump_dl_queue(app);
+}
+
 #[cfg_attr(target_os = "android", allow(unreachable_code, unused_variables))]
 async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, tag: Option<String>, file: Option<String>, cancel: Arc<AtomicBool>) -> Res<()> {
     // Android installs the game's app through Android itself.
@@ -1242,26 +1584,62 @@ fn show_notification(app: AppHandle, st: State<'_, App>, title: String, body: St
     ingame::notify(&app, &title, &body);
 }
 
+/// Asks for a release install: the job joins the core's download queue with its arguments
+/// (`waits_build` for an update that builds again after it downloads, `group` for a recomp
+/// chained behind its original game), and the queue starts it at its turn. One that is already
+/// waiting or running is asked for once.
 #[tauri::command]
-async fn install(app: AppHandle, st: State<'_, App>, id: String, dir: Option<String>, tag: Option<String>, file: Option<String>) -> Res<()> {
+async fn install(app: AppHandle, st: State<'_, App>, id: String, dir: Option<String>, tag: Option<String>, file: Option<String>, waits_build: Option<bool>, group: Option<String>) -> Res<()> {
     if let Some(why) = files_busy(&st, &id) {
         return Err(Error::Msg(why.into()));
     }
+    enqueue_dl_job(&app, DlQueuedJob {
+        id,
+        kind: "release".into(),
+        dir: dir.filter(|d| !d.is_empty()),
+        tag: tag.filter(|t| !t.is_empty()),
+        file: file.filter(|f| !f.is_empty()),
+        option: None,
+        host: None,
+        torrent_native: false,
+        torrent_limit_kbps: None,
+        waits_build: waits_build.unwrap_or(false),
+        group,
+    })
+}
+
+/// Starts one queue job as a running install, the way an install press always started it.
+/// The queue has already taken it off the waiting list.
+fn start_dl_job(app: &AppHandle, job: DlQueuedJob) {
+    let st = app.state::<App>();
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut jobs = st.jobs.lock().unwrap();
-        if jobs.contains_key(&id) {
-            return Ok(());
+        if jobs.contains_key(&job.id) {
+            drop(jobs);
+            with_dl_queue(|q| q.finish(&job, false, library::now()));
+            return;
         }
-        install::unpause(&id);
-        install::resumed(&id);
-        jobs.insert(id.clone(), cancel.clone());
+        install::unpause(&job.id);
+        install::resumed(&job.id);
+        jobs.insert(job.id.clone(), cancel.clone());
         // How the last install of it ended is old news now.
         if let Some(seen) = INSTALL_SEEN.lock().unwrap().as_mut() {
-            seen.remove(&id);
+            seen.remove(&job.id);
         }
     }
-    let dir = dir.filter(|d| !d.is_empty()).map(PathBuf::from);
+    if job.kind == "source" {
+        spawn_source_install(app, job, cancel);
+    } else {
+        spawn_release_install(app, job, cancel);
+    }
+}
+
+fn spawn_release_install(app: &AppHandle, job: DlQueuedJob, cancel: Arc<AtomicBool>) {
+    let id = job.id.clone();
+    let dir = job.dir.clone().map(PathBuf::from);
+    let tag = job.tag.clone();
+    let file = job.file.clone();
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let st = app2.state::<App>();
@@ -1321,6 +1699,8 @@ async fn install(app: AppHandle, st: State<'_, App>, id: String, dir: Option<Str
             r => r,
         };
         install::unpause(&id);
+        let done = r.is_ok();
+        let paused = matches!(&r, Err(Error::Msg(m)) if m == "PAUSED");
         match r {
             Ok(()) => trail::note(format!("Install {id}: done")),
             Err(Error::Msg(m)) if m == "PAUSED" => {
@@ -1338,8 +1718,8 @@ async fn install(app: AppHandle, st: State<'_, App>, id: String, dir: Option<Str
                 tell_install(&app2, p);
             }
         }
+        dl_job_ended(&app2, &job, done, paused);
     });
-    Ok(())
 }
 
 /// The builds of a recomp's newest release that fit this PC, when there's more than one (one per
@@ -1368,14 +1748,27 @@ async fn release_builds(st: State<'_, App>, id: String) -> Res<Value> {
 }
 
 #[tauri::command(async)]
-fn cancel(st: State<'_, App>, id: String) {
+fn cancel(app: AppHandle, st: State<'_, App>, id: String) {
+    // Still waiting its turn: it leaves the queue cleanly, with no journal entry left behind
+    // and nothing started, so the next job keeps its place behind it.
+    let queued = with_dl_queue(|q| q.cancel(&id));
+    if let Some(job) = queued {
+        install::dl_journal_remove(&queued_downloads_dir(&st, &job), &job.id);
+        // What an earlier, paused run of this same install had downloaded goes too.
+        install::discard(&id);
+        persist_dl_queue(&st, &dl_queue_snapshot());
+        tell_dl_queue(&app);
+        pump_dl_queue(&app);
+        return;
+    }
     if let Some(c) = st.jobs.lock().unwrap().get(&id) {
         // Cancelled, even if Pause was pressed a moment before: the part file goes too.
         install::unpause(&id);
         c.store(true, Ordering::Relaxed);
     } else {
-        // Paused, so nothing's running: what it had downloaded goes.
+        // Paused, so nothing's running: what it had downloaded goes, and the line may move.
         install::discard(&id);
+        pump_dl_queue(&app);
     }
 }
 
@@ -1403,6 +1796,69 @@ fn download_limits(mb: f64, slow_playing: bool) {
     install::set_limits((mb.max(0.0) * 1048576.0) as u64, slow_playing);
 }
 
+/// The download queue as it stands: the waiting jobs in the order they will start, with the
+/// arguments each was asked with, and whether the line is held. The window asks at startup and
+/// draws what it is told; every change also arrives as a `dlqueue` event.
+#[tauri::command(async)]
+fn download_queue() -> DownloadQueue {
+    dl_queue_snapshot()
+}
+
+/// ↑/↓ on a waiting row: the core swaps the job with its neighbour and keeps the new order in
+/// the journal, so it is still the order after a restart.
+#[tauri::command(async)]
+fn dl_queue_move(app: AppHandle, st: State<'_, App>, id: String, dir: i64) {
+    if with_dl_queue(|q| q.move_job(&id, dir)) {
+        persist_dl_queue(&st, &dl_queue_snapshot());
+        tell_dl_queue(&app);
+        pump_dl_queue(&app);
+    }
+}
+
+/// Pause all on Downloads: the line is held first, so nothing starts when the moving download
+/// stops, and every running download is paused where it got to. Resuming one download (or
+/// clearing every paused one) lifts the hold, as it did when the window kept the line.
+#[tauri::command(async)]
+fn dl_pause_all(app: AppHandle, st: State<'_, App>) {
+    with_dl_queue(|q| q.pause_all = true);
+    let running: Vec<String> = st.jobs.lock().unwrap().keys().cloned().collect();
+    for id in running {
+        install::pause(&id);
+        if let Some(c) = st.jobs.lock().unwrap().get(&id) {
+            c.store(true, Ordering::Relaxed);
+        }
+    }
+    tell_dl_queue(&app);
+}
+
+/// The window's build queue is still the window's: it tells the core whether a build is in the
+/// way, and the core decides which waiting update that stops. No build in the way also lifts
+/// the wait a just-finished update put on the next one.
+#[tauri::command(async)]
+fn dl_queue_builds(app: AppHandle, busy: bool) {
+    with_dl_queue(|q| {
+        q.builds_busy = busy;
+        if !busy {
+            q.awaiting_build = false;
+        }
+    });
+    tell_dl_queue(&app);
+    pump_dl_queue(&app);
+}
+
+/// A download chain has ended without its recomp being asked for (its copy was cancelled, or
+/// the player turned the recomp down): the slot held for it is free for the rest of the line.
+#[tauri::command(async)]
+fn dl_queue_release_group(app: AppHandle, group: String) {
+    with_dl_queue(|q| {
+        if q.reserved_group.as_deref() == Some(group.as_str()) {
+            q.reserved_group = None;
+        }
+    });
+    tell_dl_queue(&app);
+    pump_dl_queue(&app);
+}
+
 /// settings.ui.dl_limit_kbps (kilobytes a second, 0 for none, bounded in
 /// `install::limit_from_kbps`), read when a download starts: applied before its first chunk,
 /// never changed mid-download. Absent: the limit `download_limits` set stands.
@@ -1419,39 +1875,43 @@ fn dl_meta(repo: &str) -> install::DlMeta {
     install::DlMeta { kind: "release", source_id: None, option: None, repo: Some(repo.to_string()) }
 }
 
-/// Downloads the download journal (library/.downloads/journal.json) says were in flight when
-/// the launcher last stopped — closed, crashed, or the PC went off — asked for again the
-/// usual way, so each carries on from its part file (Range, as the downloader always did
-/// within a run). Entries whose part is gone or already whole are cleaned away silently
-/// (`install::dl_journal_plan` decides), and one whose install can't even be asked for (its
-/// source is gone, it's installed already) loses its entry, so it isn't asked for at every
-/// start. A download paused on purpose is asked for too: resuming it is what its Resume
-/// button would do, one start later.
+/// Downloads the download journal (library/.downloads/journal.json) says were in flight or
+/// waiting when the launcher last stopped — closed, crashed, or the PC went off — asked for
+/// again through the queue, in the order the queue had them, so each carries on from its part
+/// file (Range, as the downloader always did within a run) and a job that was still waiting
+/// takes its own place in the line, not the head of it. Entries whose part is gone or already
+/// whole are cleaned away silently (`install::dl_journal_plan` decides, for the ones that had
+/// started), and one whose install can't even be asked for (its source is gone, it's installed
+/// already) loses its entry, so it isn't asked for at every start. A download paused on
+/// purpose is asked for too: resuming it is what its Resume button would do, one start later.
 async fn resume_journal_downloads(app: &AppHandle) {
     let libs = app.state::<App>().lib.lock().unwrap().settings.all_libraries();
+    let mut restore: Vec<(PathBuf, install::DlEntry)> = vec![];
     for lib in libs {
         let dir = lib.join(".downloads");
         let entries = install::dl_journal_load(&dir);
         if entries.is_empty() {
             continue;
         }
-        let (resume, _clean) = install::dl_journal_plan(&entries, &|p: &Path| std::fs::metadata(p).ok().map(|m| m.len()));
-        let _ = install::dl_journal_save(&dir, &resume);
-        for e in resume {
-            let st = app.state::<App>();
-            let asked = match e.kind.as_str() {
-                "source" => match e.source_id.as_deref() {
-                    Some(sid) => install_source(app.clone(), st, sid.to_string(), e.option, None, None, e.torrent_limit_kbps).await,
-                    None => continue,
-                },
-                _ => install(app.clone(), st, e.id.clone(), None, None, Some(e.asset_name.clone())).await,
-            };
-            if let Err(err) = asked {
-                trail::note(format!("Resume {}: {err}", e.id));
-                let mut left = install::dl_journal_load(&dir);
-                left.retain(|x| x.part_path != e.part_path);
-                let _ = install::dl_journal_save(&dir, &left);
-            }
+        // Waiting when the launcher stopped: restored into the queue as they stand, part file
+        // or none. Started ones go through the plan, as they always did.
+        let waiting: Vec<install::DlEntry> = entries.iter().filter(|e| e.queued).cloned().collect();
+        let started: Vec<install::DlEntry> = entries.iter().filter(|e| !e.queued).cloned().collect();
+        let (resume, clean) = install::dl_journal_plan(&started, &|p: &Path| std::fs::metadata(p).ok().map(|m| m.len()));
+        if !clean.is_empty() {
+            let mut left = install::dl_journal_load(&dir);
+            left.retain(|x| !clean.iter().any(|c| c.id == x.id));
+            let _ = install::dl_journal_save(&dir, &left);
+        }
+        for e in waiting.into_iter().chain(resume) {
+            restore.push((dir.clone(), e));
+        }
+    }
+    restore_sorted(&mut restore, |(_, e)| e.order);
+    for (dir, e) in restore {
+        if let Err(err) = enqueue_dl_job(app, queued_job_from_entry(&e)) {
+            trail::note(format!("Resume {}: {err}", e.id));
+            install::dl_journal_remove(&dir, &e.id);
         }
     }
 }
@@ -7519,31 +7979,39 @@ async fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
 /// resumes — never changed mid-flight, which librqbit cannot do per torrent. Absent or 0, the
 /// global limit alone applies, as before.
 #[tauri::command]
-async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>, torrent_native: Option<bool>, torrent_limit_kbps: Option<i64>) -> Res<()> {
-    let ui = st.lib.lock().unwrap().settings.ui.clone();
-    let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
-    let option = option.unwrap_or(0);
-    if g.downloads.get(option).is_none() {
-        return Err(Error::Msg("That download isn't there anymore.".into()));
-    }
-    if st.lib.lock().unwrap().installed.contains_key(&id) {
-        return Err(Error::Msg("It's already installed. Take it out of the Library first to install it again.".into()));
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut jobs = st.jobs.lock().unwrap();
-        if jobs.contains_key(&id) {
-            return Ok(());
-        }
-        install::unpause(&id);
-        install::resumed(&id);
-        jobs.insert(id.clone(), cancel.clone());
-    }
+async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>, torrent_native: Option<bool>, torrent_limit_kbps: Option<i64>, waits_build: Option<bool>, group: Option<String>) -> Res<()> {
+    let _ = st;
+    enqueue_dl_job(&app, DlQueuedJob {
+        id,
+        kind: "source".into(),
+        dir: None,
+        tag: None,
+        file: None,
+        option,
+        host,
+        torrent_native: torrent_native.unwrap_or(false),
+        torrent_limit_kbps,
+        waits_build: waits_build.unwrap_or(false),
+        group,
+    })
+}
+
+fn spawn_source_install(app: &AppHandle, job: DlQueuedJob, cancel: Arc<AtomicBool>) {
+    let id = job.id.clone();
+    let option = job.option.unwrap_or(0);
+    let host = job.host.clone();
+    let torrent_native = job.torrent_native;
+    let torrent_limit_kbps = job.torrent_limit_kbps;
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let st = app2.state::<App>();
         let report = |p: Progress| tell_install(&app2, p);
-        let run = install_from_source(&st, &g, option, host.as_deref(), torrent_native.unwrap_or(false), torrent_limit_kbps, &report, cancel.clone()).await;
+        // Read again at its turn, as always: the source may have changed while it waited.
+        let ui = st.lib.lock().unwrap().settings.ui.clone();
+        let run = match sources::find(&st.dir, &ui, &id) {
+            Some(g) => install_from_source(&st, &g, option, host.as_deref(), torrent_native, torrent_limit_kbps, &report, cancel.clone()).await,
+            None => Err(Error::Msg("That game isn't in your sources anymore.".into())),
+        };
         st.jobs.lock().unwrap().remove(&id);
         // Paused (while downloading, or still waiting its turn): stopped with what came
         // kept, answered as a pause and not as a failure — the same distinction the
@@ -7553,6 +8021,8 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
             r => r,
         };
         install::unpause(&id);
+        let done = run.is_ok();
+        let paused = matches!(&run, Err(Error::Msg(m)) if m == "PAUSED");
         match run {
             Ok(()) => tell_install(&app2, Progress::new(&id, "done", 0, 0)),
             Err(Error::Msg(m)) if m == "PAUSED" => tell_install(&app2, Progress::new(&id, "paused", 0, 0)),
@@ -7563,8 +8033,8 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
                 tell_install(&app2, p);
             }
         }
+        dl_job_ended(&app2, &job, done, paused);
     });
-    Ok(())
 }
 
 /// One link as its direct URLs, the way `sources::resolve_order` decides: native reading
@@ -7874,6 +8344,14 @@ async fn download_torrent_uri(
             part_path: out_dir.clone(),
             total_bytes: meta.total_bytes,
             dest: out_dir.clone(),
+            order: 0,
+            queued: false,
+            tag: None,
+            dir: None,
+            host: None,
+            torrent_native: false,
+            waits_build: false,
+            group: None,
         },
     );
     *attempted = true;
@@ -14419,7 +14897,7 @@ pub fn run() {
             forget_game,
             remove_github,
             take_options_asked,
-            get_state, get_catalog, pc_list, get_releases, net_state, check_updates, launcher_update, install, cancel, uninstall, play, stop, set_exe, forget_program, set_setup_mode, open_folder, open_setup_log,
+            get_state, get_catalog, pc_list, get_releases, net_state, check_updates, launcher_update, install, cancel, uninstall, play, stop, set_exe, forget_program, set_setup_mode, open_folder, open_setup_log, download_queue, dl_queue_move, dl_pause_all, dl_queue_builds, dl_queue_release_group,
             save_settings, set_start_at_login, list_monitors, prepare_tv_mode, leave_tv_mode, open_url, libraries, move_game, game_sizes, game_size, backups, backup_now, restore_backup, pc_check, set_ui_scale, update_retry, install_jobs, show_notification, ge_proton_install, proton_now, repo_readme, install_vcredist, scan_roms, rom_matches, copy_files, support_local,
             desktop_shortcut, refresh_shortcut_art, open_app_control, fs_paste, portable_info, make_portable, add_to_steam, launcher_to_steam, steam_sync::steam_sync_now, steam_sync::steam_sync_state, steam_sync::steam_remove_all, recent_log, screenshots, open_shots, overlay_action, overlay_state, is_handheld, skip_backup, set_cover, art::art_source, art::art_open, art::art_save, art::art_search, art::art_for, launchbox::launchbox_find, launchbox::launchbox_search, launchbox::launchbox_pictures, all_screenshots, delete_screenshot,
             copy_screenshot, show_screenshot, controllers, pads_window_off, pad_right_stick, prefetch_images, versions, build_check, news, game_info, mods_state, mods_online,
@@ -14528,6 +15006,180 @@ mod tests {
 
     fn play_args(extra: &[&str]) -> Vec<String> {
         ["recompdeck", "--play", "example-game"].iter().chain(extra).map(|s| s.to_string()).collect()
+    }
+
+    fn queued(id: &str) -> super::DlQueuedJob {
+        super::DlQueuedJob { id: id.into(), kind: "release".into(), dir: None, tag: None, file: None, option: None, host: None, torrent_native: false, torrent_limit_kbps: None, waits_build: false, group: None }
+    }
+
+    fn queue_of(ids: &[&str]) -> super::DownloadQueue {
+        let mut q = super::DownloadQueue::default();
+        for id in ids {
+            q.enqueue(queued(id));
+        }
+        q
+    }
+
+    fn queue_ids(q: &super::DownloadQueue) -> Vec<String> {
+        q.jobs.iter().map(|j| j.id.clone()).collect()
+    }
+
+    #[test]
+    fn the_queue_starts_jobs_in_the_order_they_were_asked_for() {
+        let mut q = queue_of(&["a", "b", "c"]);
+        // Asking again for a waiting install does not take a second place.
+        assert!(!q.enqueue(queued("b")));
+        let first = q.next_startable(0, 1, 100).unwrap();
+        assert_eq!(q.jobs[first].id, "a");
+        let job = q.jobs.remove(first);
+        q.started(&job);
+        q.finish(&job, true, 100);
+        let second = q.next_startable(0, 1, 100).unwrap();
+        assert_eq!(q.jobs[second].id, "b");
+    }
+
+    #[test]
+    fn moving_a_waiting_job_swaps_it_and_the_ends_stay_put() {
+        let mut q = queue_of(&["a", "b", "c"]);
+        assert!(q.move_job("c", -1));
+        assert_eq!(queue_ids(&q), ["a", "c", "b"]);
+        assert!(q.move_job("c", -1));
+        assert_eq!(queue_ids(&q), ["c", "a", "b"]);
+        assert!(!q.move_job("c", -1));
+        assert!(q.move_job("a", 1));
+        assert_eq!(queue_ids(&q), ["c", "b", "a"]);
+        assert!(!q.move_job("a", 1));
+        assert!(!q.move_job("gone", 1));
+    }
+
+    #[test]
+    fn cancelling_a_waiting_job_takes_it_out_without_a_place_being_left() {
+        let mut q = queue_of(&["a", "b", "c"]);
+        let gone = q.cancel("b").unwrap();
+        assert_eq!(gone.id, "b");
+        assert_eq!(queue_ids(&q), ["a", "c"]);
+        assert!(q.cancel("b").is_none());
+    }
+
+    #[test]
+    fn no_more_jobs_start_than_the_slots_allow_whatever_how_it_ends() {
+        // One permit, as it stands today: every ending hands the slot on, none leaks it.
+        for done in [true, false] {
+            let mut q = queue_of(&["a", "b", "c"]);
+            let mut ran = vec![];
+            loop {
+                // Nothing starts while the one slot is taken.
+                assert_eq!(q.next_startable(1, 1, 100), None);
+                let Some(idx) = q.next_startable(0, 1, 100) else { break };
+                let job = q.jobs.remove(idx);
+                q.started(&job);
+                ran.push(job.id.clone());
+                // Ending (done, failed, cancelled or paused all reach finish) frees the slot.
+                q.finish(&job, done, 100);
+            }
+            assert_eq!(ran, ["a", "b", "c"]);
+        }
+    }
+
+    #[test]
+    fn pause_all_holds_the_line_until_it_is_lifted() {
+        let mut q = queue_of(&["a", "b"]);
+        q.pause_all = true;
+        assert_eq!(q.next_startable(0, 1, 100), None);
+        q.pause_all = false;
+        assert_eq!(q.next_startable(0, 1, 100), Some(0));
+    }
+
+    #[test]
+    fn an_update_that_builds_after_waits_while_a_build_is_in_the_way() {
+        let mut first = queued("up-a");
+        first.waits_build = true;
+        let mut second = queued("up-b");
+        second.waits_build = true;
+        let mut q = super::DownloadQueue::default();
+        q.enqueue(first.clone());
+        q.enqueue(queued("plain"));
+        q.enqueue(second);
+        q.builds_busy = true;
+        // A build in the way holds the waiting update, not the plain install behind it.
+        let idx = q.next_startable(0, 1, 100).unwrap();
+        assert_eq!(q.jobs[idx].id, "plain");
+        let plain = q.jobs.remove(idx);
+        q.started(&plain);
+        q.finish(&plain, true, 100);
+        q.builds_busy = false;
+        let idx = q.next_startable(0, 1, 100).unwrap();
+        assert_eq!(q.jobs[idx].id, "up-a");
+        // While it runs, the next such update waits; once it is in, its build may be in the way.
+        let job = q.jobs.remove(idx);
+        q.started(&job);
+        assert_eq!(q.next_startable(0, 2, 100), None);
+        q.finish(&job, true, 100);
+        assert!(q.awaiting_build);
+        assert_eq!(q.next_startable(0, 2, 100), None);
+        q.awaiting_build = false;
+        let idx = q.next_startable(0, 2, 100).unwrap();
+        assert_eq!(q.jobs[idx].id, "up-b");
+    }
+
+    #[test]
+    fn a_chained_recomp_goes_before_what_queued_behind_its_copy() {
+        let mut copy = queued("copy");
+        copy.kind = "source".into();
+        copy.group = Some("recomp".into());
+        let mut recomp = queued("recomp");
+        recomp.group = Some("recomp".into());
+        let mut q = super::DownloadQueue::default();
+        q.enqueue(copy.clone());
+        q.enqueue(queued("other"));
+        // The copy runs first, then the other job was asked for, then the recomp joins behind it.
+        let job = q.jobs.remove(0);
+        q.started(&job);
+        q.finish(&job, true, 100);
+        q.enqueue(recomp);
+        let idx = q.next_startable(0, 1, 100).unwrap();
+        assert_eq!(q.jobs[idx].id, "recomp");
+        let job = q.jobs.remove(idx);
+        q.started(&job);
+        assert_eq!(q.reserved_group, None);
+    }
+
+    #[test]
+    fn a_held_chain_slot_expires_so_the_line_never_sticks() {
+        let mut copy = queued("copy");
+        copy.group = Some("recomp".into());
+        let mut q = super::DownloadQueue::default();
+        q.enqueue(queued("other"));
+        q.finish(&copy, true, 100);
+        // Long after the copy finished with no recomp asked for, the rest of the line goes.
+        let idx = q.next_startable(0, 1, 100 + super::DL_GROUP_HOLD_SECS + 1).unwrap();
+        assert_eq!(q.jobs[idx].id, "other");
+        assert_eq!(q.reserved_group, None);
+    }
+
+    #[test]
+    fn a_restored_queue_takes_journal_order_and_keeps_an_old_journals_order() {
+        let entry = |id: &str, order: u64| install::DlEntry {
+            id: id.into(), kind: "release".into(), source_id: None, option: None, repo: None, bt_infohash: None, torrent_limit_kbps: None,
+            asset_name: format!("{id}.zip"), part_path: PathBuf::from(format!("{id}.part")), total_bytes: 0,
+            dest: PathBuf::from(format!("{id}.zip")), order, queued: true, tag: None, dir: None, host: None,
+            torrent_native: false, waits_build: false, group: None,
+        };
+        let mut ordered = vec![entry("b", 2), entry("a", 1), entry("c", 3)];
+        super::restore_sorted(&mut ordered, |e| e.order);
+        assert_eq!(ordered.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        // No order at all (an older journal): the order it was written in stands.
+        let mut old = vec![entry("b", 0), entry("a", 0)];
+        super::restore_sorted(&mut old, |e| e.order);
+        assert_eq!(old.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        // And each entry asks again with the arguments it was written with.
+        let mut waiting = entry("a", 1);
+        waiting.tag = Some("v2".into());
+        waiting.waits_build = true;
+        let job = super::queued_job_from_entry(&waiting);
+        assert_eq!(job.file.as_deref(), Some("a.zip"));
+        assert_eq!(job.tag.as_deref(), Some("v2"));
+        assert!(job.waits_build);
     }
 
     #[test]
