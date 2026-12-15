@@ -4085,5 +4085,8 @@
  "{n} sources imported": "{n} sources imported|{n} sources imported|{n} sources imported",
  "{n} sources skipped": "{n} sources skipped|{n} sources skipped|{n} sources skipped",
  "{n} sources failed": "{n} sources failed|{n} sources failed|{n} sources failed",
- "{n} prefixes": "{n} prefixes|{n} prefixes|{n} prefixes"
+ "{n} prefixes": "{n} prefixes|{n} prefixes|{n} prefixes",
+ "Without the Original Game": "Without the Original Game",
+ "Those copies are no longer in your sources. Installing {name} alone.": "Those copies are no longer in your sources. Installing {name} alone.",
+ "The original game download was cancelled, so {name} was not installed.": "The original game download was cancelled, so {name} was not installed."
 }
