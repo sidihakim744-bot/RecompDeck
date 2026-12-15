@@ -30,9 +30,55 @@ function updatesPage(settings, setTab = 'updates', libs = []) {
   });
   c.window = c;
   c.clockRow = () => ''; c.hideNameItem = () => ''; c.monitorPicked = () => ''; c.monitorName = () => ''; c.launchboxRow = () => '';
-  vm.runInContext(`${lists}\n${fn(app, 'pageSettings')}`, c);
+  const presets = app.match(/^const DL_LIMIT_PRESETS = .*$/m)[0];
+  vm.runInContext(`${lists}\n${presets}\n${fn(app, 'dlLimitPreset')}\n${fn(app, 'dlPresetKbps')}\n${fn(app, 'pageSettings')}`, c);
   return c.pageSettings();
 }
+
+// The download-limit presets (Smart/Balanced/Low/Custom) over the one KB/s setting.
+function presetsContext() {
+  const c = vm.createContext({});
+  const presets = app.match(/^const DL_LIMIT_PRESETS = .*$/m)[0];
+  vm.runInContext(`${presets}\nglobalThis.DL_LIMIT_PRESETS = DL_LIMIT_PRESETS;\n${fn(app, 'dlLimitPreset')}\n${fn(app, 'dlPresetKbps')}`, c);
+  return c;
+}
+
+test('a preset name maps to its KB/s, and Custom has none of its own', () => {
+  const c = presetsContext();
+  assert.equal(c.dlPresetKbps('smart'), 0);
+  assert.equal(c.dlPresetKbps('low'), 512);
+  assert.equal(c.dlPresetKbps('balanced'), 5120);
+  assert.equal(c.dlPresetKbps('custom'), null);
+  assert.equal(c.dlPresetKbps('nonsense'), null);
+});
+
+test('a stored KB/s names its preset, and anything else is Custom', () => {
+  const c = presetsContext();
+  assert.equal(c.dlLimitPreset(0), 'smart');
+  assert.equal(c.dlLimitPreset(512), 'low');
+  assert.equal(c.dlLimitPreset(5120), 'balanced');
+  assert.equal(c.dlLimitPreset(999), 'custom');
+  assert.equal(c.dlLimitPreset(undefined), 'smart');
+  assert.equal(c.dlLimitPreset(-5), 'smart');
+});
+
+test('the preset values sit inside the core KB/s bounds', () => {
+  const c = presetsContext();
+  for (const [, kbps] of c.DL_LIMIT_PRESETS) {
+    assert.ok(kbps === 0 || (kbps >= 10 && kbps <= 100000), `${kbps} out of bounds`);
+  }
+});
+
+test('Settings shows the preset of the stored limit selected, with the custom field beside it', () => {
+  assert.match(updatesPage({ ui: { dl_limit_kbps: 5120 } }), /<option value="balanced" selected>Balanced<\/option>/);
+  assert.match(updatesPage({ ui: { dl_limit_kbps: 5120 } }), /data-act="dl-limit-kbps" placeholder="0" value="5120"/);
+  assert.match(updatesPage({}), /<option value="smart" selected>Smart<\/option>/);
+  assert.match(updatesPage({ ui: { dl_limit_kbps: 999 } }), /<option value="custom" selected>Custom<\/option>/);
+});
+
+test('the limit row says it applies to the next download or resume', () => {
+  assert.match(updatesPage({}), /Applies to the next download or resume\./);
+});
 
 test('with Keep downloaded files on, Open goes to the library\'s .downloads folder', () => {
   const html = updatesPage({ keep_downloads: true, library_dir: 'C:\\Recomp Library' });

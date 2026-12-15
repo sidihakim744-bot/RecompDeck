@@ -10,6 +10,8 @@ const fn = (src, name, indent = '') => src.match(new RegExp(`^${indent}(?:async 
 const autoInstallSrc = app.match(/^const autoInstall = .*$/m)[0];
 // The Updates page also draws Update All Games Automatically.
 const autoUpdateAllSrc = app.match(/^const autoUpdateAll = .*$/m)[0];
+// The Updates page also draws the download-limit presets.
+const presetsSrc = app.match(/^const DL_LIMIT_PRESETS = .*$/m)[0] + '\n' + fn(app, 'dlLimitPreset') + '\n' + fn(app, 'dlPresetKbps');
 // The part of the download-finished handler that decides what opens next.
 const doneHandler = app.slice(app.indexOf("onInstall(({ payload: p })"), app.indexOf("T.event.listen('game'"));
 
@@ -30,7 +32,7 @@ function settingsContext(settings, setTab = 'updates') {
   });
   c.window = c;
   c.clockRow = () => ''; c.hideNameItem = () => ''; c.monitorPicked = () => ''; c.monitorName = () => '';
-  vm.runInContext(autoInstallSrc + '\n' + autoUpdateAllSrc, c);
+  vm.runInContext(autoInstallSrc + '\n' + autoUpdateAllSrc + '\n' + presetsSrc, c);
   return c;
 }
 

@@ -2123,6 +2123,16 @@ mod tests {
         assert_eq!(limit_from_kbps(200_000), 100_000 * 1024);
     }
 
+    #[test]
+    fn the_speed_limit_presets_pass_the_bounds_unchanged() {
+        // The settings presets (DL_LIMIT_PRESETS in ui/app.js): Smart unlimited, Low and
+        // Balanced caps. Each lands exactly, so no preset is silently clamped into a
+        // different speed than the one its name promises.
+        assert_eq!(limit_from_kbps(0), 0);
+        assert_eq!(limit_from_kbps(512), 512 * 1024);
+        assert_eq!(limit_from_kbps(5120), 5120 * 1024);
+    }
+
     fn dl_entry(id: &str, asset: &str, total: u64) -> DlEntry {
         DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")) }
     }

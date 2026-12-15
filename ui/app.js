@@ -273,6 +273,22 @@ const cloudOn = (g) => (g && g.cloud != null ? g.cloud === true : (S.settings.ui
 // Download speed limits the player can pick (MB a second; 0 is none), sent to the app at start and
 // whenever they change.
 const DL_LIMITS = [0, 1, 2, 5, 10, 25, 50];
+// Speed-limit presets for the KB/s setting (dl_limit_kbps): Smart is no limit (0, what
+// the setting always meant), Balanced a moderate cap, Low a small one for slow
+// connections. The values sit inside the core's bounds (install::limit_from_kbps clamps
+// a positive limit to 10..100000 KB/s); anything else the player types is Custom. Smart
+// and an explicit "Maximum" would both store 0, so there is no separate Maximum: Smart
+// is the unlimited one, said plainly.
+const DL_LIMIT_PRESETS = [['smart', 0], ['balanced', 5120], ['low', 512]];
+function dlLimitPreset(kbps) {
+  const v = Math.max(0, Math.floor(Number(kbps) || 0));
+  const hit = DL_LIMIT_PRESETS.find(([, n]) => n === v);
+  return hit ? hit[0] : 'custom';
+}
+function dlPresetKbps(name) {
+  const hit = DL_LIMIT_PRESETS.find(([k]) => k === name);
+  return hit ? hit[1] : null;
+}
 function sendLimits() {
   const ui = S.settings.ui || {};
   return invoke('download_limits', { mb: Number(ui.dl_limit) || 0, slowPlaying: ui.dl_slow_play !== false }).catch(() => {});
@@ -5400,7 +5416,8 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.matches('[data-act="dl-limit"]')) { saveUi({ dl_limit: Number(el.value) || 0 }).then(sendLimits); return; }
-  if (el.matches('[data-act="dl-limit-kbps"]')) { saveUi({ dl_limit_kbps: Math.max(0, Math.floor(Number(el.value) || 0)) }); return; }
+  if (el.matches('[data-act="dl-limit-preset"]')) { const kbps = dlPresetKbps(el.value); if (kbps != null) saveUi({ dl_limit_kbps: kbps }); return; }
+  if (el.matches('[data-act="dl-limit-kbps"]')) { const v = Math.max(0, Math.floor(Number(el.value) || 0)); saveUi({ dl_limit_kbps: v }); const sel = el.closest('.acts') && el.closest('.acts').querySelector('[data-act="dl-limit-preset"]'); if (sel) sel.value = dlLimitPreset(v); return; }
   if (el.matches('[data-act="proxy-mode"]')) { if (el.value === 'custom') { S.proxyMode = 'custom'; setSection('network', false); } else saveProxy(el.value); return; }
   if (el.matches('[data-lk-amount]')) {
     const id = el.dataset.lkAmount, v = Number(el.value);
@@ -6457,7 +6474,7 @@ function pageSettings() {
           + row(t('Auto-Install'), t('When an Easy Setup game finishes downloading, its setup opens right away. Off: it waits until you press Easy Setup on its page.'), sw('auto_install', autoInstall(), t('Auto-Install'))))
         + group(t('Downloads'), row(t('Keep downloaded files'), t('Off: the zip is deleted once it\'s unpacked. On: every zip stays as it came, an update\'s too, in its library\'s .downloads folder with the date it was released.'), keepCtl)
           + row(t('Speed Limit'), t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'), `<select class="sel" data-act="dl-limit" aria-label="${esc(t('Speed Limit'))}">${DL_LIMITS.map((n) => `<option value="${n}"${Number(ui.dl_limit || 0) === n ? ' selected' : ''}>${esc(n ? tf('{n} MB/s', { n }) : t('No Limit'))}</option>`).join('')}</select>`)
-          + row(t('Download Limit (KB/s)'), t('Keeps downloads under this many kilobytes a second. 0 means no limit. The core reads it when downloads start.'), `<input class="field sm" type="number" min="0" step="1" inputmode="numeric" data-act="dl-limit-kbps" placeholder="0" value="${esc(Number(ui.dl_limit_kbps) || 0)}" aria-label="${esc(t('Download Limit (KB/s)'))}">`)
+          + row(t('Download Limit (KB/s)'), t('Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.'), `<span class="acts"><select class="sel" data-act="dl-limit-preset" aria-label="${esc(t('Download Limit (KB/s)'))}">${DL_LIMIT_PRESETS.map(([k]) => `<option value="${k}"${dlLimitPreset(ui.dl_limit_kbps) === k ? ' selected' : ''}>${esc(k === 'smart' ? t('Smart') : k === 'balanced' ? t('Balanced') : t('Low'))}</option>`).join('')}<option value="custom"${dlLimitPreset(ui.dl_limit_kbps) === 'custom' ? ' selected' : ''}>${esc(t('Custom'))}</option></select><input class="field sm" type="number" min="0" step="1" inputmode="numeric" data-act="dl-limit-kbps" placeholder="0" value="${esc(Number(ui.dl_limit_kbps) || 0)}" aria-label="${esc(t('Download Limit (KB/s)'))}"></span>`)
           + row(t('Slow Down While Playing'), t('While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first.'), sw('dl_slow_play', ui.dl_slow_play !== false, t('Slow Down While Playing'), 'dl-slow')));
       break;
     case 'sources': {

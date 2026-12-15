@@ -4115,5 +4115,9 @@
  "Peers": "Peers",
  "No peers connected right now.": "No peers connected right now.",
  "{down} down · {up} up": "{down} down · {up} up",
- "Reading…": "Reading…"
+ "Reading…": "Reading…",
+ "Smart": "Smart",
+ "Balanced": "Balanced",
+ "Low": "Low",
+ "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.": "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume."
 }
