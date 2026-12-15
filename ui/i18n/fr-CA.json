@@ -1685,5 +1685,7 @@
  "Without the Original Game": "Without the Original Game",
  "Those copies are no longer in your sources. Installing {name} alone.": "Those copies are no longer in your sources. Installing {name} alone.",
  "The original game download was cancelled, so {name} was not installed.": "The original game download was cancelled, so {name} was not installed.",
- "Console Not Specified": "Console Not Specified"
+ "Console Not Specified": "Console Not Specified",
+ "Torrent": "Torrent",
+ "{n} links": "{n} links"
 }
