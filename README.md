@@ -1,19 +1,22 @@
-# RecompDeck
+# RecompDeck Launcher
 
-<p align="center"><b>RecompDeck</b> · by <b>REX MACHINE</b> · recompiled and decompiled PC games, in one place.</p>
+<p align="center"><b>RecompDeck Launcher</b> · by <b>REX MACHINE</b> · recompiled and decompiled PC games, in one place.</p>
 
-RecompDeck finds, installs, updates and plays PC recomps: native PC versions of console games,
-made by their developers from the original game. You bring your own copy of the game, and the
-launcher sets it up. It ships no game file and no download source of its own.
+RecompDeck Launcher finds, installs, updates and plays PC recomps: native PC versions of console
+games, made by their developers from the original game. You bring your own copy of the game,
+and the launcher sets it up. It ships no game file and no download source of its own.
 
 Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI assistance
 (OpenCode).
 
 ## What it does
 
-- **Catalog and one-click install:** recomps from recomplauncher.com, installed and updated
-  straight from the developer's own GitHub release, each download checked against GitHub's
-  checksum.
+- **Catalog and one-click install:** recomps from the project's own catalog
+  ([RecompDeck-Catalog](https://github.com/sidihakim744-bot/RecompDeck-Catalog), refreshed
+  automatically), installed and updated straight from the developer's own GitHub release, each
+  download checked against GitHub's checksum.
+- **First-run wizard:** seven short screens set up language, welcome, game folders, library,
+  appearance and preferences, and the download sources already on your PC (Hydra, Ascendara).
 - **Easy Setup from the recomp's own manifest:** a recomp declares what it needs in its own
   `recomplauncher.json`. The launcher checks your copy once, fills in its setup, and after that
   you just press Play.
@@ -24,10 +27,15 @@ Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI a
 - **Matching your copy to a recomp:** a downloaded original game is checked against each
   recomp's manifest (a known dump's CRC32 and size, or the file or id it checks) and offered in
   three levels — verified, metadata (you confirm), or manual. Nothing is matched silently.
+  Matching recognises every console in the catalog, so copies from another console are rejected.
+- **Available on the covers:** a discrete **Available** badge on a recomp's cover when a
+  compatible original game is in your sources, or a muted **Unavailable** chip when it isn't, so
+  you know before you open the page.
 - **Library:** every game in one place, with its setup, saves, mods, screenshots and play time.
 - **Proton on Linux:** a Windows-only recomp can run on Linux through Proton.
-- **Big Picture and Android:** a controller-first TV layout, and a phone layout for Android
-  (see [docs/BUILDING.md](docs/BUILDING.md) for the Android build and its current status).
+- **Big Picture and Android:** a controller-first TV layout, and a companion Android app
+  ([RecompDeck Mobile](https://github.com/sidihakim744-bot/RecompDeck-Mobile)); see
+  [docs/BUILDING.md](docs/BUILDING.md) for the Android build and its current status.
 
 ## Your own download sources
 
@@ -35,15 +43,19 @@ RecompDeck never fetches a source you didn't add, and never ships, hosts or comm
 source is a JSON list of games and their download links, in the format described in
 [docs/DOWNLOAD-SOURCES.md](docs/DOWNLOAD-SOURCES.md); you supply the list and the links in it.
 
-The launcher's core ranks a game's copies and marks one **Recommended** in the source's
-Versions view, preferring copies it can read without a debrid service and, in order, copies
-on more distinct sites, with a known size, and newer uploads. If you pick a copy yourself,
-that copy is tried first. If a link fails, the launcher says why and tries the next copy of
-the same game from your sources — you press Download once.
+Press **Download** once: the launcher shows the copies of the game found in your sources,
+grouped by console, with a **Recommended** copy and a console badge on each. Pick a copy, then
+pick a host from that copy's own list — hosts are listed in the core's order with their state
+(**Recommended**, **Needs Debrid**, link count); hosts you cannot use right now stay visible
+but disabled. If you pick a copy yourself, that copy is tried first. If a link fails, the
+launcher says why and tries the next copy of the same game from your sources.
 
-A magnet link is downloaded through a debrid service you have configured: the launcher adds
-it to that service, waits for it there, and downloads the resulting files. With no debrid
-service configured, a magnet fails with a clear error rather than a false success.
+A magnet link goes through a debrid service when you have configured one: the launcher adds it
+to that service, waits for it there, and downloads the resulting files. Without debrid, the
+launcher downloads torrents natively through its built-in engine (download only — no upload),
+pausing, resuming and cleaning up after itself, with a global speed limit and size guards. It
+picks the archive files of the torrent (skipping samples and junk) and keeps a chosen host
+first when a link fails.
 
 Link checks are honest about uncertainty: only a confirmed missing link — a 404 or 410, or a
 service's explicit "gone" — is shown as gone. A temporary problem (network trouble, rate
