@@ -38,13 +38,13 @@ function settingsContext(settings, setTab = 'updates') {
 
 test('Auto-Install shows as on for settings saved before the switch existed', () => {
   const c = settingsContext({});
-  vm.runInContext(fn(app, 'pageSettings'), c);
+  vm.runInContext(fn(app, 'dlSlots') + fn(app, 'pageSettings'), c);
   assert.match(c.pageSettings(), /aria-checked="true" aria-label="Auto-Install" data-act="toggle" data-k="auto_install"/);
 });
 
 test('Auto-Install shows as off once the player turns it off', () => {
   const c = settingsContext({ auto_install: false });
-  vm.runInContext(fn(app, 'pageSettings'), c);
+  vm.runInContext(fn(app, 'dlSlots') + fn(app, 'pageSettings'), c);
   assert.match(c.pageSettings(), /aria-checked="false" aria-label="Auto-Install" data-act="toggle" data-k="auto_install"/);
 });
 

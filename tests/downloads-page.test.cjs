@@ -493,16 +493,16 @@ test('the Downloads header shows the free space when the core has told us', () =
 
 // The held downloads line (S.dlQ): installs started while one is moving wait here, and the pump
 // asks the core for the head only — so ↑/↓ really does decide who starts next.
-function dlQueueContext(jobs) {
+function dlQueueContext(jobs, ui = {}) {
   const c = vm.createContext({
-    S: { jobs, paused: {}, dlQ: [], updQ: [], dlPauseAll: false, library: {}, building: null, buildQ: [], pumping: false, updStarting: new Set(), afterUpd: new Set() },
+    S: { jobs, paused: {}, dlQ: [], updQ: [], dlPauseAll: false, library: {}, building: null, buildQ: [], pumping: false, updStarting: new Set(), afterUpd: new Set(), settings: { ui } },
     parentId: (id) => id, render: () => {}, window: {},
     t: (s) => s, tf: (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]),
     byId: (id) => ({ id, name: 'Chain Recomp' }),
   });
   c.toasts = [];
   c.toast = (text, bad) => { c.toasts.push({ text, bad }); };
-  const code = topConst('buildsAfterUpdate') + ['dlMoving', 'holdDl', 'startDl', 'pumpDlQ', 'moveDlWait', 'updateChainBusy', 'cancelDownload', 'twinChainRecomp', 'abortTwinChain'].map((n) => topFn(n)).join('\n');
+  const code = topConst('buildsAfterUpdate') + ['dlSlots', 'dlMovingCount', 'dlMoving', 'holdDl', 'startDl', 'pumpDlQ', 'moveDlWait', 'updateChainBusy', 'cancelDownload', 'twinChainRecomp', 'abortTwinChain'].map((n) => topFn(n)).join('\n');
   vm.runInContext(code, c);
   c.started = [];
   c.runOf = (id) => () => { c.started.push(id); c.S.jobs[id] = { id, phase: 'prepare' }; };
@@ -580,6 +580,70 @@ test('pause all holds the line until nothing paused is left', () => {
   delete c.S.paused.a;
   c.pumpDlQ();
   assert.deepEqual([...c.started], ['b']);
+});
+
+test('the simultaneous setting defaults to 1 and clamps to 1–4', () => {
+  const c = dlQueueContext({});
+  assert.equal(c.dlSlots({}), 1);
+  assert.equal(c.dlSlots(undefined), 1);
+  assert.equal(c.dlSlots({ dl_simultaneous: 0 }), 1);
+  assert.equal(c.dlSlots({ dl_simultaneous: 2 }), 2);
+  assert.equal(c.dlSlots({ dl_simultaneous: 4 }), 4);
+  assert.equal(c.dlSlots({ dl_simultaneous: 99 }), 4);
+  assert.equal(c.dlSlots({ dl_simultaneous: '3' }), 3);
+});
+
+test('with 2 simultaneous downloads the line fills both slots and never a third', () => {
+  const c = dlQueueContext({}, { dl_simultaneous: 2 });
+  c.startDl('a', c.runOf('a'));
+  c.startDl('b', c.runOf('b'));
+  assert.deepEqual([...c.started], ['a', 'b']);
+  c.startDl('c', c.runOf('c'));
+  c.startDl('d', c.runOf('d'));
+  assert.deepEqual(c.heldIds(), ['c', 'd']);
+  c.pumpDlQ();
+  assert.deepEqual([...c.started], ['a', 'b'], 'both slots taken: the pump starts nothing');
+  endJob(c, 'a');
+  assert.deepEqual([...c.started], ['a', 'b', 'c'], 'one slot freed: exactly the head starts');
+  assert.deepEqual(c.heldIds(), ['d']);
+  endJob(c, 'b');
+  assert.deepEqual([...c.started], ['a', 'b', 'c', 'd']);
+  assert.deepEqual(c.heldIds(), []);
+});
+
+test('with 4 simultaneous downloads four start at once and the fifth waits', () => {
+  const c = dlQueueContext({}, { dl_simultaneous: 99 });
+  for (const id of ['a', 'b', 'c', 'd']) c.startDl(id, c.runOf(id));
+  assert.deepEqual([...c.started], ['a', 'b', 'c', 'd']);
+  c.startDl('e', c.runOf('e'));
+  assert.deepEqual(c.heldIds(), ['e']);
+  c.pumpDlQ();
+  assert.deepEqual([...c.started], ['a', 'b', 'c', 'd']);
+});
+
+test('pausing one of two moving downloads frees exactly its slot for the line', () => {
+  const c = dlQueueContext({}, { dl_simultaneous: 2 });
+  c.startDl('a', c.runOf('a'));
+  c.startDl('b', c.runOf('b'));
+  c.startDl('c', c.runOf('c'));
+  c.startDl('d', c.runOf('d'));
+  // Pause a: its job leaves the moving set (as the paused event does) and the pump runs.
+  endJob(c, 'a');
+  assert.deepEqual([...c.started], ['a', 'b', 'c']);
+  assert.deepEqual(c.heldIds(), ['d'], 'b and c now move; d still waits');
+});
+
+test('cancelling a held download among several moving starts nothing early', () => {
+  const c = dlQueueContext({}, { dl_simultaneous: 2 });
+  c.startDl('a', c.runOf('a'));
+  c.startDl('b', c.runOf('b'));
+  c.startDl('c', c.runOf('c'));
+  c.startDl('d', c.runOf('d'));
+  c.cancelDownload('c');
+  assert.deepEqual(c.heldIds(), ['d']);
+  assert.deepEqual([...c.started], ['a', 'b']);
+  endJob(c, 'b');
+  assert.deepEqual([...c.started], ['a', 'b', 'd']);
 });
 
 test('a held install has Move up and Move down buttons, the ends disabled', () => {

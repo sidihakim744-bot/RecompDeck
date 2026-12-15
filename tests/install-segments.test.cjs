@@ -129,7 +129,7 @@ function installContext() {
     srcTwinReset: () => {},
     render: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('dlSlots') + topFn('dlMovingCount') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
   return { c, calls };
 }
 
@@ -168,7 +168,7 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topFn('srcHostIsTorrent') + '\n' + topConst('DL_LIMIT_PRESETS') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
   await c.downloadGame('recomp-1');
   assert.equal(calls.ask, 2);
   assert.deepEqual(calls.started, [['src-1', 'recomp-1', 'h.example']]);

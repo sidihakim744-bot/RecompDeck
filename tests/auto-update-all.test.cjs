@@ -48,13 +48,13 @@ function switchContext(settings, library) {
 
 test('Update All Games Automatically is off for settings saved before the switch existed', () => {
   const c = settingsContext({});
-  vm.runInContext(fn(app, 'pageSettings'), c);
+  vm.runInContext(fn(app, 'dlSlots') + fn(app, 'pageSettings'), c);
   assert.match(c.pageSettings(), /aria-checked="false" aria-label="Update All Games Automatically" data-act="toggle" data-k="auto_update_all"/);
 });
 
 test('Update All Games Automatically shows as on once the player turns it on', () => {
   const c = settingsContext({ auto_update_all: true });
-  vm.runInContext(fn(app, 'pageSettings'), c);
+  vm.runInContext(fn(app, 'dlSlots') + fn(app, 'pageSettings'), c);
   assert.match(c.pageSettings(), /aria-checked="true" aria-label="Update All Games Automatically" data-act="toggle" data-k="auto_update_all"/);
 });
 

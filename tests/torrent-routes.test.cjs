@@ -42,11 +42,11 @@ function chooserContext({ debridService, picked }) {
       calls.ask.push(buttons);
       return typeof picked === 'function' ? picked(buttons, calls.ask.length) : picked;
     },
-    startSourceInstall: async (id, recompId, hostOpt, torrentNative) => { calls.started.push([id, recompId, hostOpt, torrentNative]); c.S.jobs[id] = { id, phase: 'prepare' }; },
+    startSourceInstall: async (id, recompId, hostOpt, torrentNative, torrentLimitKbps) => { calls.started.push([id, recompId, hostOpt, torrentNative, torrentLimitKbps]); c.S.jobs[id] = { id, phase: 'prepare' }; },
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('srcHostIsTorrent') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('srcHostIsTorrent') + topConst('DL_LIMIT_PRESETS') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
   return { c, calls };
 }
 
@@ -73,22 +73,58 @@ test('without a debrid service a torrent host keeps its single row', async () =>
   assert.deepEqual(JSON.parse(JSON.stringify(labels)), ['Torrent', 'pixeldrain.com', 'Back', 'Cancel']);
 });
 
+// The chooser's three picks: the copy, then its host, then (torrents only) this download's
+// own speed limit — `limit` answers that third step.
+const pickHostThenLimit = (hostPick, limit) => (buttons, n) => (n === 1 ? buttons[0].v : n === 2 ? hostPick(buttons) : limit(buttons));
+
 test('picking the built-in road starts the copy with the native engine forced', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickCopyThen((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v),
+    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 0).v),
   });
   await c.downloadGame('recomp');
-  assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, true]]);
+  assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, true, 0]]);
 });
 
 test('picking the service road starts the copy without forcing the native engine', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickCopyThen((buttons) => buttons.find((b) => b.v && b.v.host && !b.v.torrentNative).v),
+    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.host && !b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 0).v),
   });
   await c.downloadGame('recomp');
-  assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, false]]);
+  assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, false, 0]]);
+});
+
+test('a torrent pick asks this download\'s own speed limit, and Low reaches the start', async () => {
+  const { c, calls } = chooserContext({
+    debridService: 'Real-Debrid',
+    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 512).v),
+  });
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 3);
+  const limits = calls.ask[2].filter((b) => b.label).map((b) => b.label);
+  assert.deepEqual(JSON.parse(JSON.stringify(limits)), ['Smart', 'Balanced', 'Low', 'Cancel']);
+  assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, true, 512]]);
+});
+
+test('cancelling the torrent limit step starts nothing', async () => {
+  const { c, calls } = chooserContext({
+    debridService: 'Real-Debrid',
+    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, () => null),
+  });
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 3);
+  assert.deepEqual(calls.started, []);
+});
+
+test('a non-torrent host pick asks no torrent limit', async () => {
+  const { c, calls } = chooserContext({
+    debridService: 'Real-Debrid',
+    picked: pickCopyThen((buttons) => buttons.find((b) => b.v && b.v.host === 'pixeldrain.com').v),
+  });
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.deepEqual(calls.started, [['a', 'recomp', 'pixeldrain.com', false, 0]]);
 });
 
 // --- startSourceInstall / resumeDl: what reaches install_source, and what Resume keeps ---
@@ -136,6 +172,28 @@ test('a plain host pick reaches install_source with no torrentNative at all', as
   const started = calls.invoke.find((x) => x.cmd === 'install_source');
   assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: 'h.example' });
   assert.equal('srcTorrentNative' in c.S.dlArgs.src1, false);
+});
+
+test('a per-torrent limit reaches install_source and Resume keeps it', async () => {
+  const { c, calls } = installContext();
+  await c.startSourceInstall('src1', 'recomp', `torrent:${HASH}`, true, 512);
+  const started = calls.invoke.find((x) => x.cmd === 'install_source');
+  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512 });
+  assert.equal(c.S.dlArgs.src1.srcTorrentLimitKbps, 512);
+
+  calls.invoke.length = 0;
+  c.S.jobs = {};
+  c.resumeDl('src1');
+  const resumed = calls.invoke.find((x) => x.cmd === 'install_source');
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512 });
+});
+
+test('no per-torrent limit pick reaches install_source with no torrentLimitKbps at all', async () => {
+  const { c, calls } = installContext();
+  await c.startSourceInstall('src1', 'recomp', `torrent:${HASH}`, true, 0);
+  const started = calls.invoke.find((x) => x.cmd === 'install_source');
+  assert.equal('torrentLimitKbps' in started.args, false);
+  assert.equal('srcTorrentLimitKbps' in c.S.dlArgs.src1, false);
 });
 
 // --- Downloads: a native torrent job is badged, a plain job is not ---

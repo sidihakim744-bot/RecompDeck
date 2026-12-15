@@ -42,7 +42,7 @@ function sourceContext(hits, picked, recomp = { id: 'recomp', name: "Hell's Gate
     startInstall: async (id) => { calls.installs.push(id); },
     toast: (text, bad) => { calls.toasts.push({ text, bad }); },
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('srcHostIsTorrent') + topConst('DL_LIMIT_PRESETS') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
   return { c, calls };
 }
 
@@ -269,6 +269,9 @@ test('choosing a host starts that copy from exactly that host', async () => {
 
 test('a torrent host is offered as Torrent and picked by its exact label', async () => {
   const { c, calls } = sourceContext(hostHit, (buttons) => {
+    // The third step (this torrent's own limit): Smart, no limit of its own.
+    const smart = buttons.find((b) => b.label === 'Smart' && typeof b.v === 'number');
+    if (smart) return smart.v;
     const host = buttons.find((b) => b.v && b.v.host && b.v.host.startsWith('torrent:'));
     if (host) return host.v;
     const copy = buttons.find((b) => b.v && b.v.copy === 'a');
@@ -1054,7 +1057,7 @@ function installContext(opts) {
     srcTwinReset: () => {},
     render: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlSlots') + topFn('dlMovingCount') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
   return { c, calls };
 }
 

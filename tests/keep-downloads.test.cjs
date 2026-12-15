@@ -31,7 +31,7 @@ function updatesPage(settings, setTab = 'updates', libs = []) {
   c.window = c;
   c.clockRow = () => ''; c.hideNameItem = () => ''; c.monitorPicked = () => ''; c.monitorName = () => ''; c.launchboxRow = () => '';
   const presets = app.match(/^const DL_LIMIT_PRESETS = .*$/m)[0];
-  vm.runInContext(`${lists}\n${presets}\n${fn(app, 'dlLimitPreset')}\n${fn(app, 'dlPresetKbps')}\n${fn(app, 'pageSettings')}`, c);
+  vm.runInContext(`${lists}\n${presets}\n${fn(app, 'dlLimitPreset')}\n${fn(app, 'dlPresetKbps')}\n${fn(app, 'dlSlots')}\n${fn(app, 'pageSettings')}`, c);
   return c.pageSettings();
 }
 
@@ -78,6 +78,36 @@ test('Settings shows the preset of the stored limit selected, with the custom fi
 
 test('the limit row says it applies to the next download or resume', () => {
   assert.match(updatesPage({}), /Applies to the next download or resume\./);
+});
+
+test('Settings shows Simultaneous Downloads with the stored count selected, 1 by default', () => {
+  assert.match(updatesPage({}), /Simultaneous Downloads.*?<option value="1" selected>1<\/option>/s);
+  assert.match(updatesPage({ ui: { dl_simultaneous: 3 } }), /Simultaneous Downloads.*?<option value="3" selected>3<\/option>/s);
+  assert.match(updatesPage({ ui: { dl_simultaneous: 99 } }), /Simultaneous Downloads.*?<option value="4" selected>4<\/option>/s);
+  assert.match(updatesPage({ ui: { dl_simultaneous: 0 } }), /Simultaneous Downloads.*?<option value="1" selected>1<\/option>/s);
+});
+
+// The Simultaneous Downloads change handler, as written: it persists the clamped count like
+// dl_limit_kbps and pumps the line, so raising it starts a waiting download straight away.
+function simultaneousChange(value) {
+  const line = app.match(/^ {2}if \(el\.matches\('\[data-act="dl-simultaneous"\]'\)\) \{ .* \}$/m)[0].replace(/^ {2}if \(el\.matches\('\[data-act="dl-simultaneous"\]'\)\) \{ /, '').replace(/ \}$/, '');
+  const saved = [];
+  let pumped = 0;
+  const c = vm.createContext({
+    el: { matches: () => true, value },
+    saveUi: (patch) => { saved.push(patch); return Promise.resolve(); },
+    pumpDlQ: () => { pumped += 1; },
+  });
+  vm.runInContext(`${fn(app, 'dlSlots')}\n(function () { ${line} })();`, c);
+  return Promise.resolve().then(() => ({ saved, pumped }));
+}
+
+test('changing Simultaneous Downloads persists the clamped count and pumps the line', async () => {
+  for (const [value, stored] of [['3', 3], ['99', 4], ['0', 1]]) {
+    const r = await simultaneousChange(value);
+    assert.deepEqual(JSON.parse(JSON.stringify(r.saved)), [{ dl_simultaneous: stored }]);
+    assert.equal(r.pumped, 1);
+  }
 });
 
 test('with Keep downloaded files on, Open goes to the library\'s .downloads folder', () => {
