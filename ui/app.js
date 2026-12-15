@@ -9970,6 +9970,69 @@ function registryUrlKey(u) {
     return `${scheme}//${x.hostname.toLowerCase()}${port}${path || '/'}${x.search || ''}`;
   } catch (e) { return String(u || '').trim(); }
 }
+// The sources ticked in the browsed lists, kept on S by their link's key so a redraw of
+// the section doesn't lose the player's picks. A new browse of a registry drops its own
+// picks (registryForgetPicked), so a tick never reappears on a different list.
+function registryBrowseEntries() {
+  const out = [];
+  for (const b of Object.values(S.registryBrowse || {})) for (const e of (b && b.items) || []) out.push(e);
+  return out;
+}
+function registryPickedEntries() {
+  const picked = S.registryPicked || {}, seen = {}, out = [];
+  for (const e of registryBrowseEntries()) {
+    if (e.alreadyAdded) continue;
+    const k = registryUrlKey(e.url);
+    if (!picked[k] || seen[k]) continue;
+    seen[k] = true; out.push(e);
+  }
+  return out;
+}
+function registrySetPicked(url, on) {
+  const picked = S.registryPicked || (S.registryPicked = {});
+  const k = registryUrlKey(url);
+  if (on) picked[k] = true; else delete picked[k];
+  // A new choice makes the last lot's summary stale.
+  S.registryAddSummary = null;
+  return k;
+}
+function registryForgetPicked(id) {
+  const b = (S.registryBrowse || {})[id];
+  const picked = S.registryPicked || (S.registryPicked = {});
+  for (const e of (b && b.items) || []) delete picked[registryUrlKey(e.url)];
+  S.registryAddSummary = null;
+}
+// Adds the ticked sources one after another by the typed link's own road. Each one is
+// judged on its own: in the player's list afterwards means Added (and unticked), anything
+// else keeps its tick and carries that source's own error from source_add, so one refusal
+// neither stops the rest nor is hidden behind the lot's summary.
+async function addSelectedRegistrySources() {
+  if (S.registryAdding) return;
+  const targets = registryPickedEntries();
+  if (!targets.length) return;
+  const picked = S.registryPicked || (S.registryPicked = {});
+  let added = 0, failed = 0;
+  S.registryAdding = true;
+  S.registryAddSummary = null;
+  for (const e of targets) {
+    e.addError = '';
+    let errMsg = null;
+    try { errMsg = await addSourceByUrl(e.url, true); } catch (err) { errMsg = String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, ''); }
+    const have = (S.sources || []).some((s) => registryUrlKey(s.url) === registryUrlKey(e.url));
+    if (have || !errMsg) {
+      e.alreadyAdded = true;
+      delete picked[registryUrlKey(e.url)];
+      added++;
+    } else {
+      e.addError = errMsg;
+      failed++;
+    }
+    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+  }
+  S.registryAdding = false;
+  S.registryAddSummary = { added, failed };
+  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+}
 function sourceDiscoveryGroup(group, row) {
   if (S.registries === undefined) {
     S.registries = null;
@@ -9985,12 +10048,14 @@ function sourceDiscoveryGroup(group, row) {
       const bits = [];
       if (e.gamesCount != null) bits.push(tf('{n} games', { n: e.gamesCount }));
       if (e.description) bits.push(String(e.description));
+      if (e.addError) bits.push(String(e.addError));
       const tags = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`);
       const sub = [esc(bits.join(' · ')), ...tags].filter(Boolean).join(' · ');
+      const box = e.alreadyAdded ? '' : `<input type="checkbox" data-act="registry-select-source" data-url="${esc(e.url)}" aria-label="${esc(e.name || e.url)}"${(S.registryPicked || {})[registryUrlKey(e.url)] ? ' checked' : ''}${S.registryAdding ? ' disabled' : ''}>`;
       const add = e.alreadyAdded
         ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
-        : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}">${esc(t('Add'))}</button>`;
-      return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div>${add}</div>`;
+        : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>`;
+      return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${box}${add}</span></div>`;
     }).join('');
   };
   const regRows = S.registries === null ? row(t('Reading your registries…'), '', '')
@@ -10004,11 +10069,14 @@ function sourceDiscoveryGroup(group, row) {
         const search = r.enabled ? row(t('Search the registry'), r.name || '', `<span class="acts"><input class="field sm" id="registry-q-${esc(r.id)}" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-browse" data-id="${esc(r.id)}">${esc(t('Search'))}</button></span>`) : '';
         return head + search + foundRows(r);
       }).join('');
+  const pickedCount = registryPickedEntries().length, summary = S.registryAddSummary;
+  const bar = !registryBrowseEntries().some((e) => !e.alreadyAdded) && !summary ? '' : row(summary ? tf('{a} added, {b} failed', { a: summary.added, b: summary.failed }) : '', '',
+    `<button type="button" class="btn sm main" data-act="registry-add-selected"${pickedCount && !S.registryAdding ? '' : ' disabled'}>${esc(S.registryAdding ? t('Adding…') : tf('Add selected ({n})', { n: pickedCount }))}</button>`);
   return group(t('Discover Sources'),
     `<p class="set-note">${esc(t('Community catalogue — not official, as-is. Check a source before you add it.'))}</p>`
     + row(t('Add a Registry'), t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'),
         `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
-    + regRows);
+    + regRows + bar);
 }
 
 function gameAccountsGroup(group, row) {
@@ -12070,6 +12138,7 @@ async function act(el, e) {
       if (!cur) return;
       try {
         S.registries = await invoke('registry_set_enabled', { id, enabled: !cur.enabled });
+        registryForgetPicked(id);
         if (S.registryBrowse) delete S.registryBrowse[id];
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       } catch (err) { fail(err); }
@@ -12079,6 +12148,7 @@ async function act(el, e) {
       const id = el.dataset.id;
       try {
         S.registries = await invoke('registry_remove', { id });
+        registryForgetPicked(id);
         if (S.registryBrowse) delete S.registryBrowse[id];
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       } catch (err) { fail(err); }
@@ -12098,6 +12168,8 @@ async function act(el, e) {
       const id = el.dataset.id;
       const qEl = document.getElementById('registry-q-' + id);
       const query = qEl ? qEl.value : '';
+      // A new browse starts clean: ticks from the list it replaces don't carry onto the new one.
+      registryForgetPicked(id);
       S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { loading: true } });
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       try {
@@ -12113,10 +12185,24 @@ async function act(el, e) {
       // The Add press is the confirmation: the source travels exactly the typed link's
       // road, and it only reads Added here once it really is in the player's list.
       const url = el.dataset.url;
-      await addSourceByUrl(url);
+      const errMsg = await addSourceByUrl(url);
       const have = new Set((S.sources || []).map((s) => registryUrlKey(s.url)));
-      for (const b of Object.values(S.registryBrowse || {})) for (const e of (b && b.items) || []) if (have.has(registryUrlKey(e.url))) e.alreadyAdded = true;
+      for (const b of Object.values(S.registryBrowse || {})) for (const e of (b && b.items) || []) {
+        const k = registryUrlKey(e.url);
+        if (have.has(k)) { e.alreadyAdded = true; e.addError = ''; if (S.registryPicked) delete S.registryPicked[k]; }
+        else if (errMsg && k === registryUrlKey(url)) e.addError = errMsg;
+      }
+      S.registryAddSummary = null;
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'registry-select-source': {
+      registrySetPicked(el.dataset.url, !!el.checked);
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'registry-add-selected': {
+      await addSelectedRegistrySources();
       return;
     }
     case 'source-refresh':
@@ -13378,17 +13464,25 @@ T.event.listen('toast', ({ payload }) => toast(t(String(payload)), true));
 // link (recompdeck://source?url=…): fetched now, so its games are there at once, and the Catalog
 // is read again with them in it. One road for both: the typed link and the followed one fetch and
 // fail in exactly the same way.
-async function addSourceByUrl(url) {
+// Answers null when the source is in, else the error's own text. A quiet caller (the lot
+// from Discover Sources) shows that text on the source itself instead of a toast apiece;
+// every other caller keeps the toast exactly as before and ignores the answer.
+async function addSourceByUrl(url, quiet) {
   url = String(url || '').trim();
-  if (!url) return;
+  if (!url) return null;
   try {
     const r = await invoke('source_add', { url });
     S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
     S.sources = await invoke('source_list'); srcTwinReset();
     await loadCatalog(true);
-    toast(tf('{n} games added from the source.', { n: r.games }));
+    if (!quiet) toast(tf('{n} games added from the source.', { n: r.games }));
     if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-  } catch (err) { fail(err); }
+    return null;
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, '');
+    if (!quiet) fail(err);
+    return msg;
+  }
 }
 // A link that starts the launcher: its ask or page waits out the first-time setup, like a game
 // link waits for the catalog — either would open behind it. Neither the source ask nor a search

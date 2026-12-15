@@ -4105,5 +4105,7 @@
  "That isn't a registry link the launcher can use.": "That isn't a registry link the launcher can use.",
  "That registry answered in a shape the launcher doesn't read.": "That registry answered in a shape the launcher doesn't read.",
  "That registry isn't in your list.": "That registry isn't in your list.",
- "That registry is off. Turn it on to browse it.": "That registry is off. Turn it on to browse it."
+ "That registry is off. Turn it on to browse it.": "That registry is off. Turn it on to browse it.",
+ "Add selected ({n})": "Add selected ({n})",
+ "{a} added, {b} failed": "{a} added, {b} failed"
 }

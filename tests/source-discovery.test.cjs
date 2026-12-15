@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8');
-const fn = (src, name) => src.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'))[0];
+const fn = (src, name) => src.match(new RegExp(`^(?:async )?function ${name}\\([^]*?^}`, 'm'))[0];
 
 // Settings → Download sources → Discover sources, drawn from the real file. The core's
 // answers are fixtures on S here; nothing renders by asking for them.
@@ -19,11 +19,12 @@ function context(s, listAnswer) {
     URL,
     invoke: async (command, args) => { calls.push([command, args]); return command === 'registry_list' ? listAnswer : null; },
     setSection: () => {},
+    window: {},
   });
   c.calls = calls;
   c.group = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   c.row = (b, sub, ctl) => `<div class="set-row"><b>${c.esc(b)}</b><span>${c.esc(sub)}</span>${ctl}</div>`;
-  vm.runInContext(['registryUrlKey', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
+  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registryPickedEntries', 'registrySetPicked', 'registryForgetPicked', 'addSelectedRegistrySources', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
   return c;
 }
 
@@ -103,4 +104,108 @@ test('two spellings of one source link have one key', () => {
   assert.equal(c.registryUrlKey('https://Example.COM:443/a.json/'), c.registryUrlKey('https://example.com/a.json'));
   assert.notEqual(c.registryUrlKey('https://example.com/b.json'), c.registryUrlKey('https://example.com/a.json'));
   assert.equal(c.registryUrlKey('not a link'), 'not a link');
+});
+
+const browsed = () => ({
+  registries: [on],
+  sources: [],
+  registryBrowse: {
+    r1: {
+      items: [
+        { name: 'Alpha Sources', url: 'https://example.com/a.json', status: [], alreadyAdded: false },
+        { name: 'Bad Sources', url: 'https://example.com/bad.json', status: [], alreadyAdded: false },
+        { name: 'Gamma Sources', url: 'https://example.com/c.json', status: [], alreadyAdded: false },
+        { name: 'Beta Sources', url: 'https://example.com/b.json', status: [], alreadyAdded: true },
+      ],
+    },
+  },
+});
+
+test('every not-yet-added source has a checkbox, Added ones have none, and Add selected starts disabled', () => {
+  const c = context(browsed());
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.equal((html.match(/registry-select-source"/g) || []).length, 3);
+  assert.match(html, /registry-select-source" data-url="https:\/\/example\.com\/a\.json"/);
+  assert.doesNotMatch(html, /registry-select-source" data-url="https:\/\/example\.com\/b\.json"/);
+  assert.match(html, /data-act="registry-add-selected" disabled>Add selected \(0\)<\/button>/);
+  assert.deepEqual(c.calls, []);
+});
+
+test('ticking sources through the click action checks them and enables Add selected (2)', async () => {
+  const c = context(browsed());
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/a.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/c.json' }, checked: true });
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /registry-select-source" data-url="https:\/\/example\.com\/a\.json"[^>]* checked>/);
+  assert.match(html, /registry-select-source" data-url="https:\/\/example\.com\/c\.json"[^>]* checked>/);
+  assert.match(html, /data-act="registry-add-selected">Add selected \(2\)<\/button>/);
+  assert.deepEqual(c.calls, []);
+});
+
+test('while a lot is adding, the button reads Adding… and stays disabled', () => {
+  const s = browsed();
+  s.registryAdding = true;
+  const c = context(s);
+  c.registrySetPicked('https://example.com/a.json', true);
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /data-act="registry-add-selected" disabled>Adding…<\/button>/);
+  assert.match(html, /registry-select-source" data-url="https:\/\/example\.com\/a\.json"[^>]* disabled>/);
+});
+
+test('Add selected adds each ticked source once, in turn, and reports each on its own row', async () => {
+  const s = browsed();
+  const c = context(s);
+  vm.runInContext(fn(app, 'act'), c);
+  const calls = [];
+  let active = 0, maxActive = 0;
+  c.addSourceByUrl = async (url, quiet) => {
+    calls.push([url, quiet]);
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise((res) => setImmediate(res));
+    active--;
+    if (url.endsWith('bad.json')) return 'The source answered 403.';
+    c.S.sources.push({ url });
+    return null;
+  };
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/a.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/bad.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/c.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-add-selected' } });
+  assert.deepEqual(calls.map((x) => x[0]), ['https://example.com/a.json', 'https://example.com/bad.json', 'https://example.com/c.json']);
+  assert.ok(calls.every((x) => x[1] === true));
+  assert.equal(maxActive, 1);
+  const items = s.registryBrowse.r1.items;
+  assert.equal(items[0].alreadyAdded, true);
+  assert.equal(items[2].alreadyAdded, true);
+  assert.equal(items[1].alreadyAdded, false);
+  assert.equal(items[1].addError, 'The source answered 403.');
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /The source answered 403\./);
+  assert.match(html, /2 added, 1 failed/);
+  assert.match(html, /data-act="registry-add-selected">Add selected \(1\)<\/button>/);
+  assert.doesNotMatch(html, /registry-select-source" data-url="https:\/\/example\.com\/a\.json"/);
+  assert.deepEqual(c.calls, []);
+});
+
+test('Add selected with nothing ticked adds nothing', async () => {
+  const c = context(browsed());
+  let called = 0;
+  c.addSourceByUrl = async () => { called++; return null; };
+  await c.addSelectedRegistrySources();
+  assert.equal(called, 0);
+  assert.equal(c.S.registryAddSummary || null, null);
+});
+
+test('forgetting a registry drops its ticks, and unticking drops a source', () => {
+  const s = browsed();
+  s.registries = [on, { id: 'r2', name: 'Other Registry', kind: 'custom', url: 'https://example.com/other-reg', enabled: true, default: false }];
+  s.registryBrowse.r2 = { items: [{ name: 'Other Sources', url: 'https://example.com/other.json', status: [], alreadyAdded: false }] };
+  const c = context(s);
+  c.registrySetPicked('https://example.com/a.json', true);
+  c.registrySetPicked('https://example.com/other.json', true);
+  c.registryForgetPicked('r1');
+  assert.equal(c.registryPickedEntries().map((e) => e.url).join(','), 'https://example.com/other.json');
+  c.registrySetPicked('https://example.com/other.json', false);
+  assert.equal(c.registryPickedEntries().length, 0);
 });
