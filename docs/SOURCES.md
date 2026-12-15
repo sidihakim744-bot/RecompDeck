@@ -109,7 +109,11 @@ remove them again. Nothing is fetched from a registry until you turn it on and
 press **Search**, and nothing is imported until you press **Add** on a listed
 source — which then travels exactly the same road as a link typed in (way 1), so a
 source that refuses or no longer answers is refused with the same message, and
-nothing is added quietly. A source you already have reads **Added**.
+nothing is added quietly. A source you already have reads **Added**. **Search all
+registries**, at the top of Discover Sources, asks every registry you have turned on
+at once instead: the same source listed by several appears once, with every registry
+that listed it, and a registry that does not answer is named beside the rest rather
+than blanking them.
 
 Read the statuses as the directory's own words, shown as listed: they are a
 community catalogue's moderation, not an official Hydra (or RecompDeck)
