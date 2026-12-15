@@ -6548,12 +6548,13 @@ function pageSettings() {
     case 'look': {
       // Guarded like the game-accounts group below: some tests draw this page alone.
       const storedPack = typeof storedThemePack === 'function' ? storedThemePack(ui) : null;
+      const previewPack = typeof themePreviewPack === 'function' ? themePreviewPack() : null;
       body = group(t('Appearance'), `<div class="set-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Theme'))}">${[['dark', t('Dark')], ['oled', t('OLED')], ['light', tc('Light|theme')], ...(storedPack ? [['pack', storedPack.name]] : [])].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.theme === 'pack' && storedPack ? 'pack' : ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark') === k}" data-act="theme" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
         // An imported pack is the theme's colours of its own; the built-in picks above stay the way back.
-        + row(t('Theme pack'), storedPack ? tf('Imported pack "{name}". Pick a built-in theme above to go back.', { name: storedPack.name }) : t('Import a JSON pack of colours. It is checked before it is used: colours only, and text that is hard to read is refused.'),
-          `<span class="acts"><button type="button" class="btn sm" data-act="theme-pack-import">${esc(t('Import a Theme Pack…'))}</button>${storedPack ? `<button type="button" class="btn sm" data-act="theme-pack-copy">${esc(t('Copy Pack JSON'))}</button><button type="button" class="btn sm" data-act="theme-pack-remove">${esc(t('Remove'))}</button>` : ''}</span><input type="file" id="theme-pack-file" aria-label="${esc(t('Theme pack'))}" accept=".json,application/json" hidden>`)
+        + row(t('Theme pack'), previewPack ? tf('Previewing "{name}" (not saved yet). Keep Theme to save it, or Discard to go back.', { name: previewPack.name }) : storedPack ? tf('Imported pack "{name}". Pick a built-in theme above to go back.', { name: storedPack.name }) : t('Import a JSON pack of colours. It is checked before it is used: colours only, and text that is hard to read is refused.'),
+          (previewPack ? `<span class="acts"><button type="button" class="btn sm main" data-act="theme-pack-keep">${esc(t('Keep Theme'))}</button><button type="button" class="btn sm" data-act="theme-pack-discard">${esc(t('Discard'))}</button></span>` : `<span class="acts"><button type="button" class="btn sm" data-act="theme-pack-import">${esc(t('Import a Theme Pack…'))}</button>${storedPack ? `<button type="button" class="btn sm" data-act="theme-pack-copy">${esc(t('Copy Pack JSON'))}</button><button type="button" class="btn sm" data-act="theme-pack-remove">${esc(t('Remove'))}</button>` : ''}</span>`) + `<input type="file" id="theme-pack-file" aria-label="${esc(t('Theme pack'))}" accept=".json,application/json" hidden>`)
         // Your own accent and corners, over the theme's.
-        + row(t('Accent colour'), t('The one thing to do, links and highlights. Empty: the theme\'s own.'),
+        + row(t('Accent colour'), t('The one thing to do, links and highlights. It previews as you pick; Save keeps it, Default goes back to the theme\'s own.'),
           `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
         + row(t('Corner roundness'), t('How round buttons, cards and panels are.'), `<div class="seg" role="radiogroup" aria-label="${esc(t('Corner roundness'))}">${[[4, t('Sharp')], [8, t('Normal')], [12, t('Round')]].map(([r, n]) => `<button type="button" role="radio" aria-checked="${(Number(ui.radius) || 12) === r}" data-act="radius" data-r="${r}">${esc(n)}</button>`).join('')}</div>`)
         + row(t('On game cards'), t('What each card shows besides its cover and name.'),
@@ -6957,10 +6958,49 @@ function themePackErrorText(e) {
   }
 }
 // The pack kept in the settings, re-checked; and the pack in force, only while the pack theme
-// is the one picked. No preview step: the check above is complete before a pack is applied,
-// and picking a built-in theme again is the way back.
+// is the one picked. Picking a built-in theme again is the way back from a kept pack.
 const storedThemePack = (ui) => { const r = validateThemePack((ui || {}).theme_pack); return r.pack || null; };
 const activeThemePack = (ui) => ((ui || {}).theme === 'pack' ? storedThemePack(ui) : null);
+// A preview is shown but not saved: the accent picker arms it as it is dragged, and an imported
+// pack arms it until Keep Theme (the inline buttons in Appearance). paintTheme paints it instead
+// of the saved theme only while the player stays in Appearance; a redraw anywhere else, which
+// every navigation does, drops it and repaints the saved theme, and setSection drops it when
+// another Settings section opens. The choice is kept inline, not in a modal: Escape and outside
+// clicks close modals without calling their click handler, so a modal preview could be left
+// half-applied by accident. Here leaving Appearance always restores, and staying shows the
+// not-saved banner, so there is no silent half-state either way.
+let themePreview = null;
+function themePreviewPack() { return themePreview && themePreview.kind === 'pack' ? themePreview.pack : null; }
+function previewThemeAccent(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(String(hex || ''))) return false;
+  themePreview = { kind: 'accent', accent: String(hex) };
+  paintTheme();
+  return true;
+}
+function previewThemePack(pack) {
+  themePreview = { kind: 'pack', pack };
+  paintTheme();
+  return pack;
+}
+// Dropping the preview (repainting the saved theme) unless the caller is about to save and
+// repaint itself, as the theme and accent buttons do.
+function discardThemePreview(repaint = true) {
+  if (!themePreview) return false;
+  themePreview = null;
+  if (repaint) paintTheme();
+  return true;
+}
+// Saving a preview through the same doors as the settings themselves: a pack through
+// applyThemePack (its text size included), an accent like the Save button beside the picker.
+async function keepThemePreview() {
+  const p = themePreview;
+  if (!p) return null;
+  themePreview = null;
+  if (p.kind === 'pack') { await applyThemePack(p.pack); return p.pack; }
+  await saveUi({ accent: p.accent });
+  paintTheme();
+  return p.accent;
+}
 async function applyThemePack(pack) {
   await saveUi({ theme: 'pack', oled: false, theme_pack: pack });
   paintTheme();
@@ -6976,9 +7016,10 @@ async function importThemePackFile(file) {
     if (r.error) { toast(themePackErrorText(r.error), true); return; }
     pack = r.pack;
   } catch (e) { toast(themePackErrorText({ code: 'json' }), true); return; }
-  await applyThemePack(pack);
-  if (pack.fontScale == null) render(true);
-  toast(tf('Theme pack "{name}" applied.', { name: pack.name }));
+  // Shown, not saved: the Appearance banner's Keep Theme saves it, Discard (or leaving
+  // Appearance) puts the saved theme back. Its text size waits for Keep, like the colours.
+  previewThemePack(pack);
+  render(true);
 }
 
 // The sidebar: which page is on, counts, and the pinned games.
@@ -6988,7 +7029,11 @@ async function importThemePackFile(file) {
 // the dark theme's, exactly as the contrast check reckoned.
 function paintTheme() {
   const ui = S.settings.ui || {};
-  const pack = activeThemePack(ui);
+  // A preview lives only in Appearance: repainting anywhere else (every navigation redraws
+  // through here) drops it, so leaving without saving always puts the saved theme back.
+  if (themePreview && !(S.view === 'settings' && S.setTab === 'look')) themePreview = null;
+  const pack = themePreview && themePreview.kind === 'pack' ? themePreview.pack : activeThemePack(ui);
+  const previewAccent = themePreview && themePreview.kind === 'accent' ? themePreview.accent : null;
   document.body.classList.toggle('oled', !pack && !!ui.oled && ui.theme !== 'light');
   document.body.classList.toggle('light', !pack && ui.theme === 'light');
   document.body.classList.toggle('theme-pack', !!pack);
@@ -7005,11 +7050,17 @@ function paintTheme() {
     root.setProperty('--pack-tvrgb2', themePackRgb(shown.bg2).join(','));
     root.setProperty('--pack-tvinkrgb', themePackRgb(shown.ink).join(','));
   } else {
-    const accent = String(ui.accent || '');
+    const accent = String(previewAccent || ui.accent || '');
     if (/^#[0-9a-f]{6}$/i.test(accent)) {
       root.setProperty('--cyan', accent);
       root.setProperty('--grad', accent);
     }
+  }
+  // An accent preview over a pack (kept or previewed) recolours the accent vars only, exactly
+  // as a saved accent does over a built-in theme: same two variables, nothing derived.
+  if (pack && previewAccent) {
+    root.setProperty('--cyan', previewAccent);
+    root.setProperty('--grad', previewAccent);
   }
   const r = pack && pack.radius != null ? pack.radius : Number(ui.radius);
   if ([4, 8, 12].includes(r)) {
@@ -7919,6 +7970,9 @@ window.setLanguage = setLanguage;
 // left and the page around it stay as they are.
 function setSection(k, fade = true) {
   if (S.view !== 'settings') { S.setTab = k; return go('settings'); }
+  // Leaving Appearance drops an unsaved accent or pack preview and repaints the saved theme;
+  // other exits redraw through paintTheme, whose own guard does the same (see themePreview).
+  if (S.setTab === 'look' && k !== 'look' && typeof discardThemePreview === 'function') discardThemePreview();
   // Your Reviews opened again: what's new is worked out afresh, and it shows the first ones only.
   if (k !== S.setTab) S.myRepNew = S.myRepAll = S.myRepQ = S.myRepV = null;
   S.setTab = k;
@@ -12883,12 +12937,16 @@ async function act(el, e) {
     case 'hero-reset': try { S.library[id] = await invoke('set_cover', { id, path: null, hero: true }); } catch (err) { return fail(err); } byId(id); return render(true);
     case 'start-page': { await saveUi({ start_page: el.dataset.k || '' }); return render(true); }
     case 'ui-scale': return setUiScale(Number(el.dataset.k));
-    case 'theme': { const k = el.dataset.k; await saveUi(k === 'pack' ? { theme: 'pack', oled: false } : { theme: k === 'light' ? 'light' : '', oled: k === 'oled' }); paintTheme(); return render(true); }
+    case 'theme': { const k = el.dataset.k; discardThemePreview(false); await saveUi(k === 'pack' ? { theme: 'pack', oled: false } : { theme: k === 'light' ? 'light' : '', oled: k === 'oled' }); paintTheme(); return render(true); }
     case 'theme-pack-import': { const inp = document.getElementById('theme-pack-file'); if (inp) inp.click(); return; }
-    case 'theme-pack-remove': { await saveUi({ theme: '', oled: false, theme_pack: null }); paintTheme(); toast(t('Theme pack removed.')); return render(true); }
+    case 'theme-pack-remove': { discardThemePreview(false); await saveUi({ theme: '', oled: false, theme_pack: null }); paintTheme(); toast(t('Theme pack removed.')); return render(true); }
+    case 'theme-pack-keep': { const kept = await keepThemePreview(); paintTheme(); if (kept && kept.name) toast(tf('Theme pack "{name}" applied.', { name: kept.name })); return render(true); }
+    case 'theme-pack-discard': discardThemePreview(); return render(true);
     case 'theme-pack-copy': { const p = storedThemePack(S.settings.ui || {}); if (!p) return; const ok = await copyText(JSON.stringify(p, null, 2) + '\n'); toast(ok ? t('Theme pack JSON copied. Paste it into a .json file to share it.') : t('Couldn\'t copy.'), !ok); return; }
-    case 'accent-save': { const box = document.getElementById('accent'); await saveUi({ accent: box ? box.value : '' }); paintTheme(); return render(true); }
-    case 'accent-reset': await saveUi({ accent: '' }); paintTheme(); return render(true);
+    case 'accent-save': { const box = document.getElementById('accent'); const v = box ? box.value : ''; if (themePreview && themePreview.kind === 'accent' && themePreview.accent === v) await keepThemePreview(); else { discardThemePreview(false); await saveUi({ accent: v }); } paintTheme(); return render(true); }
+    case 'accent-reset': discardThemePreview(false); await saveUi({ accent: '' }); paintTheme(); return render(true);
+    // Corner roundness is its own setting: saving it leaves a preview alone (a previewed pack's
+    // corners win until Keep/Discard, then the saved roundness is what Discard falls back to).
     case 'radius': await saveUi({ radius: Number(el.dataset.r) }); paintTheme(); return render(true);
     case 'card-opt': { const o = Object.assign({}, cardOpts()); o[el.dataset.k] = !o[el.dataset.k]; await saveUi({ card_opts: o }); return render(true); }
     case 'hide-name': { await saveSettings({ hide_name: el.dataset.k || '' }, true); return setSection('network', false); }
@@ -13000,6 +13058,8 @@ document.addEventListener('click', (e) => {
   if (a && a.tagName !== 'SELECT') { if (a.closest('.menu')) closeMenu(); act(a, e); }
 });
 document.addEventListener('change', (e) => {
+  // The accent picker previews as it goes (input covers the drag; change catches the settle).
+  if (e.target && e.target.id === 'accent') { previewThemeAccent(e.target.value); return; }
   if (e.target && e.target.id === 'theme-pack-file') { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) importThemePackFile(f); return; }
   const s = e.target.closest('select[data-act]');
   if (!s) return;
@@ -13086,6 +13146,8 @@ let qTimer, tileTimer;
 let steamQTimer;
 document.addEventListener('input', (e) => {
   const id = e.target.id;
+  // The accent picker previews live, without saving or redrawing (a redraw would fight the drag).
+  if (id === 'accent') { previewThemeAccent(e.target.value); return; }
   // The local filter over the player's Steam, GOG or Epic games: redraws only this section,
   // after a pause, and the field keeps its place (the section redraw morphs in place).
   if (id === 'steam-games-q' || id === 'gog-games-q' || id === 'epic-games-q') {
