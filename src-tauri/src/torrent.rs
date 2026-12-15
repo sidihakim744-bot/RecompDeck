@@ -35,7 +35,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// How long a metadata lookup waits by default (a magnet link has to fetch its .torrent from
@@ -124,14 +124,16 @@ enum StallAction {
     GiveUp,
 }
 
-/// One poll's answer to "is it moving", for `StallWatch`: how far into the download it
-/// is, whether librqbit has live stats for it yet, and its speed and connected peers.
+/// One poll's answer to "is it moving", for `StallWatch` and the diagnostics counters
+/// below: how far into the download it is, whether librqbit has live stats for it yet,
+/// its speed and connected peers, and the selected bytes it reports done.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct StallSample {
     at_secs: u64,
     live: bool,
     speed_bps: u64,
     live_peers: u64,
+    done_bytes: u64,
 }
 
 /// Decides when a download that stopped making progress gets restarted. A stall is no
@@ -177,6 +179,320 @@ impl StallWatch {
         self.cycles += 1;
         if self.cycles == 1 { StallAction::PauseUnpause } else { StallAction::ReAdd }
     }
+}
+
+/// The newest per-download records the diagnostics file keeps: enough to judge the last
+/// few real downloads without the file growing for the life of the install.
+const DIAG_MAX_RECORDS: usize = 50;
+
+/// Local counters for one download, fed the same 250 ms poll samples as `StallWatch`
+/// (see `download_with`). Nothing here leaves the machine: the counters are saved to
+/// the diagnostics file at the end of the poll loop (see `record_diagnostics`) so a
+/// later look can say whether stalls with peers connected were real, and how often
+/// the watchdog had to step in.
+///
+/// A picker stall is a live sample at 0 B/s with at least one peer connected: peers
+/// are there and nothing moves, which is the shape librqbit's unconfigurable internal
+/// picker (priority by file name, then head/tail of a file) would leave, but also the
+/// shape a bad network or bad peers leave — the counters cannot tell those apart.
+/// Time is credited between consecutive
+/// samples of one continuous picker stall, in whole seconds like `StallWatch`'s
+/// window; a sample that breaks the stall (moving, no peers, initializing, or a
+/// watchdog recovery) ends it, so the next stalled sample opens a new window and the
+/// restart in between is never credited.
+///
+/// Bytes are credited per phase by the change in reported done bytes between
+/// consecutive samples of the same phase (initializing or live). The change across a
+/// phase change is dropped: librqbit's totals mean the whole torrent while
+/// initializing and our selection once live, so a delta across that boundary would
+/// credit bytes nobody necessarily downloaded in either phase.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct DiagWatch {
+    picker_stall_secs: u64,
+    picker_stall_windows: u64,
+    recoveries_pause_unpause: u64,
+    recoveries_readd: u64,
+    bytes_initializing: u64,
+    bytes_live: u64,
+    /// When the previous sample fell, while a picker stall is continuous.
+    picker_prev_at: Option<u64>,
+    /// The previous sample's phase and done bytes, for the per-phase byte deltas.
+    prev_done: Option<(bool, u64)>,
+}
+
+impl DiagWatch {
+    fn on_sample(&mut self, sample: StallSample) {
+        if let Some((was_live, was_done)) = self.prev_done {
+            if was_live == sample.live {
+                let gained = sample.done_bytes.saturating_sub(was_done);
+                if sample.live {
+                    self.bytes_live = self.bytes_live.saturating_add(gained);
+                } else {
+                    self.bytes_initializing = self.bytes_initializing.saturating_add(gained);
+                }
+            }
+        }
+        self.prev_done = Some((sample.live, sample.done_bytes));
+        let picker_stall = sample.live && sample.speed_bps == 0 && sample.live_peers > 0;
+        if !picker_stall {
+            self.picker_prev_at = None;
+            return;
+        }
+        match self.picker_prev_at {
+            Some(prev_at) => {
+                let gap = sample.at_secs.saturating_sub(prev_at);
+                self.picker_stall_secs = self.picker_stall_secs.saturating_add(gap);
+            }
+            None => {
+                self.picker_stall_windows = self.picker_stall_windows.saturating_add(1);
+            }
+        }
+        self.picker_prev_at = Some(sample.at_secs);
+    }
+
+    /// Note a watchdog recovery and rearm the picker window: a stall that survives the
+    /// restart is a new window, and the time the restart itself took is not counted as
+    /// stall time (the torrent is paused, forgotten or initializing in between anyway).
+    /// `GiveUp` and `None` are not recoveries and count nothing.
+    fn on_recovery(&mut self, action: StallAction) {
+        match action {
+            StallAction::PauseUnpause => {
+                self.recoveries_pause_unpause = self.recoveries_pause_unpause.saturating_add(1);
+            }
+            StallAction::ReAdd => {
+                self.recoveries_readd = self.recoveries_readd.saturating_add(1);
+            }
+            StallAction::None | StallAction::GiveUp => {}
+        }
+        self.picker_prev_at = None;
+    }
+}
+
+/// One finished poll loop's counters, as kept in the diagnostics file. `outcome` is
+/// how the poll loop ended ("finished", "failed" or "cancelled"); `duration_secs` is
+/// the poll loop's own length, from the first add to that ending — the metadata wait
+/// before it is not part of a download's poll loop and is not counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiagRecord {
+    pub infohash: String,
+    pub outcome: String,
+    pub duration_secs: u64,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+    pub picker_stall_secs: u64,
+    pub picker_stall_windows: u64,
+    pub recoveries_pause_unpause: u64,
+    pub recoveries_readd: u64,
+    pub bytes_initializing: u64,
+    pub bytes_live: u64,
+}
+
+/// The diagnostics file whole: cumulative totals over every recorded download, plus
+/// the newest records (see `DIAG_MAX_RECORDS`). Totals keep counting past the records
+/// kept, so they stay comparable across many downloads while the file stays small.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct DiagFile {
+    pub version: u32,
+    pub downloads: u64,
+    pub finished: u64,
+    pub failed: u64,
+    pub cancelled: u64,
+    pub picker_stall_secs: u64,
+    pub picker_stall_windows: u64,
+    pub recoveries_pause_unpause: u64,
+    pub recoveries_readd: u64,
+    pub total_duration_secs: u64,
+    pub bytes_initializing: u64,
+    pub bytes_live: u64,
+    pub records: Vec<DiagRecord>,
+}
+
+/// The diagnostics file, beside the launcher's other state files. `data_dir_early` is
+/// the same folder the launcher itself starts from (its portable folder when it has
+/// one, else its app data folder), so the file lands next to `library.json` and the
+/// `sources` folder rather than in a place of this module's own invention.
+fn diagnostics_path() -> Option<PathBuf> {
+    crate::data_dir_early().map(|d| d.join("torrent-diagnostics.json"))
+}
+
+/// Every recorded download as last saved. Like `sources::load_health`, the file is a
+/// cache of answers, not data anybody owns: absent or unreadable reads as no record,
+/// and a single malformed entry is skipped instead of losing the rest.
+fn load_diagnostics(path: &Path) -> DiagFile {
+    let mut out: DiagFile = Default::default();
+    let Ok(raw) = serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path).unwrap_or_default()) else {
+        return out;
+    };
+    let Some(map) = raw.as_object() else { return out };
+    let num = |k: &str| map.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
+    out.version = num("version") as u32;
+    out.downloads = num("downloads");
+    out.finished = num("finished");
+    out.failed = num("failed");
+    out.cancelled = num("cancelled");
+    out.picker_stall_secs = num("picker_stall_secs");
+    out.picker_stall_windows = num("picker_stall_windows");
+    out.recoveries_pause_unpause = num("recoveries_pause_unpause");
+    out.recoveries_readd = num("recoveries_readd");
+    out.total_duration_secs = num("total_duration_secs");
+    out.bytes_initializing = num("bytes_initializing");
+    out.bytes_live = num("bytes_live");
+    if let Some(records) = map.get("records").and_then(serde_json::Value::as_array) {
+        for r in records {
+            let Some(r) = r.as_object() else { continue };
+            let n = |k: &str| r.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
+            let s = |k: &str| r.get(k).and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+            out.records.push(DiagRecord {
+                infohash: s("infohash"),
+                outcome: s("outcome"),
+                duration_secs: n("duration_secs"),
+                done_bytes: n("done_bytes"),
+                total_bytes: n("total_bytes"),
+                picker_stall_secs: n("picker_stall_secs"),
+                picker_stall_windows: n("picker_stall_windows"),
+                recoveries_pause_unpause: n("recoveries_pause_unpause"),
+                recoveries_readd: n("recoveries_readd"),
+                bytes_initializing: n("bytes_initializing"),
+                bytes_live: n("bytes_live"),
+            });
+        }
+    }
+    out
+}
+
+/// Save the diagnostics, owner-only like the health records beside it (see
+/// `secret::write_private`). The file stays small (cumulative totals plus the newest
+/// records), so it is rewritten whole; a failed save loses nothing but the record.
+fn save_diagnostics(path: &Path, diag: &DiagFile) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let records: Vec<serde_json::Value> = diag
+        .records
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "infohash": r.infohash,
+                "outcome": r.outcome,
+                "duration_secs": r.duration_secs,
+                "done_bytes": r.done_bytes,
+                "total_bytes": r.total_bytes,
+                "picker_stall_secs": r.picker_stall_secs,
+                "picker_stall_windows": r.picker_stall_windows,
+                "recoveries_pause_unpause": r.recoveries_pause_unpause,
+                "recoveries_readd": r.recoveries_readd,
+                "bytes_initializing": r.bytes_initializing,
+                "bytes_live": r.bytes_live,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "version": diag.version,
+        "downloads": diag.downloads,
+        "finished": diag.finished,
+        "failed": diag.failed,
+        "cancelled": diag.cancelled,
+        "picker_stall_secs": diag.picker_stall_secs,
+        "picker_stall_windows": diag.picker_stall_windows,
+        "recoveries_pause_unpause": diag.recoveries_pause_unpause,
+        "recoveries_readd": diag.recoveries_readd,
+        "total_duration_secs": diag.total_duration_secs,
+        "bytes_initializing": diag.bytes_initializing,
+        "bytes_live": diag.bytes_live,
+        "records": records,
+    });
+    let bytes = serde_json::to_vec(&value).map_err(std::io::Error::other)?;
+    crate::secret::write_private(path, &bytes)
+}
+
+/// Serializes the load-modify-save of the diagnostics file, so two downloads ending
+/// together cannot each fold into a stale copy and lose the other's record.
+static DIAG_LOCK: Mutex<()> = Mutex::new(());
+
+/// Fold one download's counters into the diagnostics file at `path`. Best-effort by
+/// design: diagnostics must never fail (or slow) the download they describe, so a
+/// save that cannot be written is simply lost, like the health records' saves.
+fn record_diagnostics(path: &Path, record: DiagRecord) {
+    let _guard = DIAG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut diag = load_diagnostics(path);
+    diag.version = 1;
+    diag.downloads = diag.downloads.saturating_add(1);
+    match record.outcome.as_str() {
+        "finished" => diag.finished = diag.finished.saturating_add(1),
+        "failed" => diag.failed = diag.failed.saturating_add(1),
+        "cancelled" => diag.cancelled = diag.cancelled.saturating_add(1),
+        _ => {}
+    }
+    diag.picker_stall_secs = diag.picker_stall_secs.saturating_add(record.picker_stall_secs);
+    diag.picker_stall_windows = diag.picker_stall_windows.saturating_add(record.picker_stall_windows);
+    diag.recoveries_pause_unpause = diag.recoveries_pause_unpause.saturating_add(record.recoveries_pause_unpause);
+    diag.recoveries_readd = diag.recoveries_readd.saturating_add(record.recoveries_readd);
+    diag.total_duration_secs = diag.total_duration_secs.saturating_add(record.duration_secs);
+    diag.bytes_initializing = diag.bytes_initializing.saturating_add(record.bytes_initializing);
+    diag.bytes_live = diag.bytes_live.saturating_add(record.bytes_live);
+    diag.records.push(record);
+    let excess = diag.records.len().saturating_sub(DIAG_MAX_RECORDS);
+    diag.records.drain(..excess);
+    let _ = save_diagnostics(path, &diag);
+}
+
+/// Save one download's counters at `path` (nowhere when it is `None`, as in the tests'
+/// own sessions, which must not write the player's real diagnostics file).
+fn persist_diagnostics(
+    path: Option<&Path>,
+    watch: &DiagWatch,
+    infohash: &str,
+    outcome: &str,
+    duration_secs: u64,
+    done_bytes: u64,
+    total_bytes: u64,
+) {
+    let Some(path) = path else { return };
+    record_diagnostics(
+        path,
+        DiagRecord {
+            infohash: infohash.to_string(),
+            outcome: outcome.to_string(),
+            duration_secs,
+            done_bytes,
+            total_bytes,
+            picker_stall_secs: watch.picker_stall_secs,
+            picker_stall_windows: watch.picker_stall_windows,
+            recoveries_pause_unpause: watch.recoveries_pause_unpause,
+            recoveries_readd: watch.recoveries_readd,
+            bytes_initializing: watch.bytes_initializing,
+            bytes_live: watch.bytes_live,
+        },
+    );
+}
+
+/// The diagnostics totals as a few plain lines, for a log or a report: how many
+/// downloads were recorded, how long they sat live at 0 B/s with a peer connected,
+/// and how often the watchdog restarted them. Reads the same numbers the file keeps;
+/// it adds no count of its own.
+pub fn summarize_diagnostics(diag: &DiagFile) -> String {
+    format!(
+        "Torrent diagnostics: {} downloads ({} finished, {} failed, {} cancelled)\n\
+         picker stalls: {}s in {} windows (live, 0 B/s, at least one peer)\n\
+         watchdog recoveries: {} pause/unpause, {} re-add\n\
+         duration: {}s total\n\
+         bytes: {} initializing, {} live\n\
+         records kept: {} (newest)",
+        diag.downloads,
+        diag.finished,
+        diag.failed,
+        diag.cancelled,
+        diag.picker_stall_secs,
+        diag.picker_stall_windows,
+        diag.recoveries_pause_unpause,
+        diag.recoveries_readd,
+        diag.total_duration_secs,
+        diag.bytes_initializing,
+        diag.bytes_live,
+        diag.records.len(),
+    )
 }
 
 /// The live half of a `BtProgress`, in plain numbers, before it is combined with the
@@ -507,6 +823,7 @@ async fn download_with(
     initial_peers: Option<Vec<SocketAddr>>,
     disable_trackers: bool,
     download_limit_bps: u64,
+    diag_path: Option<&Path>,
 ) -> Res<Outcome> {
     if cancelled(cancel) {
         return Err(Error::Cancelled);
@@ -554,25 +871,36 @@ async fn download_with(
 
     let started = std::time::Instant::now();
     let mut watch = StallWatch::new();
+    // Local diagnostics for this download (see `DiagWatch`): fed the same samples as
+    // the watchdog and saved when the poll loop ends, nowhere else. A download that
+    // never reaches this loop (metadata or first add failed) leaves no record.
+    let mut diag = DiagWatch::default();
+    let mut last_done_bytes: u64 = 0;
     loop {
         if cancelled(cancel) {
+            persist_diagnostics(diag_path, &diag, &meta.infohash, "cancelled", started.elapsed().as_secs(), last_done_bytes, selected_total);
             let _ = session.pause(&handle).await;
             return Err(Error::Cancelled);
         }
         let stats = handle.stats();
         if let Some(e) = &stats.error {
+            persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
             return Err(Error::Msg(format!("The torrent download failed: {e}")));
         }
         // librqbit's own totals change meaning between its initializing state (the whole
         // torrent) and its live one (the selected files): report our selection throughout,
         // clamped, so checking a resumed download can never claim more than was selected.
         let p = bt_progress(selected_total, &stats, &selected, &selected_lens);
-        let action = watch.on_sample(StallSample {
+        let sample = StallSample {
             at_secs: started.elapsed().as_secs(),
             live: stats.live.is_some(),
             speed_bps: p.speed_bps,
             live_peers: p.live_peers,
-        });
+            done_bytes: p.done_bytes,
+        };
+        let action = watch.on_sample(sample);
+        diag.on_sample(sample);
+        last_done_bytes = p.done_bytes;
         on_progress(p);
         if stats.finished {
             break;
@@ -585,15 +913,29 @@ async fn download_with(
         match action {
             StallAction::None => {}
             StallAction::PauseUnpause => {
+                diag.on_recovery(action);
                 let _ = session.pause(&handle).await;
                 let _ = session.unpause(&handle).await;
             }
             StallAction::ReAdd => {
-                let id = torrent_id(&meta.infohash)?;
-                let _ = session.delete(id, false).await;
-                handle = add_selected(session, &torrent_bytes, make_opts()).await?;
+                diag.on_recovery(action);
+                let readded = match torrent_id(&meta.infohash) {
+                    Ok(id) => {
+                        let _ = session.delete(id, false).await;
+                        add_selected(session, &torrent_bytes, make_opts()).await
+                    }
+                    Err(e) => Err(e),
+                };
+                match readded {
+                    Ok(h) => handle = h,
+                    Err(e) => {
+                        persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
+                        return Err(e);
+                    }
+                }
             }
             StallAction::GiveUp => {
+                persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
                 return Err(Error::Msg(
                     "The torrent download stopped making progress, and restarting it didn't help.".into(),
                 ));
@@ -602,6 +944,9 @@ async fn download_with(
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 
+    // "finished" is the poll loop's ending (librqbit reported the torrent finished);
+    // the on-disk size checks below can still fail the download afterwards.
+    persist_diagnostics(diag_path, &diag, &meta.infohash, "finished", started.elapsed().as_secs(), last_done_bytes, selected_total);
     let uploaded_bytes = handle.stats().uploaded_bytes;
     // Only the selected files are verified and returned: they are what was downloaded, and
     // what the caller may place. The rest of the torrent was never asked for.
@@ -657,6 +1002,13 @@ pub async fn metadata(
 /// uploads stay at the floor regardless. The caller owns where the number comes from (the
 /// install wiring passes the player's `dl_limit_kbps` setting, converted): this module
 /// only applies it, once.
+///
+/// When the poll loop ends, its local counters (see `DiagWatch`) are folded into
+/// `torrent-diagnostics.json` in the launcher's data folder, owner-only like the
+/// sources' health records: picker-stall time (live, 0 B/s, a peer connected),
+/// watchdog recoveries by kind, poll-loop duration and bytes per phase. The file is
+/// local only — nothing in it is ever sent anywhere — and `summarize_diagnostics`
+/// turns its totals into plain lines.
 pub async fn download(
     source: &TorrentSource,
     out_dir: &Path,
@@ -667,7 +1019,8 @@ pub async fn download(
     if cancelled(cancel) {
         return Err(Error::Cancelled);
     }
-    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps).await?;
+    let diag_path = diagnostics_path();
+    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps, diag_path.as_deref()).await?;
     Ok(outcome.paths)
 }
 
@@ -914,7 +1267,7 @@ mod tests {
         let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
         let outcome = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None),
         )
         .await
         .unwrap()
@@ -1007,6 +1360,7 @@ mod tests {
             Some(vec![seed_addr]),
             true,
             256 * 1024,
+            None,
         );
         let probe = async {
             // Bounded: never outlived by much, so a failure reads as an empty snapshot
@@ -1117,7 +1471,7 @@ mod tests {
         let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
         let outcome = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None),
         )
         .await
         .unwrap()
@@ -1369,7 +1723,7 @@ mod tests {
     }
 
     fn stall_sample(at_secs: u64) -> StallSample {
-        StallSample { at_secs, live: true, speed_bps: 0, live_peers: 0 }
+        StallSample { at_secs, live: true, speed_bps: 0, live_peers: 0, done_bytes: 0 }
     }
 
     /// A whole stall window from `start`: nothing before the window elapses, then the
@@ -1385,7 +1739,7 @@ mod tests {
         // While initializing there is nothing to restart, however long it takes; the
         // window starts when the torrent first goes live.
         let mut watch = StallWatch::new();
-        let initializing = StallSample { at_secs: 600, live: false, speed_bps: 0, live_peers: 0 };
+        let initializing = StallSample { at_secs: 600, live: false, speed_bps: 0, live_peers: 0, done_bytes: 0 };
         assert_eq!(watch.on_sample(initializing), StallAction::None);
         assert_eq!(stall_window(&mut watch, 600), StallAction::PauseUnpause);
     }
@@ -1405,7 +1759,7 @@ mod tests {
         assert_eq!(watch.on_sample(stall_sample(0)), StallAction::None);
         assert_eq!(watch.on_sample(stall_sample(80)), StallAction::None);
         // Bytes move: the stall that follows needs a whole new window.
-        let moving = StallSample { at_secs: 85, live: true, speed_bps: 1024, live_peers: 0 };
+        let moving = StallSample { at_secs: 85, live: true, speed_bps: 1024, live_peers: 0, done_bytes: 0 };
         assert_eq!(watch.on_sample(moving), StallAction::None);
         assert_eq!(stall_window(&mut watch, 90), StallAction::PauseUnpause);
     }
@@ -1415,7 +1769,7 @@ mod tests {
         // Somebody is connected, just not sending yet: the stall condition needs both
         // no speed and nobody connected.
         let mut watch = StallWatch::new();
-        let waiting_on_peers = StallSample { at_secs: 500, live: true, speed_bps: 0, live_peers: 2 };
+        let waiting_on_peers = StallSample { at_secs: 500, live: true, speed_bps: 0, live_peers: 2, done_bytes: 0 };
         assert_eq!(watch.on_sample(waiting_on_peers), StallAction::None);
     }
 
@@ -1426,6 +1780,186 @@ mod tests {
         assert_eq!(stall_window(&mut watch, 200), StallAction::ReAdd);
         assert_eq!(stall_window(&mut watch, 400), StallAction::ReAdd);
         assert_eq!(stall_window(&mut watch, 600), StallAction::GiveUp);
+    }
+
+    /// A live sample at 0 B/s with this many peers connected: the picker-stall shape.
+    fn picker_sample(at_secs: u64, live_peers: u64) -> StallSample {
+        StallSample { at_secs, live: true, speed_bps: 0, live_peers, done_bytes: 0 }
+    }
+
+    #[test]
+    fn picker_stall_time_counts_live_zero_speed_with_peers() {
+        let mut diag = DiagWatch::default();
+        for at in [10, 20, 30] {
+            diag.on_sample(picker_sample(at, 2));
+        }
+        // One continuous stall from the first to the last sample, one window.
+        assert_eq!(diag.picker_stall_secs, 20);
+        assert_eq!(diag.picker_stall_windows, 1);
+        // Moving breaks it; stalling again opens a second window.
+        diag.on_sample(StallSample { at_secs: 40, live: true, speed_bps: 1, live_peers: 2, done_bytes: 0 });
+        diag.on_sample(picker_sample(50, 1));
+        diag.on_sample(picker_sample(65, 1));
+        assert_eq!(diag.picker_stall_secs, 35);
+        assert_eq!(diag.picker_stall_windows, 2);
+    }
+
+    #[test]
+    fn no_peers_or_initializing_never_counts_as_a_picker_stall() {
+        let mut diag = DiagWatch::default();
+        // The watchdog's stall shape (live, 0 B/s, nobody connected) is not this one.
+        diag.on_sample(picker_sample(0, 0));
+        diag.on_sample(picker_sample(100, 0));
+        // Initializing is ignored whatever the peer count says.
+        diag.on_sample(StallSample { at_secs: 200, live: false, speed_bps: 0, live_peers: 3, done_bytes: 0 });
+        diag.on_sample(StallSample { at_secs: 300, live: false, speed_bps: 0, live_peers: 3, done_bytes: 0 });
+        // Moving, even slowly, is not stalled.
+        diag.on_sample(StallSample { at_secs: 400, live: true, speed_bps: 1, live_peers: 3, done_bytes: 0 });
+        assert_eq!(diag.picker_stall_secs, 0);
+        assert_eq!(diag.picker_stall_windows, 0);
+    }
+
+    #[test]
+    fn a_recovery_counts_its_kind_and_rearms_the_picker_window() {
+        let mut diag = DiagWatch::default();
+        diag.on_sample(picker_sample(0, 1));
+        diag.on_sample(picker_sample(10, 1));
+        assert_eq!(diag.picker_stall_secs, 10);
+        diag.on_recovery(StallAction::PauseUnpause);
+        assert_eq!(diag.recoveries_pause_unpause, 1);
+        assert_eq!(diag.recoveries_readd, 0);
+        // Rearmed: the restart's own time is not credited, and this is a new window.
+        diag.on_sample(picker_sample(20, 1));
+        assert_eq!(diag.picker_stall_secs, 10);
+        assert_eq!(diag.picker_stall_windows, 2);
+        diag.on_sample(picker_sample(35, 1));
+        assert_eq!(diag.picker_stall_secs, 25);
+        diag.on_recovery(StallAction::ReAdd);
+        assert_eq!(diag.recoveries_readd, 1);
+        diag.on_sample(picker_sample(100, 1));
+        assert_eq!(diag.picker_stall_secs, 25);
+        assert_eq!(diag.picker_stall_windows, 3);
+        // Giving up is not a recovery.
+        diag.on_recovery(StallAction::GiveUp);
+        assert_eq!(diag.recoveries_pause_unpause, 1);
+        assert_eq!(diag.recoveries_readd, 1);
+    }
+
+    #[test]
+    fn bytes_are_credited_to_the_phase_they_arrived_in() {
+        let sample = |at_secs: u64, live: bool, done_bytes: u64| StallSample { at_secs, live, speed_bps: 1, live_peers: 1, done_bytes };
+        let mut diag = DiagWatch::default();
+        // Initializing gains 150; the phase change itself credits nothing.
+        diag.on_sample(sample(0, false, 100));
+        diag.on_sample(sample(1, false, 250));
+        diag.on_sample(sample(2, true, 250));
+        // Live gains 350; a later drop in reported progress credits nothing.
+        diag.on_sample(sample(3, true, 600));
+        diag.on_sample(sample(4, true, 550));
+        // Back to initializing (a re-add rechecks): again nothing across the change.
+        diag.on_sample(sample(5, false, 700));
+        diag.on_sample(sample(6, false, 900));
+        assert_eq!(diag.bytes_initializing, 350);
+        assert_eq!(diag.bytes_live, 350);
+    }
+
+    fn diag_record(outcome: &str) -> DiagRecord {
+        DiagRecord {
+            infohash: "a".repeat(40),
+            outcome: outcome.to_string(),
+            duration_secs: 10,
+            done_bytes: 1,
+            total_bytes: 2,
+            picker_stall_secs: 3,
+            picker_stall_windows: 1,
+            recoveries_pause_unpause: 0,
+            recoveries_readd: 0,
+            bytes_initializing: 4,
+            bytes_live: 5,
+        }
+    }
+
+    #[test]
+    fn diagnostics_accumulate_across_downloads_and_summarize() {
+        let dir = TempDir::new("diag");
+        let path = dir.path().join("torrent-diagnostics.json");
+        let mut first = diag_record("finished");
+        first.duration_secs = 100;
+        first.picker_stall_secs = 30;
+        first.picker_stall_windows = 2;
+        first.recoveries_pause_unpause = 1;
+        first.bytes_initializing = 5;
+        first.bytes_live = 15;
+        record_diagnostics(&path, first);
+        let mut second = diag_record("cancelled");
+        second.infohash = "b".repeat(40);
+        second.duration_secs = 50;
+        second.picker_stall_secs = 10;
+        second.recoveries_readd = 1;
+        second.bytes_initializing = 0;
+        second.bytes_live = 7;
+        record_diagnostics(&path, second);
+
+        let loaded = load_diagnostics(&path);
+        assert_eq!(loaded.downloads, 2);
+        assert_eq!(loaded.finished, 1);
+        assert_eq!(loaded.failed, 0);
+        assert_eq!(loaded.cancelled, 1);
+        assert_eq!(loaded.picker_stall_secs, 40);
+        assert_eq!(loaded.picker_stall_windows, 3);
+        assert_eq!(loaded.recoveries_pause_unpause, 1);
+        assert_eq!(loaded.recoveries_readd, 1);
+        assert_eq!(loaded.total_duration_secs, 150);
+        assert_eq!(loaded.bytes_initializing, 5);
+        assert_eq!(loaded.bytes_live, 22);
+        assert_eq!(loaded.records.len(), 2);
+        assert_eq!(loaded.records[1].outcome, "cancelled");
+
+        let summary = summarize_diagnostics(&loaded);
+        assert!(summary.contains("2 downloads (1 finished, 0 failed, 1 cancelled)"), "{summary}");
+        assert!(summary.contains("picker stalls: 40s in 3 windows"), "{summary}");
+        assert!(summary.contains("watchdog recoveries: 1 pause/unpause, 1 re-add"), "{summary}");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "diagnostics file is owner-only, like health.json");
+        }
+    }
+
+    #[test]
+    fn the_diagnostics_file_keeps_only_the_newest_records() {
+        let dir = TempDir::new("diag-cap");
+        let path = dir.path().join("torrent-diagnostics.json");
+        let total = DIAG_MAX_RECORDS + 2;
+        for i in 0..total {
+            let mut record = diag_record("finished");
+            record.infohash = format!("{i:040}");
+            record_diagnostics(&path, record);
+        }
+        let loaded = load_diagnostics(&path);
+        // The totals counted every download; the records kept are the newest ones.
+        assert_eq!(loaded.downloads as usize, total);
+        assert_eq!(loaded.records.len(), DIAG_MAX_RECORDS);
+        assert_eq!(loaded.records[0].infohash, format!("{:040}", 2));
+        assert_eq!(loaded.records[loaded.records.len() - 1].infohash, format!("{:040}", total - 1));
+    }
+
+    #[test]
+    fn a_broken_diagnostics_entry_is_skipped_not_fatal() {
+        let dir = TempDir::new("diag-broken");
+        let path = dir.path().join("torrent-diagnostics.json");
+        // One good record between junk: what can be read is kept, the rest is not.
+        std::fs::write(&path, r#"{"downloads": 9, "records": [42, {"infohash": "ok", "outcome": "finished", "picker_stall_secs": 7}]}"#).unwrap();
+        let loaded = load_diagnostics(&path);
+        assert_eq!(loaded.downloads, 9);
+        assert_eq!(loaded.records.len(), 1);
+        assert_eq!(loaded.records[0].infohash, "ok");
+        assert_eq!(loaded.records[0].picker_stall_secs, 7);
+        // Nothing readable at all reads as no record, never as an error.
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(load_diagnostics(&path), DiagFile::default());
     }
 
     #[test]
