@@ -395,10 +395,17 @@ fn config_base() -> PathBuf {
 /// this PC. The names cover the folder each app is verified to use on Linux
 /// (`hydralauncher`, `ascendara`) and its capitalised twin on other systems.
 fn existing_config_dirs(base: &Path, names: &[&str]) -> Vec<PathBuf> {
-    let mut out = vec![];
+    let mut out: Vec<PathBuf> = vec![];
     for name in names {
         let dir = base.join(name);
-        if dir.is_dir() && !out.contains(&dir) {
+        if !dir.is_dir() {
+            continue;
+        }
+        // The capitalised twin is the same folder on a case-insensitive file
+        // system (Windows, most Macs), so it must be reported once, not twice.
+        let mine = dir.to_string_lossy();
+        let shown = out.iter().any(|d| d.to_string_lossy().eq_ignore_ascii_case(&mine));
+        if !shown {
             out.push(dir);
         }
     }
