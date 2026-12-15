@@ -4164,5 +4164,10 @@
  "Import a Theme Pack…": "Import a Theme Pack…",
  "Copy Pack JSON": "Copy Pack JSON",
  "Theme pack removed.": "Theme pack removed.",
- "Theme pack JSON copied. Paste it into a .json file to share it.": "Theme pack JSON copied. Paste it into a .json file to share it."
+ "Theme pack JSON copied. Paste it into a .json file to share it.": "Theme pack JSON copied. Paste it into a .json file to share it.",
+ "Check Game Folders at Startup": "Check Game Folders at Startup",
+ "When RecompDeck opens, check only the folders your installed games already have. A game that moved or was deleted is listed in your Library; nothing is moved, deleted or changed for you.": "When RecompDeck opens, check only the folders your installed games already have. A game that moved or was deleted is listed in your Library; nothing is moved, deleted or changed for you.",
+ "Moved": "Moved",
+ "Found nearby: {path}": "Found nearby: {path}",
+ "Its folder or program isn't there anymore.": "Its folder or program isn't there anymore."
 }

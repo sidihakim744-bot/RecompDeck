@@ -3051,6 +3051,23 @@ function libList() {
   return out;
 }
 
+// The startup rescan's answer (startupRescan below), kept only for this run: what it found
+// is looked at again next time the launcher opens, and fixing a game here takes it off.
+function rescanIssues() { return (Array.isArray(S.rescan) ? S.rescan : []).filter((x) => x && (x.status === 'moved' || x.status === 'missing')); }
+function rescanSection() {
+  const list = rescanIssues();
+  if (!list.length) return '';
+  const rows = list.map((it) => {
+    const name = (S.library[it.id] || {}).name || it.name || it.id;
+    const moved = it.status === 'moved';
+    const sub = moved ? tf('Found nearby: {path}', { path: it.found_path || it.found_full || '' }) : t('Its folder or program isn\'t there anymore.');
+    const act = moved && it.found_path
+      ? `<button type="button" class="btn sm main" data-act="rescan-use" data-id="${esc(it.id)}">${esc(t('Use This Folder'))}</button>`
+      : `<button type="button" class="btn sm main" data-act="rescan-locate" data-id="${esc(it.id)}">${esc(t('Find Its Folder…'))}</button>`;
+    return `<div class="set-row"><div class="k"><b>${esc(name)}</b><span>${esc(moved ? t('Moved') : t('Missing'))} · ${esc(sub)}</span></div><span class="acts">${act}<button type="button" class="btn sm" data-act="rescan-forget" data-id="${esc(it.id)}">${esc(t('Remove from Library'))}</button></span></div>`;
+  }).join('');
+  return `<section class="set-group"><div class="set-gh"><h3>${esc(t('Needs Attention'))}</h3></div><div class="card">${rows}</div></section>`;
+}
 function pageLibrary() {
   libFilterOk();
   const nsaved = savedItems().length;
@@ -3072,6 +3089,7 @@ function pageLibrary() {
       ${devOn() ? `<button type="button" class="btn" data-act="dev-add">${esc(t('Add a local build'))}</button>` : ''}
       ${consoleSel}<label class="pill-sel">${esc(t('Sort'))}<select class="sel" data-act="libsort"><option value="played"${S.lib.sort === 'played' ? ' selected' : ''}>${esc(t('Recently played'))}</option><option value="time"${S.lib.sort === 'time' ? ' selected' : ''}>${esc(t('Most played'))}</option><option value="az"${S.lib.sort === 'az' ? ' selected' : ''}>${esc(t('A to Z'))}</option><option value="game"${S.lib.sort === 'game' ? ' selected' : ''}>${esc(t('Game A to Z'))}</option><option value="big"${S.lib.sort === 'big' ? ' selected' : ''}>${esc(t('Largest First'))}</option><option value="small"${S.lib.sort === 'small' ? ' selected' : ''}>${esc(t('Smallest First'))}</option></select></label></div></div>
     ${n || setup || nf || nsaved ? `<div class="chips lib-seg"><button type="button" class="chip${S.lib.filter === 'all' ? ' on' : ''}" data-act="libf" data-f="all">${esc(t('All'))} <b>${fmtNum(total)}</b></button>${nsaved ? `<button type="button" class="chip${S.lib.filter === 'inst' ? ' on' : ''}" data-act="libf" data-f="inst">${esc(t('Installed'))} <b>${fmtNum(libRecs().length)}</b></button>` : ''}${n ? `<button type="button" class="chip${S.lib.filter === 'update' ? ' on' : ''}" data-act="libf" data-f="update">${esc(t('Update ready'))} <b>${fmtNum(n)}</b></button>` : ''}${setup ? `<button type="button" class="chip${S.lib.filter === 'setup' ? ' on' : ''}" data-act="libf" data-f="setup">${esc(t('Needs your copy'))} <b>${fmtNum(setup)}</b></button>` : ''}${nf ? `<button type="button" class="chip${S.lib.filter === 'fav' ? ' on' : ''}" data-act="libf" data-f="fav">${STAR}${esc(t('Favorites'))} <b>${fmtNum(nf)}</b></button>` : ''}${nsaved ? `<button type="button" class="chip${S.lib.filter === 'saved' ? ' on' : ''}" data-act="libf" data-f="saved">${esc(t('Not Installed'))} <b>${fmtNum(nsaved)}</b></button>` : ''}${n > 1 ? `<button type="button" class="chip main" data-act="update-all">${esc(tf('Update All ({n})', { n }))}</button>` : ''}</div>` : ''}
+    ${rescanSection()}
     <div id="llist" class="${libWide() ? 'wide' : ''}" style="--tile:${libTile()}">${libraryGrid()}</div>
   </div>`;
 }
@@ -6440,6 +6458,7 @@ function pageSettings() {
         tail: sharedLibraryNote(libs.map((l) => l.path)),
       })
         + group(t('Installing'), row(t('Ask Where to Install'), t('Pick the folder for each new game when you install it, Easy Setup too. Off: new games go to the default library.'), sw('ask_where', ui.ask_where, t('Ask Where to Install'), 'ui-toggle'))
+          + row(t('Check Game Folders at Startup'), t('When RecompDeck opens, check only the folders your installed games already have. A game that moved or was deleted is listed in your Library; nothing is moved, deleted or changed for you.'), sw('startup_rescan', ui.startup_rescan, t('Check Game Folders at Startup'), 'ui-toggle'))
           + row(t('Easy Setup'), t('The launcher sets up new games with your copy. Off: they install as they come and you set them up yourself. Games you have keep how they are; change one in its Manage tab.'), sw('easy_skip_all', !ui.easy_skip_all, t('Easy Setup'), 'easy-all')))
         + pathGroup({
           title: t('Where do you keep your ROMs?'),
@@ -9676,6 +9695,39 @@ function missingModal(id) {
 }
 window.missingModal = missingModal;
 
+// A moved game the player said to use: point it at the found folder, and at the found
+// program when that changed too. The core's scan only proposed these; this press is what
+// changes anything, through the same locate_game / set_exe the game page uses.
+async function rescanUse(it) {
+  if (!it || !it.id) return;
+  try {
+    let located = it.found_path === it.path;
+    if (!located && it.found_path) {
+      try { S.library[it.id] = await invoke('locate_game', { id: it.id, path: it.found_path }); located = true; } catch (e) { /* the found program below still points the game at it */ }
+    }
+    const exeChanged = it.exe && it.found_exe && String(it.exe) !== String(it.found_exe);
+    if ((!located || exeChanged) && it.found_full) await invoke('set_exe', { id: it.id, path: it.found_full });
+    if (!located && !it.found_full) return;
+    S.rescan = rescanIssues().filter((x) => x.id !== it.id);
+    await refreshState();
+    render(true);
+    toast(tf('Found {name}.', { name: (S.library[it.id] || {}).name || it.name || it.id }));
+  } catch (e) { fail(e); }
+}
+
+// Settings → Library, Check Game Folders at Startup: asked once, after the Library is in.
+// The core decides: with the switch off it answers without looking at any folder, and the
+// window just shows what it found. A game that moved is never pointed at its new folder
+// from here — rescanUse above waits for the player's press.
+function startupRescan() {
+  if (S.rescanAsked) return Promise.resolve();
+  S.rescanAsked = true;
+  return invoke('startup_rescan_scan').then((r) => {
+    S.rescan = r && r.enabled && Array.isArray(r.attention) ? r.attention : [];
+    if (S.rescan.length && typeof render === 'function') render(true);
+  }).catch(() => { S.rescan = []; });
+}
+
 // Players who had RecompDeck before sharing was asked about: asked once, both off unless they
 // say yes. Big Picture mode asks with a sheet of its own (tv.js).
 function askData() {
@@ -12630,6 +12682,9 @@ async function act(el, e) {
     case 'genre': e.preventDefault(); S.find.genre = el.dataset.g; if (S.view === 'discover') { S.anim = 'enter-soft'; render(true); } else go('discover'); return;
     case 'see-all': return seeAll(el.dataset.see);
     case 'mine': S.find.mine = !S.find.mine; return updateDiscover();
+    case 'rescan-use': return rescanUse((S.rescan || []).find((x) => x.id === el.dataset.id));
+    case 'rescan-locate': return missingModal(el.dataset.id);
+    case 'rescan-forget': { const id = el.dataset.id; try { await invoke('forget_game', { id }); await keepOut(id); S.rescan = rescanIssues().filter((x) => x.id !== id); await refreshState(); render(true); } catch (e) { fail(e); } return; }
     case 'libf': S.lib.filter = el.dataset.f; return updateLibrary();
     case 'ver-menu': return verMenu(el);
     case 'follow': return toggleFollow(el.dataset.dev);
@@ -14025,6 +14080,7 @@ function pageError(what, e) {
   // Handheld or not is worked out in the background when the launcher starts.
   setTimeout(() => invoke('is_handheld').then((h) => { S.handheld = !!h; applyLighter(); if (S.view === 'settings') render(); }).catch(() => {}), 3000);
   invoke('pc_check').then((pc) => { S.pc = pc; if (S.view === 'settings') render(true); }).catch(() => {});
+  startupRescan();
   loadNotes();
   loadLibs();
   lookForLauncher(true);

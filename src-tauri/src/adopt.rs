@@ -772,6 +772,178 @@ pub async fn adopt_check(st: State<'_, App>, id: String, path: String) -> Res<Va
     Ok(serde_json::json!({ "path": root, "exe": exe, "fits": fits, "tag": "", "proton": proton }))
 }
 
+// ---------- startup rescan (opt-in: settings.ui.startup_rescan) ----------
+
+/// One installed game at startup, classified against the folder the Library already knows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RescanItem {
+    pub id: String,
+    pub name: String,
+    /// "ok", "moved" or "missing".
+    pub status: String,
+    /// The folder the Library has for it.
+    pub path: PathBuf,
+    /// The program the Library has for it, when it has one.
+    pub exe: Option<PathBuf>,
+    /// Where a moved game's program was found: its folder, and the program inside it.
+    /// A proposal only — nothing is pointed at it until the player confirms.
+    pub found_path: Option<PathBuf>,
+    pub found_exe: Option<PathBuf>,
+    /// `found_path` with `found_exe` in it, whole: what Set Game Executable is handed.
+    pub found_full: Option<PathBuf>,
+}
+
+/// The startup answer: how many games were looked at, and only the ones that moved or are
+/// missing. When everything is fine there is nothing to show.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct RescanReport {
+    /// The setting is on. Off: nothing was looked at, on disk or anywhere else.
+    pub enabled: bool,
+    pub checked: usize,
+    pub attention: Vec<RescanItem>,
+}
+
+fn exe_there(folder: &Path, exe: &Path, os: &str) -> bool {
+    let full = folder.join(exe);
+    full.is_file() || (os == "macos" && crate::macos::is_bundle(&full))
+}
+
+fn rescan_item(g: &Installed, status: &str) -> RescanItem {
+    RescanItem { id: g.id.clone(), name: g.name.clone(), status: status.into(), path: g.path.clone(), exe: g.exe.clone(), found_path: None, found_exe: None, found_full: None }
+}
+
+/// A found program as a proposal. Inside the known folder (renamed, or one level down) it
+/// stays relative to that folder; a folder beside it that fits is the proposal whole.
+fn rescan_found(known: &Path, root: &Path, exe: PathBuf) -> (PathBuf, PathBuf, PathBuf) {
+    if root == known || root.starts_with(known) {
+        let rel = root.join(&exe).strip_prefix(known).map(Path::to_path_buf).unwrap_or(exe);
+        let full = known.join(&rel);
+        return (known.to_path_buf(), rel, full);
+    }
+    let full = root.join(&exe);
+    (root.to_path_buf(), exe, full)
+}
+
+fn rescan_moved(g: &Installed, found: (PathBuf, PathBuf, PathBuf)) -> RescanItem {
+    let (found_path, found_exe, found_full) = found;
+    RescanItem { found_path: Some(found_path), found_exe: Some(found_exe), found_full: Some(found_full), ..rescan_item(g, "moved") }
+}
+
+/// The one folder beside a game's own, under the same parent it always sat in, that
+/// check_folder says is this game. Another installed game's folder never counts, and two
+/// fits count as none: either could be a stranger's folder with a similar name.
+fn rescan_sibling(g: &Installed, entry: &Value, names: &[String], os: &str, known: &[PathBuf]) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let parent = g.path.parent()?;
+    // The parent is the known place to look. The drive root itself holds the whole system,
+    // not a game's neighbours, so it is never looked through.
+    if parent.as_os_str().is_empty() || parent.parent().is_none() {
+        return None;
+    }
+    let mut hits: Vec<(PathBuf, PathBuf, PathBuf)> = vec![];
+    for e in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let p = e.path();
+        if !p.is_dir() || p == g.path || known.contains(&p) {
+            continue;
+        }
+        if p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(true) {
+            continue;
+        }
+        let (root, exe, fits) = check_folder(&p, entry, names, os);
+        if fits {
+            if let Some(exe) = exe {
+                let hit = rescan_found(&g.path, &root, exe);
+                if !hits.contains(&hit) {
+                    hits.push(hit);
+                }
+            }
+        }
+    }
+    match hits.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// One game against what the Library knows. Its own folder is looked at by the same rules as
+/// "I Already Have It" (check_folder: a fitting program, never a generic name alone), and
+/// when it isn't there, only the folders beside its own — never a search of the disk.
+/// Nothing is moved, pointed at or deleted here: a fit is proposed to the player as-is.
+fn classify_rescan(g: &Installed, entry: &Value, names: &[String], os: &str, known: &[PathBuf]) -> RescanItem {
+    // The program the Library knows is still there: nothing to say.
+    if g.exe.as_ref().is_some_and(|e| !e.as_os_str().is_empty() && exe_there(&g.path, e, os)) {
+        return rescan_item(g, "ok");
+    }
+    // Its own folder: a fitting program, renamed or one level down, is the proposal. With
+    // no program recorded, a fitting one is simply there (Play picks it again on its own),
+    // so it isn't moved and there is nothing to fix.
+    if g.path.is_dir() {
+        let (root, exe, fits) = check_folder(&g.path, entry, names, os);
+        if fits {
+            if let Some(exe) = exe {
+                if g.exe.is_none() {
+                    return rescan_item(g, "ok");
+                }
+                return rescan_moved(g, rescan_found(&g.path, &root, exe));
+            }
+        }
+    }
+    if let Some(found) = rescan_sibling(g, entry, names, os, known) {
+        return rescan_moved(g, found);
+    }
+    rescan_item(g, "missing")
+}
+
+/// Every installed game with a folder, against the folder it has. Off is the default and
+/// ends here, before any folder is looked at: the switch is kept in `settings.ui`, like the
+/// window's other switches, and read back by the command below.
+fn rescan_report(enabled: bool, games: &[Installed], cat: &Value, os: &str) -> RescanReport {
+    if !enabled {
+        return RescanReport::default();
+    }
+    let known: Vec<PathBuf> = games.iter().map(|g| g.path.clone()).collect();
+    let mut report = RescanReport { enabled: true, checked: 0, attention: vec![] };
+    for g in games {
+        if g.path.as_os_str().is_empty() {
+            continue;
+        }
+        let entry = catalog::app(cat, &g.id).cloned().unwrap_or(Value::Null);
+        let mut hints = names(cat, &g.id);
+        hints.push(g.name.clone());
+        hints.push(g.game.clone());
+        if let Some(stem) = g.exe.as_ref().and_then(|e| e.file_stem()) {
+            hints.push(stem.to_string_lossy().to_string());
+        }
+        hints.retain(|h| !h.is_empty());
+        let item = classify_rescan(g, &entry, &hints, os, &known);
+        report.checked += 1;
+        if item.status != "ok" {
+            report.attention.push(item);
+        }
+    }
+    report
+}
+
+/// Settings → Library, "Check Game Folders at Startup": when the window opens it asks once,
+/// and only the folders installed games already have are looked at. The answer only
+/// proposes; pointing a game at a found folder is the player's own press afterwards
+/// (locate_game / set_exe), never this scan's. Without the catalog on disk it still works
+/// from each game's own name and folder.
+#[tauri::command(async)]
+pub async fn startup_rescan_scan(st: State<'_, App>) -> Res<RescanReport> {
+    let (enabled, games) = {
+        let l = st.lib.lock().unwrap();
+        let on = l.settings.ui.get("startup_rescan").and_then(Value::as_bool).unwrap_or(false);
+        let games = if on { l.installed.values().cloned().collect() } else { vec![] };
+        (on, games)
+    };
+    if !enabled {
+        return Ok(RescanReport::default());
+    }
+    let cat = catalog::catalog(&st.http, &st.dir, false).await.map(|r| r.data).unwrap_or(Value::Null);
+    let os = crate::assets::os_now();
+    tokio::task::spawn_blocking(move || rescan_report(true, &games, &cat, os)).await.map_err(|e| Error::Msg(e.to_string()))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Adopt {
     pub id: String,
@@ -1404,6 +1576,192 @@ mod tests {
         assert_eq!(apps[0].3, "v1.2.2");
         assert_eq!(apps[0].4.as_deref(), Some(Path::new("Zelda64Recompiled.exe")));
         assert_eq!(guess(&cat(), &apps[0].1, &[]).as_deref(), Some("zelda64recomp"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // ---------- startup rescan ----------
+
+    fn rescan_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rl-rescan-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn rescan_put(folder: &Path, rel: &str) {
+        let p = folder.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"MZ").unwrap();
+    }
+
+    fn rescan_game(path: PathBuf, exe: Option<&str>) -> Installed {
+        Installed {
+            id: "skyracer".into(),
+            name: "Sky Racer Recompiled".into(),
+            repo: "dev-a/SkyRacerRecomp".into(),
+            path,
+            exe: exe.map(PathBuf::from),
+            ..Default::default()
+        }
+    }
+
+    fn rescan_names() -> Vec<String> {
+        vec!["Sky Racer Recompiled".to_string(), "SkyRacerRecomp".to_string(), "Sky Racer".to_string()]
+    }
+
+    fn rescan_entry() -> Value {
+        json!({ "id": "skyracer", "repo": "dev-a/SkyRacerRecomp" })
+    }
+
+    #[test]
+    fn rescan_ok_when_the_known_program_is_still_there() {
+        let d = rescan_dir("ok");
+        let folder = d.join("SkyRacer");
+        rescan_put(&folder, "SkyRacer.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder]);
+        assert_eq!(item.status, "ok");
+        assert!(item.found_path.is_none() && item.found_exe.is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_ok_when_no_program_was_recorded_but_one_that_fits_is_there() {
+        let d = rescan_dir("unrecorded");
+        let folder = d.join("SkyRacer");
+        rescan_put(&folder, "SkyRacer.exe");
+        let g = rescan_game(folder.clone(), None);
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder]);
+        assert_eq!(item.status, "ok");
+        assert!(item.found_path.is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_moved_when_the_program_is_one_folder_down() {
+        let d = rescan_dir("down");
+        let folder = d.join("SkyRacer");
+        rescan_put(&folder, "bin/SkyRacer.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder.clone()]);
+        assert_eq!(item.status, "moved");
+        assert_eq!(item.found_path.as_deref(), Some(folder.as_path()));
+        assert_eq!(item.found_exe, Some(PathBuf::from("bin").join("SkyRacer.exe")));
+        assert_eq!(item.found_full, Some(folder.join("bin").join("SkyRacer.exe")));
+        // Proposed only: the Library record and the files are exactly as they were.
+        assert_eq!(g.path, folder);
+        assert_eq!(g.exe, Some(PathBuf::from("SkyRacer.exe")));
+        assert!(!folder.join("SkyRacer.exe").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_moved_when_the_program_was_renamed_in_its_folder() {
+        let d = rescan_dir("renamed");
+        let folder = d.join("SkyRacer");
+        rescan_put(&folder, "SkyRacerRecomp.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder.clone()]);
+        assert_eq!(item.status, "moved");
+        assert_eq!(item.found_path.as_deref(), Some(folder.as_path()));
+        assert_eq!(item.found_exe.as_deref(), Some(Path::new("SkyRacerRecomp.exe")));
+        assert_eq!(g.exe, Some(PathBuf::from("SkyRacer.exe")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_moved_when_the_folder_was_replaced_by_a_sibling() {
+        let d = rescan_dir("sibling");
+        let folder = d.join("SkyRacer");
+        let sibling = d.join("SkyRacer-v2");
+        rescan_put(&sibling, "SkyRacer.exe");
+        rescan_put(&d, "OtherGame/OtherGame.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder.clone()]);
+        assert_eq!(item.status, "moved");
+        assert_eq!(item.found_path.as_deref(), Some(sibling.as_path()));
+        assert_eq!(item.found_exe.as_deref(), Some(Path::new("SkyRacer.exe")));
+        assert_eq!(item.found_full, Some(sibling.join("SkyRacer.exe")));
+        // Nothing was created, moved or pointed at the sibling.
+        assert!(!folder.exists());
+        assert!(sibling.join("SkyRacer.exe").is_file());
+        assert_eq!(g.path, folder);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_missing_when_the_folder_is_gone_and_no_sibling_fits() {
+        let d = rescan_dir("gone");
+        let folder = d.join("SkyRacer");
+        rescan_put(&d, "OtherGame/OtherGame.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder]);
+        assert_eq!(item.status, "missing");
+        assert!(item.found_path.is_none() && item.found_full.is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_missing_when_the_program_is_gone_from_its_folder() {
+        let d = rescan_dir("noexe");
+        let folder = d.join("SkyRacer");
+        rescan_put(&folder, "readme.txt");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder]);
+        assert_eq!(item.status, "missing");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_does_not_propose_another_games_folder() {
+        let d = rescan_dir("another");
+        let folder = d.join("SkyRacer");
+        let sibling = d.join("SkyRacer-v2");
+        rescan_put(&sibling, "SkyRacer.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder, sibling]);
+        assert_eq!(item.status, "missing");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_missing_when_two_siblings_could_be_it() {
+        let d = rescan_dir("two");
+        let folder = d.join("SkyRacer");
+        rescan_put(&d, "SkyRacer-v2/SkyRacer.exe");
+        rescan_put(&d, "SkyRacerCopy/SkyRacer.exe");
+        let g = rescan_game(folder.clone(), Some("SkyRacer.exe"));
+        let item = classify_rescan(&g, &rescan_entry(), &rescan_names(), "windows", &[folder]);
+        assert_eq!(item.status, "missing");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_off_looks_at_nothing() {
+        let d = rescan_dir("off");
+        // A game whose folder isn't there: scanned, it would be missing. Off, the report
+        // is empty before any folder is looked at.
+        let g = rescan_game(d.join("SkyRacer"), Some("SkyRacer.exe"));
+        let report = rescan_report(false, &[g], &json!({ "apps": [] }), "windows");
+        assert_eq!(report, RescanReport::default());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rescan_report_counts_checked_and_lists_only_attention() {
+        let d = rescan_dir("report");
+        let here = d.join("SkyRacer");
+        rescan_put(&here, "SkyRacer.exe");
+        let ok = rescan_game(here, Some("SkyRacer.exe"));
+        let mut gone = rescan_game(d.join("CaveQuest"), Some("CaveQuest.exe"));
+        gone.id = "cavequest".into();
+        gone.name = "Cave Quest".into();
+        let report = rescan_report(true, &[ok, gone], &plain_cat(), "windows");
+        assert!(report.enabled);
+        assert_eq!(report.checked, 2);
+        assert_eq!(report.attention.len(), 1);
+        assert_eq!(report.attention[0].id, "cavequest");
+        assert_eq!(report.attention[0].status, "missing");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
