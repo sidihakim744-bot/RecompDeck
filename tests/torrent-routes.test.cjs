@@ -169,7 +169,7 @@ function downloadsContext(job) {
   });
   const src = [
     topConst('DLSPD'), topConst('took'), 'globalThis.DLSPD = DLSPD;',
-    topConst('pct'), topFn('unpackStep'), topFn('progLabel'), topFn('jobTorrentNative'), topFn('btLine'), topFn('dlTarget'),
+    topConst('pct'), topFn('unpackStep'), topFn('progLabel'), topFn('jobTorrentNative'), topFn('btLine'), topFn('btPeersHtml'), topFn('dlTarget'),
     topFn('withNewVer'), topFn('dlLine'), topConst('segJobOf'), topConst('segAnchorOf'), topFn('segSpeakId'), topConst('canPause'),
     topFn('pageDownloads'),
   ].join('\n');
@@ -213,6 +213,26 @@ test('a native torrent job with no numbers yet shows no second line', () => {
 test('a plain download never shows a second line even if numbers ride along', () => {
   const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, live_peers: 3, live_seeders: 2, eta_secs: 42 });
   assert.doesNotMatch(c.pageDownloads(), /peers|ETA/);
+});
+
+test('Downloads offers Peers on an active native torrent job carrying its infohash', () => {
+  const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, torrentNative: true, bt_infohash: HASH });
+  assert.match(c.pageDownloads(), /<button type="button" class="btn sm" data-act="dl-peers" data-id="g1">Peers<\/button>/);
+});
+
+test('Downloads offers no Peers button without an infohash, or on a plain download', () => {
+  const noHash = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, torrentNative: true });
+  assert.doesNotMatch(noHash.pageDownloads(), /dl-peers/);
+  const plain = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, bt_infohash: HASH });
+  assert.doesNotMatch(plain.pageDownloads(), /dl-peers/);
+});
+
+test('the peers panel lists each peer address, kind, client and bytes; none connected says so', () => {
+  const c = downloadsContext(null);
+  assert.match(c.btPeersHtml([{ addr: '1.2.3.4:6881', state: 'live', kind: 'tcp', client: 'qBittorrent', downloaded_bytes: 10, uploaded_bytes: 0 }]),
+    /<b>1\.2\.3\.4:6881<\/b> · live · tcp · qBittorrent<br>10 down · 0 up/);
+  assert.equal(c.btPeersHtml([]), '<p>No peers connected right now.</p>');
+  assert.equal(c.btPeersHtml(null), '<p>No peers connected right now.</p>');
 });
 
 test("the row's ETA is the core's when it sent one, and the speed estimate only as a fallback", () => {

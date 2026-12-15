@@ -5701,6 +5701,27 @@ function btLine(id) {
   if (j.eta_secs != null) parts.push(tf('ETA {time}', { time: took(Math.max(1, Math.round(j.eta_secs))) }));
   return parts.map(esc).join(' · ');
 }
+// One peer of a downloading torrent, as the core's snapshot (`torrent_peers`) reports it.
+function btPeersHtml(list) {
+  if (!list || !list.length) return `<p>${esc(t('No peers connected right now.'))}</p>`;
+  return list.map((p) => {
+    const bits = [esc(p.state || '')];
+    if (p.kind) bits.push(esc(p.kind));
+    if (p.client) bits.push(esc(p.client));
+    return `<p><b>${esc(p.addr || '')}</b> · ${bits.join(' · ')}<br>${esc(tf('{down} down · {up} up', { down: fmtB(p.downloaded_bytes || 0), up: fmtB(p.uploaded_bytes || 0) }))}</p>`;
+  }).join('');
+}
+// The Peers panel for an active native torrent job: asked fresh each time it opens, so
+// it says who is connected now rather than who was when the row was drawn.
+async function torrentPeers(id) {
+  const j = S.jobs[id] || {};
+  if (!j.bt_infohash) return;
+  const m = modal(`<h2>${esc(t('Peers'))}</h2><div class="bt-peers"><p>${esc(t('Reading…'))}</p></div><div class="acts"><button type="button" class="btn" data-x="no">${esc(t('Close'))}</button></div>`,
+    (x, close) => { if (x.dataset.x === 'no') close(); }, t('Peers'));
+  const show = (html) => { const box = $('.bt-peers', m); if (box) box.innerHTML = html; };
+  try { show(btPeersHtml(await invoke('torrent_peers', { infohash: j.bt_infohash }))); }
+  catch (e) { show(`<p>${esc(t('No peers connected right now.'))}</p>`); }
+}
 // What a download on Downloads will be, as HTML: the version an update goes to, else Install or
 // Update, or the plugin's name.
 function dlTarget(id) {
@@ -5964,7 +5985,10 @@ function pageDownloads() {
   const movingRow = (id, twinId = '') => {
     const actsFor = (jid) => {
       const two = !S.jobs[jid] ? `<button type="button" class="btn main sm" data-act="dl-resume" data-id="${esc(jid)}">${esc(t('Resume'))}</button>` : canPause(jid) ? `<button type="button" class="btn sm" data-act="dl-pause" data-id="${esc(jid)}">${esc(t('Pause'))}</button>` : '';
-      return `${two}${xBtn(jid)}`;
+      // The Peers panel, only on an active native torrent job (its infohash rides its
+      // progress): a paused or plain job has nobody to list.
+      const peersBtn = S.jobs[jid] && S.jobs[jid].torrentNative && S.jobs[jid].bt_infohash ? `<button type="button" class="btn sm" data-act="dl-peers" data-id="${esc(jid)}">${esc(t('Peers'))}</button>` : '';
+      return `${peersBtn}${two}${xBtn(jid)}`;
     };
     const two = [id, twinId].filter((jid) => jid && segJobOf(jid)).map(actsFor).join('');
     const torrent = jobTorrentNative(id) || (!!twinId && jobTorrentNative(twinId));
@@ -12398,6 +12422,7 @@ async function act(el, e) {
     case 'update-all': for (const u of Object.keys(S.updates)) if (S.library[u] && !S.jobs[u] && !S.running.has(u) && !(S.paused || {})[u]) updateGame(u); return;
     case 'cancel': return cancelDownload(id);
     case 'dl-pause': return invoke('pause', { id });
+    case 'dl-peers': return torrentPeers(id);
     case 'dl-pause-all': return pauseAll();
     // A build on Downloads: stopped (after an update, or started from its page), or taken out of
     // the queue. A cancelled setup sends no event of its own, so its last progress is cleared here.

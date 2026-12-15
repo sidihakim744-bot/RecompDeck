@@ -4111,5 +4111,9 @@
  "1 seeder": "1 seeder",
  "ETA {time}": "ETA {time}",
  "{n} peers": "{n} peers",
- "{n} seeders": "{n} seeders"
+ "{n} seeders": "{n} seeders",
+ "Peers": "Peers",
+ "No peers connected right now.": "No peers connected right now.",
+ "{down} down · {up} up": "{down} down · {up} up",
+ "Reading…": "Reading…"
 }

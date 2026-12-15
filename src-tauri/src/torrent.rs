@@ -23,7 +23,8 @@
 //! resume that starts the torrent afresh), never mid-flight.
 
 use crate::{Error, Res};
-use librqbit::api::{LiveStats, TorrentIdOrHash};
+use librqbit::api::{Api, LiveStats, TorrentIdOrHash};
+use serde::Serialize;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ListOnlyResponse, Magnet, ManagedTorrent,
@@ -600,6 +601,47 @@ pub async fn resume(infohash: &str) -> Res<()> {
         .map_err(|e| Error::Msg(format!("Couldn't resume that torrent: {e:#}")))
 }
 
+/// One live peer of a torrent, as librqbit's per-peer snapshot reports it: its address,
+/// the state it is in, how it connected (TCP/uTP/SOCKS, when live), the client it says it
+/// is, and the bytes fetched from and uploaded (always 0 here: download-only) to it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BtPeer {
+    pub addr: String,
+    pub state: String,
+    pub kind: Option<String>,
+    pub client: Option<String>,
+    pub downloaded_bytes: u64,
+    pub uploaded_bytes: u64,
+}
+
+/// The live peers of a torrent this session is handling, by its hex infohash, sorted by
+/// address. librqbit's `Api` answers this from the session alone — no HTTP API server and
+/// no listener come with it, so the download-only rule holds while asking.
+pub async fn peers(infohash: &str) -> Res<Vec<BtPeer>> {
+    peers_with(&session().await?, infohash).await
+}
+
+async fn peers_with(session: &Arc<Session>, infohash: &str) -> Res<Vec<BtPeer>> {
+    let api = Api::new(session.clone(), None);
+    let snapshot = api
+        .api_peer_stats(torrent_id(infohash)?, Default::default())
+        .map_err(|e| Error::Msg(format!("Those peers aren't available right now: {e}")))?;
+    let mut out: Vec<BtPeer> = snapshot
+        .peers
+        .iter()
+        .map(|(addr, p)| BtPeer {
+            addr: addr.clone(),
+            state: p.state.to_string(),
+            kind: p.conn_kind.as_ref().map(|k| k.to_string()),
+            client: p.client_name.clone(),
+            downloaded_bytes: p.counters.fetched_bytes,
+            uploaded_bytes: p.counters.uploaded_bytes,
+        })
+        .collect();
+    out.sort_by(|a, b| a.addr.cmp(&b.addr));
+    Ok(out)
+}
+
 /// Forgets a torrent this session is handling, by its hex infohash. Its files are deleted
 /// only when `delete_files` says so.
 pub async fn delete(infohash: &str, delete_files: bool) -> Res<()> {
@@ -780,6 +822,104 @@ mod tests {
         let id = torrent_id(&infohash).unwrap();
         leech.delete(id, false).await.unwrap();
         assert!(handle_of(&leech, &infohash).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_live_peers_of_a_downloading_torrent_can_be_read() {
+        // Seed one file big enough that a bridled download stays in flight while the
+        // peers are asked: the snapshot is taken mid-download, not raced against the end.
+        let seed_dir = TempDir::new("seed-peers");
+        let pack = seed_dir.path().join("pack");
+        let bytes = content(b'b', 2_000_000);
+        write_file(&pack.join("big.bin"), &bytes);
+        let created = create_torrent(
+            &pack,
+            CreateTorrentOptions { piece_length: Some(16_384), ..Default::default() },
+            &BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+        let magnet = created.as_magnet().to_string();
+        let infohash = created.info_hash().as_string();
+
+        let (seed_session, seed_addr) = seeder().await;
+        let seed_opts = AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(pack.to_str().unwrap().to_string()),
+            disable_trackers: true,
+            ..Default::default()
+        };
+        let seed_handle = seed_session
+            .add_torrent(AddTorrent::TorrentFileBytes(torrent_bytes.into()), Some(seed_opts))
+            .await
+            .unwrap()
+            .into_handle()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(30), seed_handle.wait_until_completed())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let leech = Session::new_with_opts(
+            std::env::temp_dir().join("recompdeck-torrent-test-leech-peers"),
+            download_only_options(),
+        )
+        .await
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        let source = TorrentSource::Magnet(magnet);
+        let out_dir = TempDir::new("out-peers");
+        let report = |_p: BtProgress| {};
+        let download = download_with(
+            &leech,
+            &source,
+            out_dir.path(),
+            &cancel,
+            &report,
+            Some(vec![seed_addr]),
+            true,
+            256 * 1024,
+        );
+        let probe = async {
+            // Bounded: never outlived by much, so a failure reads as an empty snapshot
+            // below rather than a hang.
+            for _ in 0..400 {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                if let Ok(found) = peers_with(&leech, &infohash).await {
+                    if !found.is_empty() {
+                        return found;
+                    }
+                }
+            }
+            Vec::new()
+        };
+        let (outcome, found) = tokio::time::timeout(Duration::from_secs(60), async {
+            tokio::join!(download, probe)
+        })
+        .await
+        .unwrap();
+        let outcome = outcome.unwrap();
+        assert_eq!(outcome.uploaded_bytes, 0);
+        assert_eq!(std::fs::read(out_dir.path().join("big.bin")).unwrap(), bytes);
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].addr, seed_addr.to_string());
+        assert_eq!(found[0].state, "live");
+        assert_eq!(found[0].kind.as_deref(), Some("tcp"));
+        assert_eq!(found[0].uploaded_bytes, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn peers_of_a_torrent_nobody_is_handling_is_an_error() {
+        let leech = Session::new_with_opts(
+            std::env::temp_dir().join("recompdeck-torrent-test-peers-none"),
+            download_only_options(),
+        )
+        .await
+        .unwrap();
+        let r = peers_with(&leech, &"0".repeat(40)).await;
+        assert!(r.is_err(), "{r:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

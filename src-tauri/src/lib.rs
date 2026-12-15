@@ -1373,6 +1373,14 @@ fn pause(st: State<'_, App>, id: String) {
     }
 }
 
+/// A native torrent download's live peers (by the infohash its progress carries), for
+/// the Downloads row's Peers panel. An error when that torrent isn't live in the session
+/// (finished, paused, or never started), which the window says as no peers to show.
+#[tauri::command(async)]
+async fn torrent_peers(infohash: String) -> Res<Vec<torrent::BtPeer>> {
+    torrent::peers(&infohash).await
+}
+
 /// The player's download speed limit (MB a second, 0 for none) and whether downloads slow down
 /// while a game is running.
 #[tauri::command(async)]
@@ -14330,7 +14338,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             setup_detect::setup_storage_info, setup_detect::setup_runtime_detect, setup_detect::setup_sources_detect,
-            take_link, ui_ready, ui_drew, ui_note, pause, android_sync, android_files_access, android_ask_files_access, android_back, android_orientation, android_edges, android_insets, android_device, android_haptic, android_to_back, android_played, android_apps, android_add_app, android_install_allowed, download_limits,
+            take_link, ui_ready, ui_drew, ui_note, pause, android_sync, android_files_access, android_ask_files_access, android_back, android_orientation, android_edges, android_insets, android_device, android_haptic, android_to_back, android_played, android_apps, android_add_app, android_install_allowed, download_limits, torrent_peers,
             emulator_folders,
             games_rom_folder,
             console_folders_make,
