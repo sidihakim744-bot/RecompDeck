@@ -1243,6 +1243,7 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         last_played: prev.as_ref().map(|p| p.last_played).unwrap_or(0),
         files,
         pinned,
+        user_status: prev.as_ref().map(|p| p.user_status).unwrap_or_default(),
         sessions: prev.as_ref().map(|p| p.sessions.clone()).unwrap_or_default(),
         // Each of its games' own time and setup (a recomp that carries several) stays through updates.
         games: prev.as_ref().map(|p| p.games.clone()).unwrap_or_default(),
@@ -6505,9 +6506,12 @@ pub(crate) fn player_sets_up(st: &App, id: &str) -> bool {
     }
 }
 
-/// The player's own launch options and automatic updates for a game.
+/// The player's own launch options and automatic updates for a game, and where it stands for
+/// them (`user_status`: none, playing, finished or backlog; anything else is refused). A status
+/// stays on this PC: the account's library calls carry only the saved list (cloud.rs), so there
+/// is no account field for it to ride on yet.
 #[tauri::command(async)]
-fn set_game_options(st: State<'_, App>, id: String, args: Option<String>, auto_update: Option<bool>, rebuild_after_update: Option<bool>) -> Res<Installed> {
+fn set_game_options(st: State<'_, App>, id: String, args: Option<String>, auto_update: Option<bool>, rebuild_after_update: Option<bool>, user_status: Option<String>) -> Res<Installed> {
     let g = {
         let mut l = st.lib.lock().unwrap();
         let g = l.installed.get_mut(&id).ok_or_else(|| Error::Msg("It isn't installed.".into()))?;
@@ -6523,6 +6527,9 @@ fn set_game_options(st: State<'_, App>, id: String, args: Option<String>, auto_u
         }
         if let Some(r) = rebuild_after_update {
             g.rebuild_after_update = r;
+        }
+        if let Some(u) = &user_status {
+            g.user_status = crate::library::UserStatus::named(u).ok_or_else(|| Error::Msg("That isn't a status a game can have.".into()))?;
         }
         g.clone()
     };

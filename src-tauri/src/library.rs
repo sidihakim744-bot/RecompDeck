@@ -49,6 +49,39 @@ impl SetupMode {
     }
 }
 
+/// Where the player says a game stands for them: still playing it, done with it, or keeping it
+/// for later. The player's own note, like a favorite: local to this PC (see Installed::user_status).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UserStatus {
+    Playing,
+    Finished,
+    Backlog,
+    /// No status picked. An unknown value sent by a newer launcher reads as this one, so a
+    /// library written by a newer version still opens here instead of losing the game.
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+impl UserStatus {
+    fn is_none(&self) -> bool {
+        *self == UserStatus::None
+    }
+
+    /// The status a name on the wire (`set_game_options`) means, or None for one that isn't a
+    /// status: the setter refuses those instead of quietly storing something meaningless.
+    pub fn named(s: &str) -> Option<UserStatus> {
+        match s.trim() {
+            "none" => Some(UserStatus::None),
+            "playing" => Some(UserStatus::Playing),
+            "finished" => Some(UserStatus::Finished),
+            "backlog" => Some(UserStatus::Backlog),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Installed {
     pub id: String,
@@ -91,6 +124,12 @@ pub struct Installed {
     /// The player picked this version on purpose (an older one): no update nagging.
     #[serde(default)]
     pub pinned: bool,
+    /// Where it stands for the player (playing, finished, backlog): their own note from the
+    /// game's menu. Local to this PC like favorites: the account's library calls (cloud.rs)
+    /// carry only the saved ("Not installed") list, and playtime has its own channel, so no
+    /// existing account field has room for it without a new one on the website.
+    #[serde(default, skip_serializing_if = "UserStatus::is_none")]
+    pub user_status: UserStatus,
     /// Each time it was played: [started, seconds]. The newest 500.
     #[serde(default)]
     pub sessions: Vec<[u64; 2]>,
@@ -1178,6 +1217,38 @@ mod tests {
         // A Linux path is left alone.
         assert_eq!(super::unix_path(&base, std::path::PathBuf::from("bin/game")), std::path::PathBuf::from("bin/game"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_game_saved_before_user_statuses_reads_as_none() {
+        let g: super::Installed = serde_json::from_str(r#"{"id":"a","name":"A","tag":"v1","path":"/x/a"}"#).unwrap();
+        assert_eq!(g.user_status, super::UserStatus::None);
+        // And None takes no room in the file, so an untouched game stays as it was saved.
+        assert!(!serde_json::to_string(&g).unwrap().contains("user_status"));
+    }
+
+    #[test]
+    fn a_user_status_round_trips_and_an_unknown_one_reads_as_none() {
+        let g: super::Installed = serde_json::from_str(r#"{"id":"a","name":"A","tag":"v1","path":"/x/a","user_status":"backlog"}"#).unwrap();
+        assert_eq!(g.user_status, super::UserStatus::Backlog);
+        let saved = serde_json::to_string(&g).unwrap();
+        assert!(saved.contains(r#""user_status":"backlog""#));
+        let restored: super::Installed = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.user_status, super::UserStatus::Backlog);
+        // A status a newer launcher added reads as None here, not as a game that won't read.
+        let newer: super::Installed = serde_json::from_str(r#"{"id":"a","name":"A","tag":"v1","path":"/x/a","user_status":"dropped"}"#).unwrap();
+        assert_eq!(newer.user_status, super::UserStatus::None);
+    }
+
+    #[test]
+    fn only_the_four_named_statuses_are_accepted_at_the_setter() {
+        assert_eq!(super::UserStatus::named("playing"), Some(super::UserStatus::Playing));
+        assert_eq!(super::UserStatus::named("finished"), Some(super::UserStatus::Finished));
+        assert_eq!(super::UserStatus::named("backlog"), Some(super::UserStatus::Backlog));
+        assert_eq!(super::UserStatus::named("none"), Some(super::UserStatus::None));
+        assert_eq!(super::UserStatus::named("dropped"), None);
+        assert_eq!(super::UserStatus::named(""), None);
+        assert_eq!(super::UserStatus::named("PLAYING"), None);
     }
 
     #[test]
