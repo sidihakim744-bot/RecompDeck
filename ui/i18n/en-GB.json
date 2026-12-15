@@ -1,4 +1,10 @@
 {
+  "Simultaneous Downloads": "Simultaneous Downloads",
+  "How many downloads can run at once, torrents and HTTP together. 1 is one at a time. The speed limit applies to each download on its own.": "How many downloads can run at once, torrents and HTTP together. 1 is one at a time. The speed limit applies to each download on its own.",
+  "Torrent Speed Limit": "Torrent Speed Limit",
+  "Applies to this download only, taken when it starts. The lower of this and your Download Limit wins.": "Applies to this download only, taken when it starts. The lower of this and your Download Limit wins.",
+  "No limit of its own": "No limit of its own",
+  "While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first. A torrent takes this cap when it starts or resumes.": "While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first. A torrent takes this cap when it starts or resumes.",
  "Taking longer than expected": "Taking longer than expected",
  "1 more game has no saves yet. Play it once and its saves show up here.": "1 more game has no saves yet. Play it once and its saves show up here.",
  "A copy of its saves as they are right now": "A copy of its saves as they are right now",

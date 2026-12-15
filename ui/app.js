@@ -289,6 +289,13 @@ function dlPresetKbps(name) {
   const hit = DL_LIMIT_PRESETS.find(([k]) => k === name);
   return hit ? hit[1] : null;
 }
+// How many downloads run at once (Settings → Downloads, dl_simultaneous): 1 by default (the
+// one-at-a-time there always was), bounded 1–4 like the core's slots — the core re-reads the
+// same setting as each download starts and enforces it for every road.
+function dlSlots(ui) {
+  const v = Math.floor(Number((ui || {}).dl_simultaneous) || 1);
+  return Math.min(4, Math.max(1, v));
+}
 function sendLimits() {
   const ui = S.settings.ui || {};
   return invoke('download_limits', { mb: Number(ui.dl_limit) || 0, slowPlaying: ui.dl_slow_play !== false }).catch(() => {});
@@ -4600,11 +4607,12 @@ S.building = null;
 // one before it has built (or turned out to need the player). Games that build on Play download
 // as before.
 S.updQ = [];
-// Ordinary installs too, from now on: while something downloads, the next installs wait here
-// (held jobs with their start kept), and the core is only asked when pumpDlQ starts one — so the
-// order on Downloads (↑/↓ there) is the order they really start in. The core's own queue is
-// first come, first served, and can't be reordered once a job is in it. Updates that build after
-// downloading keep S.updQ above: their turn also waits for the build before them.
+// Ordinary installs too, from now on: while every simultaneous slot is taken (Settings →
+// Downloads, 1 by default), the next installs wait here (held jobs with their start kept), and
+// the core is only asked when pumpDlQ starts one — so the order on Downloads (↑/↓ there) is the
+// order they really start in. The core's own queue is first come, first served, and can't be
+// reordered once a job is in it. Updates that build after downloading keep S.updQ above: their
+// turn also waits for the build before them.
 S.dlQ = [];
 S.dlPauseAll = false;
 S.updStarting = new Set();
@@ -4630,9 +4638,15 @@ function pumpUpdates() {
   delete S.jobs[id];
   updateGame(id);
 }
-// Is a download moving, or already in the core waiting for its slot? Either way the line waits.
+// How many downloads are moving now (held ones in the line don't count), and is every
+// simultaneous slot taken? Either way the line waits. The core counts the same way for jobs
+// started any other way (an auto-update, a resumed journal entry), so the two never pass
+// the setting's number together.
+function dlMovingCount() {
+  return Object.values(S.jobs).filter((j) => !j.held && !j.plug).length;
+}
 function dlMoving() {
-  return Object.values(S.jobs).some((j) => !j.held && !j.plug);
+  return dlMovingCount() >= dlSlots(S.settings && S.settings.ui);
 }
 function holdDl(id, run) {
   if (!(S.dlQ || []).some((q) => q.id === id)) (S.dlQ = S.dlQ || []).push({ id, run });
@@ -4651,13 +4665,16 @@ function pumpDlQ() {
     if (Object.keys(S.paused || {}).length) return;
     S.dlPauseAll = false;
   }
-  if (dlMoving() || !(S.dlQ || []).length) return;
-  // An update that builds after downloading keeps its chain's rule even in this line: it doesn't
-  // start while the build before it (or another such update) is still going.
-  if (buildsAfterUpdate(S.dlQ[0].id) && updateChainBusy()) return;
-  const next = S.dlQ.shift();
-  delete S.jobs[next.id];
-  next.run();
+  // Fill every free slot (with the setting at its default 1, that's the one head, as before):
+  // run() puts its job in S.jobs as it starts, so the count above sees it at once.
+  while ((S.dlQ || []).length && !dlMoving()) {
+    // An update that builds after downloading keeps its chain's rule even in this line: it doesn't
+    // start while the build before it (or another such update) is still going.
+    if (buildsAfterUpdate(S.dlQ[0].id) && updateChainBusy()) return;
+    const next = S.dlQ.shift();
+    delete S.jobs[next.id];
+    next.run();
+  }
 }
 // ↑/↓ on a waiting row: whichever line it's in (these installs, or the updates above).
 function moveDlWait(id, dir) {
@@ -5436,6 +5453,7 @@ document.addEventListener('change', (e) => {
   if (el.matches('[data-act="dl-limit"]')) { saveUi({ dl_limit: Number(el.value) || 0 }).then(sendLimits); return; }
   if (el.matches('[data-act="dl-limit-preset"]')) { const kbps = dlPresetKbps(el.value); if (kbps != null) saveUi({ dl_limit_kbps: kbps }); return; }
   if (el.matches('[data-act="dl-limit-kbps"]')) { const v = Math.max(0, Math.floor(Number(el.value) || 0)); saveUi({ dl_limit_kbps: v }); const sel = el.closest('.acts') && el.closest('.acts').querySelector('[data-act="dl-limit-preset"]'); if (sel) sel.value = dlLimitPreset(v); return; }
+  if (el.matches('[data-act="dl-simultaneous"]')) { saveUi({ dl_simultaneous: dlSlots({ dl_simultaneous: el.value }) }).then(() => pumpDlQ()); return; }
   if (el.matches('[data-act="proxy-mode"]')) { if (el.value === 'custom') { S.proxyMode = 'custom'; setSection('network', false); } else saveProxy(el.value); return; }
   if (el.matches('[data-lk-amount]')) {
     const id = el.dataset.lkAmount, v = Number(el.value);
@@ -6494,7 +6512,8 @@ function pageSettings() {
         + group(t('Downloads'), row(t('Keep downloaded files'), t('Off: the zip is deleted once it\'s unpacked. On: every zip stays as it came, an update\'s too, in its library\'s .downloads folder with the date it was released.'), keepCtl)
           + row(t('Speed Limit'), t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'), `<select class="sel" data-act="dl-limit" aria-label="${esc(t('Speed Limit'))}">${DL_LIMITS.map((n) => `<option value="${n}"${Number(ui.dl_limit || 0) === n ? ' selected' : ''}>${esc(n ? tf('{n} MB/s', { n }) : t('No Limit'))}</option>`).join('')}</select>`)
           + row(t('Download Limit (KB/s)'), t('Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.'), `<span class="acts"><select class="sel" data-act="dl-limit-preset" aria-label="${esc(t('Download Limit (KB/s)'))}">${DL_LIMIT_PRESETS.map(([k]) => `<option value="${k}"${dlLimitPreset(ui.dl_limit_kbps) === k ? ' selected' : ''}>${esc(k === 'smart' ? t('Smart') : k === 'balanced' ? t('Balanced') : t('Low'))}</option>`).join('')}<option value="custom"${dlLimitPreset(ui.dl_limit_kbps) === 'custom' ? ' selected' : ''}>${esc(t('Custom'))}</option></select><input class="field sm" type="number" min="0" step="1" inputmode="numeric" data-act="dl-limit-kbps" placeholder="0" value="${esc(Number(ui.dl_limit_kbps) || 0)}" aria-label="${esc(t('Download Limit (KB/s)'))}"></span>`)
-          + row(t('Slow Down While Playing'), t('While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first.'), sw('dl_slow_play', ui.dl_slow_play !== false, t('Slow Down While Playing'), 'dl-slow')));
+          + row(t('Simultaneous Downloads'), t('How many downloads can run at once, torrents and HTTP together. 1 is one at a time. The speed limit applies to each download on its own.'), `<select class="sel" data-act="dl-simultaneous" aria-label="${esc(t('Simultaneous Downloads'))}">${[1, 2, 3, 4].map((n) => `<option value="${n}"${dlSlots(ui) === n ? ' selected' : ''}>${n}</option>`).join('')}</select>`)
+          + row(t('Slow Down While Playing'), t('While a game is running, downloads keep to 4 MB/s so the game gets your internet and drive first. A torrent takes this cap when it starts or resumes.'), sw('dl_slow_play', ui.dl_slow_play !== false, t('Slow Down While Playing'), 'dl-slow')));
       break;
     case 'sources': {
       // The source list and what's known of each (read from disk; refreshed when you ask).
@@ -9452,8 +9471,20 @@ async function downloadGame(id) {
     // An unavailable group is never a choice, even if something answers with its label.
     const group = hosts.find((h) => h && h.host === hostPicked.host);
     if (!group || group.available === false) return undefined;
+    // A torrent's own speed limit for this download, picked here: the torrent is created with
+    // the lower of it and the global Download Limit, taken when it starts or resumes (a
+    // torrent's limit can't change mid-flight). Smart is no limit of its own: the global one
+    // alone, as before.
+    let torrentLimitKbps = 0;
+    if (srcHostIsTorrent(group)) {
+      const limitButtons = DL_LIMIT_PRESETS.map(([k, kbps]) => ({ label: k === 'smart' ? t('Smart') : k === 'balanced' ? t('Balanced') : t('Low'), sub: kbps ? `${kbps} KB/s` : t('No limit of its own'), lines: kbps ? [`${kbps} KB/s`] : [t('No limit of its own')], v: kbps, focus: kbps === 0 }));
+      limitButtons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
+      const pickedLimit = await ask(t('Torrent Speed Limit'), `<p>${esc(t('Applies to this download only, taken when it starts. The lower of this and your Download Limit wins.'))}</p>`, limitButtons, true, `<h3>${esc(row.x.name)}</h3><p class="tv-sreq-p">${esc(t('Torrent Speed Limit'))}</p>`);
+      if (pickedLimit == null) return undefined;
+      torrentLimitKbps = pickedLimit;
+    }
     (S.twinChain = S.twinChain || {})[recompId] = { sourceId: picked.copy };
-    await startSourceInstall(picked.copy, recompId, hostPicked.host, hostPicked.torrentNative === true);
+    await startSourceInstall(picked.copy, recompId, hostPicked.host, hostPicked.torrentNative === true, torrentLimitKbps);
     const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.dlQ || []).some((q) => q.id === picked.copy);
     if (!started && S.twinChain) delete S.twinChain[recompId];
     return undefined;
@@ -9503,7 +9534,7 @@ function pickSourceOption(opts) {
 
 // A game from a download source: which download (each lists the sites it's on), then the usual
 // job and progress, installing from that link instead of a release.
-async function startSourceInstall(id, recompId, hostOpt, torrentNative) {
+async function startSourceInstall(id, recompId, hostOpt, torrentNative, torrentLimitKbps) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
@@ -9522,6 +9553,7 @@ async function startSourceInstall(id, recompId, hostOpt, torrentNative) {
     const pickedArgs = { id, srcOption: pick };
     if (hostOpt) pickedArgs.srcHost = hostOpt;
     if (torrentNative) pickedArgs.srcTorrentNative = true;
+    if (torrentLimitKbps) pickedArgs.srcTorrentLimitKbps = torrentLimitKbps;
     dlArgs(id, pickedArgs);
     S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now(), ...(torrentNative ? { torrentNative: true } : {}) };
     srcTwinReset();
@@ -9621,6 +9653,9 @@ function sourceInstallArgs(id, a) {
   const args = { id, option: a.srcOption };
   if (a.srcHost) args.host = a.srcHost;
   if (a.srcTorrentNative) args.torrentNative = true;
+  // This download's own torrent limit, kept with the rest of what the chooser picked, so a
+  // resume (here or, through the core's journal, after a restart) starts the torrent with it.
+  if (a.srcTorrentLimitKbps) args.torrentLimitKbps = a.srcTorrentLimitKbps;
   return args;
 }
 // Carries on a paused download from where it stopped (the part file is still there).
