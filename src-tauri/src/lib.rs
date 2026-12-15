@@ -6772,6 +6772,7 @@ fn source_candidates_for(st: &App, id: &str) -> Res<Value> {
             "field": hit.field,
             "query": hit.query,
             "source_title": title,
+            "console": indexed.console,
         }));
     });
     out.sort_by(|a, b| {
