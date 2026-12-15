@@ -7586,7 +7586,14 @@ async fn download_torrent_uri(
         pg.speed = p.speed_bps;
         report(pg);
     };
-    let paths = match torrent::download(&source, &out_dir, cancel, &progress).await {
+    // The player's limit, read the same way the HTTP road reads it (apply_dl_limit, from
+    // settings.ui.dl_limit_kbps) and snapshotted at this start: the torrent applies it for
+    // its whole run, so a setting changed mid-download waits for the next one. The size
+    // and space guards above stay on the whole torrent's total; only the download and its
+    // progress are about the files the torrent itself selects.
+    apply_dl_limit(st);
+    let dl_limit_bps = install::limit_bps();
+    let paths = match torrent::download(&source, &out_dir, cancel, &progress, dl_limit_bps).await {
         Ok(p) => p,
         Err(Error::Cancelled) => return Err(torrent_stop(id, Some(&meta.infohash), Some(&out_dir), downloads).await),
         Err(e) => {

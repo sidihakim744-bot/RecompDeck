@@ -305,6 +305,13 @@ pub fn set_limits(bytes_per_sec: u64, slow_while_playing: bool) {
 pub fn set_limit_bps(bytes_per_sec: u64) {
     LIMIT.store(bytes_per_sec, Ordering::Relaxed);
 }
+/// The download limit in force right now, in bytes a second (0 for none): the value
+/// `set_limits`/`set_limit_bps` last stored. The HTTP downloader reads its pace per chunk
+/// (`rate_now`); a torrent download snapshots this once when it starts instead (see
+/// `torrent::download`), so both roads answer to the same stored setting.
+pub fn limit_bps() -> u64 {
+    LIMIT.load(Ordering::Relaxed)
+}
 /// The player's download limit as settings.ui.dl_limit_kbps holds it: 0 for none, else
 /// kilobytes a second, bounded so a stray value can't ask for a trickle or an absurd rate.
 pub fn limit_from_kbps(kbps: i64) -> u64 {

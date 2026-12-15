@@ -12,6 +12,15 @@
 //! DHT, which a magnet link with no initial peers needs to find anyone to ask for its
 //! metadata; the tests build their own sessions with DHT off and a loopback peer instead
 //! (see `download_only_options`).
+//!
+//! A download takes only the files `select_files` picks (see there): when the game's archive
+//! is essentially the whole torrent, the loose files packed beside it — samples, posters,
+//! notes — never land on disk; for a loose folder only the obvious sample/trailer junk is
+//! skipped. The metadata a caller guards against is still the whole torrent; only the
+//! download and its progress are about the selection. The caller's download-speed limit is
+//! snapshotted when a download starts and applied to that torrent's ratelimits for its
+//! whole run: changing the setting mid-download takes effect on the next download (or a
+//! resume that starts the torrent afresh), never mid-flight.
 
 use crate::{Error, Res};
 use librqbit::api::TorrentIdOrHash;
@@ -79,6 +88,95 @@ pub struct BtProgress {
 /// `disable-upload` enforcement that refuses piece requests outright.
 fn upload_floor() -> LimitsConfig {
     LimitsConfig { upload_bps: std::num::NonZeroU32::new(1), download_bps: None }
+}
+
+/// Ratelimits for one download: uploads stay at the floor above whatever happens, and the
+/// download side takes the caller's limit (bytes a second, 0 for none) as librqbit counts
+/// it — clamped into its `NonZeroU32` instead of wrapping on an absurd value.
+fn torrent_limits(download_bps: u64) -> LimitsConfig {
+    let download_bps = u32::try_from(download_bps.min(u64::from(u32::MAX))).ok().and_then(std::num::NonZeroU32::new);
+    LimitsConfig { upload_bps: std::num::NonZeroU32::new(1), download_bps }
+}
+
+/// Whether a torrent file is one the install pipeline itself unpacks or places whole: the
+/// archive kinds `assets::kind` names for `install::unpack` (zip, 7z, rar and the tarballs),
+/// plus the disc images `.iso`/`.img` that `place_source_download` puts in whole as a
+/// player's copy. Extensions the pipeline has no unpacker for (a bare `.tar`, a `.bz2`) are
+/// not guessed at here.
+fn is_archive(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let lower = name.to_lowercase();
+    crate::assets::kind(&lower).is_some_and(|k| matches!(k, "zip" | "7z" | "rar" | "tar.gz" | "tar.xz" | "tar.zst"))
+        || lower.ends_with(".iso")
+        || lower.ends_with(".img")
+}
+
+/// Whether a file is the sample/trailer junk torrent packs carry beside the game: anything
+/// under a `sample`/`samples` folder, a base name starting with sample/trailer/teaser, or a
+/// video (.mp4/.mkv/.avi) with one of those words anywhere in its name. Nothing else is
+/// junk — no filtering by size, and no generic .txt/.md exclusion, because a readme can be
+/// what a setup step reads.
+fn is_obvious_junk(path: &Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let Some(base) = parts.last() else { return false };
+    let folders = &parts[..parts.len() - 1];
+    if folders.iter().any(|d| d == "sample" || d == "samples") {
+        return true;
+    }
+    if ["sample", "trailer", "teaser"].iter().any(|w| base.starts_with(w)) {
+        return true;
+    }
+    let video = [".mp4", ".mkv", ".avi"].iter().any(|e| base.ends_with(e));
+    video && ["sample", "trailer", "teaser"].iter().any(|w| base.contains(w))
+}
+
+/// The files of a torrent a download should actually take, by index into `meta.files`, in
+/// torrent order. Torrent packs usually carry the game plus loose extras nobody installs
+/// from, so:
+///
+/// - when the archives (see `is_archive`) make up at least 90% of the torrent, only those
+///   archives are taken: the game is in them, and the samples/posters/notes beside them
+///   are not downloaded at all;
+/// - otherwise every file is taken except the obvious sample/trailer junk
+///   (see `is_obvious_junk`): a loose game folder keeps everything it shipped with.
+///
+/// The selection is never empty for a torrent that has files (a torrent of nothing but
+/// junk falls back to all of it), and it is a pure function of the metadata, so a resumed
+/// download recomputes exactly the selection its paused run started with. Keeping the
+/// rules this blunt is deliberate: they follow the pack's shape, never a game's name.
+pub fn select_files(meta: &TorrentMeta) -> Vec<usize> {
+    let all: Vec<usize> = (0..meta.files.len()).collect();
+    if all.is_empty() {
+        return all;
+    }
+    // u128 sums and a cross-multiplied comparison: neither the sums nor the 90% check can
+    // overflow on a torrent of any size a u64 length can name.
+    let total: u128 = meta.files.iter().map(|f| u128::from(f.len)).sum();
+    let archives: Vec<usize> = meta
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| is_archive(&f.relative_path))
+        .map(|(i, _)| i)
+        .collect();
+    let archive_total: u128 = archives.iter().map(|&i| u128::from(meta.files[i].len)).sum();
+    if !archives.is_empty() && total > 0 && archive_total * 10 >= total * 9 {
+        return archives;
+    }
+    let kept: Vec<usize> = meta
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !is_obvious_junk(&f.relative_path))
+        .map(|(i, _)| i)
+        .collect();
+    if kept.is_empty() { all } else { kept }
 }
 
 /// Options for a download-only session with no network discovery at all: no listener, no
@@ -225,6 +323,7 @@ async fn download_with(
     on_progress: &(dyn Fn(BtProgress) + Send + Sync),
     initial_peers: Option<Vec<SocketAddr>>,
     disable_trackers: bool,
+    download_limit_bps: u64,
 ) -> Res<Outcome> {
     if cancelled(cancel) {
         return Err(Error::Cancelled);
@@ -247,13 +346,22 @@ async fn download_with(
         .ok_or_else(|| Error::Msg("The download folder isn't a usable path.".into()))?
         .to_string();
     std::fs::create_dir_all(out_dir)?;
+    // Only the selected files are downloaded (see `select_files`); progress and the
+    // anticipated finish are about those bytes, not the whole torrent the caller guarded
+    // against from `metadata`. The speed limit is the caller's snapshot at this start:
+    // librqbit fixes a torrent's ratelimits when it creates the torrent and offers no
+    // per-torrent update, so a later change applies to the next download.
+    let selected = select_files(&meta);
+    let selected_total: u64 = selected
+        .iter()
+        .fold(0u64, |acc, &i| acc.saturating_add(meta.files[i].len));
     let opts = AddTorrentOptions {
         overwrite: true,
-        only_files: None,
+        only_files: Some(selected.clone()),
         output_folder: Some(out),
         initial_peers,
         disable_trackers,
-        ratelimits: upload_floor(),
+        ratelimits: torrent_limits(download_limit_bps),
         ..Default::default()
     };
     let add = AddTorrent::TorrentFileBytes(torrent_bytes.into());
@@ -279,9 +387,12 @@ async fn download_with(
             return Err(Error::Msg(format!("The torrent download failed: {e}")));
         }
         let speed_bps = stats.live.as_ref().map_or(0, |l| l.download_speed.as_bytes());
+        // librqbit's own totals change meaning between its initializing state (the whole
+        // torrent) and its live one (the selected files): report our selection throughout,
+        // clamped, so checking a resumed download can never claim more than was selected.
         on_progress(BtProgress {
-            done_bytes: stats.progress_bytes,
-            total_bytes: stats.total_bytes,
+            done_bytes: stats.progress_bytes.min(selected_total),
+            total_bytes: selected_total,
             speed_bps,
         });
         if stats.finished {
@@ -291,8 +402,11 @@ async fn download_with(
     }
 
     let uploaded_bytes = handle.stats().uploaded_bytes;
+    // Only the selected files are verified and returned: they are what was downloaded, and
+    // what the caller may place. The rest of the torrent was never asked for.
     let mut paths = Vec::new();
-    for f in &meta.files {
+    for &i in &selected {
+        let f = &meta.files[i];
         let path = out_dir.join(&f.relative_path);
         let on_disk = std::fs::metadata(&path)?.len();
         if on_disk != f.len {
@@ -304,6 +418,16 @@ async fn download_with(
         paths.push(path);
     }
     paths.sort();
+    // librqbit's storage creates a file for every declared torrent file before downloading
+    // any of them, selected or not: take the unselected ones away again, so a skipped
+    // sample is absent from the folder (and from any whole-folder placing of it), not an
+    // empty namesake. Every path here is a checked torrent-relative one inside `out_dir`.
+    let chosen: std::collections::HashSet<usize> = selected.iter().copied().collect();
+    for (i, f) in meta.files.iter().enumerate() {
+        if !chosen.contains(&i) {
+            let _ = std::fs::remove_file(out_dir.join(&f.relative_path));
+        }
+    }
     Ok(Outcome { paths, uploaded_bytes })
 }
 
@@ -321,20 +445,28 @@ pub async fn metadata(
     Ok(meta)
 }
 
-/// Downloads every file of a torrent into `out_dir`, reporting progress as it goes. Existing
-/// files are reused, so an interrupted download resumes. Cancelling pauses the torrent and
-/// keeps its files; a finished download is checked file by file against the metadata and
-/// returns their absolute paths, sorted.
+/// Downloads the selected files of a torrent (see `select_files`) into `out_dir`, reporting
+/// progress over those files' bytes as it goes. Existing files are reused, so an interrupted
+/// download resumes with the same selection. Cancelling pauses the torrent and keeps its
+/// files; a finished download is checked file by file (selected files only) against the
+/// metadata and returns their absolute paths, sorted.
+///
+/// `download_limit_bps` is the caller's download-speed limit in bytes a second (0 for
+/// none), snapshotted here at the start and applied to this torrent for its whole run;
+/// uploads stay at the floor regardless. The caller owns where the number comes from (the
+/// install wiring passes the player's `dl_limit_kbps` setting, converted): this module
+/// only applies it, once.
 pub async fn download(
     source: &TorrentSource,
     out_dir: &Path,
     cancel: &AtomicBool,
     on_progress: &(dyn Fn(BtProgress) + Send + Sync),
+    download_limit_bps: u64,
 ) -> Res<Vec<PathBuf>> {
     if cancelled(cancel) {
         return Err(Error::Cancelled);
     }
-    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false).await?;
+    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps).await?;
     Ok(outcome.paths)
 }
 
@@ -540,7 +672,7 @@ mod tests {
         let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
         let outcome = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0),
         )
         .await
         .unwrap()
@@ -575,6 +707,93 @@ mod tests {
         let id = torrent_id(&infohash).unwrap();
         leech.delete(id, false).await.unwrap();
         assert!(handle_of(&leech, &infohash).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dominant_archive_downloads_without_the_sample_file() {
+        // Seed tree: one big game archive and one small sample video beside it — the
+        // archive is over 90% of the torrent, so the sample is never downloaded.
+        let seed_dir = TempDir::new("seed-archive");
+        let pack = seed_dir.path().join("pack");
+        let archive = content(b'g', 20_000);
+        let sample = content(b's', 1_000);
+        write_file(&pack.join("game.zip"), &archive);
+        write_file(&pack.join("sample.mp4"), &sample);
+
+        let created = create_torrent(
+            &pack,
+            CreateTorrentOptions { piece_length: Some(16_384), ..Default::default() },
+            &BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+        let magnet = created.as_magnet().to_string();
+
+        let (seed_session, seed_addr) = seeder().await;
+        let seed_opts = AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(pack.to_str().unwrap().to_string()),
+            disable_trackers: true,
+            ..Default::default()
+        };
+        let seed_add = AddTorrent::TorrentFileBytes(torrent_bytes.clone().into());
+        let seed_handle = seed_session
+            .add_torrent(seed_add, Some(seed_opts))
+            .await
+            .unwrap()
+            .into_handle()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(30), seed_handle.wait_until_completed())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let leech = Session::new_with_opts(
+            std::env::temp_dir().join("recompdeck-torrent-test-leech-archive"),
+            download_only_options(),
+        )
+        .await
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        let source = TorrentSource::Magnet(magnet);
+        let peers = Some(vec![seed_addr]);
+
+        // Metadata still describes the whole torrent; the selection is the archive alone.
+        let (meta, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
+            .await
+            .unwrap();
+        assert_eq!(meta.total_bytes, 21_000);
+        let archive_index = meta
+            .files
+            .iter()
+            .position(|f| f.relative_path == Path::new("game.zip"))
+            .unwrap();
+        assert_eq!(select_files(&meta), vec![archive_index]);
+
+        let out_dir = TempDir::new("out-archive");
+        let seen: Arc<Mutex<Vec<BtProgress>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(60),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        // The archive arrived byte for byte; the sample never landed in the output folder.
+        assert_eq!(outcome.paths, vec![out_dir.path().join("game.zip")]);
+        assert_eq!(std::fs::read(out_dir.path().join("game.zip")).unwrap(), archive);
+        assert!(!out_dir.path().join("sample.mp4").exists());
+        // Download-only held here too.
+        assert_eq!(outcome.uploaded_bytes, 0);
+        // Progress was about the selected bytes, not the whole torrent.
+        let progress = seen.lock().unwrap();
+        let last = progress.last().unwrap();
+        assert_eq!(last.done_bytes, 20_000);
+        assert_eq!(last.total_bytes, 20_000);
     }
 
     #[tokio::test]
@@ -656,5 +875,91 @@ mod tests {
         for bad in ["", "../escape", "a/b", "not hex!"] {
             assert!(download_dir_name(bad).is_err(), "{bad}");
         }
+    }
+
+    fn meta_of(files: &[(&str, u64)]) -> TorrentMeta {
+        let files = files
+            .iter()
+            .map(|(p, len)| TorrentFile { relative_path: PathBuf::from(p), len: *len })
+            .collect::<Vec<_>>();
+        let total_bytes = files.iter().map(|f| f.len).sum();
+        TorrentMeta { infohash: "0".repeat(40), files, total_bytes }
+    }
+
+    #[test]
+    fn archives_at_ninety_percent_are_downloaded_alone() {
+        // Exactly 90% counts: the loose poster and notes beside the archive are skipped.
+        let meta = meta_of(&[("game.zip", 900), ("poster.jpg", 50), ("notes.nfo", 50)]);
+        assert_eq!(select_files(&meta), vec![0]);
+    }
+
+    #[test]
+    fn archives_below_ninety_percent_keep_the_loose_files_but_not_the_junk() {
+        let meta = meta_of(&[("game.zip", 800), ("readme.txt", 100), ("sample.mp4", 100)]);
+        assert_eq!(select_files(&meta), vec![0, 1]);
+    }
+
+    #[test]
+    fn a_loose_folder_skips_samples_trailers_and_teasers_only() {
+        let meta = meta_of(&[
+            ("Game/Game.exe", 100),
+            ("Game/sample/intro.mkv", 10),
+            ("Game/SAMPLES/notes.bin", 10),
+            ("Game/Trailer.mp4", 10),
+            ("Game/game-teaser.mkv", 10),
+            ("Game/SampleNotes.txt", 10),
+            ("Game/readme.txt", 10),
+            ("Game/my-sample-level.bin", 10),
+        ]);
+        // The readme and the non-video file merely containing "sample" stay: only the
+        // obvious junk goes.
+        assert_eq!(select_files(&meta), vec![0, 6, 7]);
+    }
+
+    #[test]
+    fn a_torrent_of_nothing_but_junk_falls_back_to_everything() {
+        let meta = meta_of(&[("sample/a.mkv", 10), ("trailer.mp4", 10)]);
+        assert_eq!(select_files(&meta), vec![0, 1]);
+    }
+
+    #[test]
+    fn a_single_archive_file_is_the_selection() {
+        let meta = meta_of(&[("game.7z", 100)]);
+        assert_eq!(select_files(&meta), vec![0]);
+    }
+
+    #[test]
+    fn a_single_trailer_video_alone_is_still_selected() {
+        let meta = meta_of(&[("trailer.mp4", 100)]);
+        assert_eq!(select_files(&meta), vec![0]);
+    }
+
+    #[test]
+    fn archive_suffixes_match_case_insensitively_and_compound() {
+        let meta = meta_of(&[
+            ("GAME.ZIP", 300),
+            ("game.tar.gz", 300),
+            ("x.7z", 300),
+            ("disc.iso", 300),
+            ("notes.txt", 10),
+        ]);
+        assert_eq!(select_files(&meta), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_selection_is_the_same_when_recomputed_for_a_resume() {
+        let meta = meta_of(&[("Game/Game.exe", 100), ("Game/sample/intro.mkv", 10), ("Game/data.bin", 10)]);
+        assert_eq!(select_files(&meta), select_files(&meta));
+        assert_eq!(select_files(&meta), vec![0, 2]);
+    }
+
+    #[test]
+    fn torrent_ratelimits_keep_the_upload_floor_and_apply_the_download_limit() {
+        assert_eq!(torrent_limits(0), upload_floor());
+        let capped = torrent_limits(10 * 1024);
+        assert_eq!(capped.download_bps, std::num::NonZeroU32::new(10 * 1024));
+        assert_eq!(capped.upload_bps, std::num::NonZeroU32::new(1));
+        // An absurd limit clamps into librqbit's range instead of wrapping around.
+        assert_eq!(torrent_limits(u64::MAX).download_bps, std::num::NonZeroU32::new(u32::MAX));
     }
 }
