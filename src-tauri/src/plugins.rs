@@ -483,12 +483,16 @@ pub async fn plugin_fetch(st: State<'_, App>, id: String, url: String, method: O
         _ => return Err(Error::Msg("That kind of request isn't allowed.".into())),
     };
     let client = client_for(&headers.unwrap_or_default())?;
-    let (r, _) = send(&st.dir, &m, &client, method, u, body).await?;
+    let (mut r, _) = send(&st.dir, &m, &client, method, u, body).await?;
     let status = r.status().as_u16();
     let hs: BTreeMap<String, String> = r.headers().iter().filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_string(), v.to_string()))).collect();
-    let bytes = r.bytes().await.map_err(|e| Error::Msg(e.to_string()))?;
-    if bytes.len() > MAX_FETCH {
-        return Err(Error::Msg("The answer was too big (32 MB at most).".into()));
+    // Stop as soon as the answer passes the cap, so a site that sends without end can't fill memory.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(|e| Error::Msg(e.to_string()))? {
+        if bytes.len() + chunk.len() > MAX_FETCH {
+            return Err(Error::Msg("The answer was too big (32 MB at most).".into()));
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let body = if binary.unwrap_or(false) {
         use base64::Engine as _;
@@ -506,15 +510,22 @@ pub fn plugin_store_get(st: State<'_, App>, id: String) -> Res<Value> {
     Ok(std::fs::read(data_file(&st.dir, &id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({})))
 }
 
+/// A plugin store key, cut to length: the same cut applies when setting and removing a key,
+/// so a long key set and then removed with null doesn't stay behind.
+fn store_key(key: &str) -> String {
+    key.chars().take(200).collect()
+}
+
 #[tauri::command(async)]
 pub fn plugin_store_set(st: State<'_, App>, id: String, key: String, value: Value) -> Res<()> {
     allowed(&st.dir, &id, "")?;
+    let key = store_key(&key);
     let f = data_file(&st.dir, &id);
     let mut all: serde_json::Map<String, Value> = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if value.is_null() {
         all.remove(&key);
     } else {
-        all.insert(key.chars().take(200).collect(), value);
+        all.insert(key, value);
     }
     let b = serde_json::to_vec(&all).unwrap_or_default();
     if b.len() > MAX_STORE {
@@ -880,6 +891,12 @@ mod tests {
         assert!(check_redirect(&d, &man, u("https://evil.net/f.zip")).unwrap_err().to_string().contains("didn't list"));
         assert!(check_redirect(&d, &man, u("http://example.com/f.zip")).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn store_keys_are_cut_to_200_chars() {
+        assert_eq!(store_key("short"), "short");
+        assert_eq!(store_key(&"k".repeat(250)).chars().count(), 200);
     }
 
     #[test]
