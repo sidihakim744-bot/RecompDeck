@@ -5686,6 +5686,21 @@ function jobTorrentNative(id) {
   if (j.torrentNative) return true;
   return ((S.dlArgs || {})[id] || {}).srcTorrentNative === true;
 }
+// A native torrent job's second line on Downloads, from the core's own numbers
+// (BtProgress): peers and seeders connected, and the core's time remaining. A part is
+// said only when it exists (a count above 0, an estimate the core made), and nothing at
+// all when none do, so a plain download and a torrent still finding its peers show no
+// second line. This ETA is the one shown for such a job: dlLine then leaves its own
+// "time left" out rather than saying a second, different one (see below).
+function btLine(id) {
+  const j = S.jobs[id] || (S.paused || {})[id] || {};
+  if (!j.torrentNative) return '';
+  const parts = [];
+  if (j.live_peers > 0) parts.push(tn(j.live_peers, '1 peer', '{n} peers'));
+  if (j.live_seeders > 0) parts.push(tn(j.live_seeders, '1 seeder', '{n} seeders'));
+  if (j.eta_secs != null) parts.push(tf('ETA {time}', { time: took(Math.max(1, Math.round(j.eta_secs))) }));
+  return parts.map(esc).join(' · ');
+}
 // What a download on Downloads will be, as HTML: the version an update goes to, else Install or
 // Update, or the plugin's name.
 function dlTarget(id) {
@@ -5706,8 +5721,12 @@ function dlLine(id) {
   const speed = l[l.length - 1] || j.speed || 0;
   const parts = [tf('{done} of {total}', { done: fmtB(j.done), total: fmtB(j.total) })];
   if (speed) parts.push(tf('{speed}/s', { speed: fmtB(speed) }));
+  // One ETA on the row: a native torrent's comes from the core (btLine, on the line
+  // under this one), so this line's own estimate steps aside for it; without one, the
+  // estimate from the speed here is the fallback, as it always was.
+  const coreEta = j.torrentNative && j.eta_secs != null;
   const left = speed ? Math.max(0, j.total - j.done) / speed : 0;
-  if (left) parts.push(tf('{time} left', { time: took(Math.max(1, Math.round(left))) }));
+  if (left && !coreEta) parts.push(tf('{time} left', { time: took(Math.max(1, Math.round(left))) }));
   return [what].concat(parts.map(esc)).join(' · ');
 }
 // Only that line changes while a download runs; the bar is paintProgress's. A grouped
@@ -5715,7 +5734,15 @@ function dlLine(id) {
 function paintDlLine(id) {
   const anchor = segAnchorOf(id);
   const el = document.querySelector(`[data-dl-phase="${CSS.escape(anchor)}"]`) || document.querySelector(`[data-dl-phase="${CSS.escape(id)}"]`);
-  if (el) el.innerHTML = dlLine(segSpeakId(el.dataset.dlPhase));
+  if (!el) return;
+  const speak = segSpeakId(el.dataset.dlPhase);
+  el.innerHTML = dlLine(speak);
+  // The torrent second line rides along (hidden while the core has sent no numbers yet).
+  const bt = btLine(speak);
+  for (const b of document.querySelectorAll(`[data-dl-bt="${CSS.escape(el.dataset.dlPhase)}"]`)) {
+    b.innerHTML = bt;
+    b.hidden = !bt;
+  }
 }
 // A build right after an update (#429's Build Again After Updates) on Downloads: how far its
 // setup step is, from the builder's own progress (0 while it's still reading the copy).
@@ -5941,7 +5968,8 @@ function pageDownloads() {
     };
     const two = [id, twinId].filter((jid) => jid && segJobOf(jid)).map(actsFor).join('');
     const torrent = jobTorrentNative(id) || (!!twinId && jobTorrentNative(twinId));
-    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id), torrent)}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(segSpeakId(id))}</span>${progress(id)}</div>${two}</div>`; };
+    const btTxt = btLine(segSpeakId(id));
+    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id), torrent)}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(segSpeakId(id))}</span><span class="dl-bt" data-dl-bt="${esc(id)}"${btTxt ? '' : ' hidden'}>${btTxt}</span>${progress(id)}</div>${two}</div>`; };
   // A build for an update has the pill of the version it builds; a first Easy Setup has none.
   const buildTag = (id) => (id === S.building || updateBuildDue(id) ? (S.library[id] || {}).tag : '');
   // Only a build that has sent its first step has Open: before that (waiting its turn, or a build
@@ -13223,7 +13251,10 @@ onInstall(({ payload: p }) => {
   if (p.phase === 'paused') {
     const j = S.jobs[id] || {};
     delete S.jobs[id];
-    (S.paused = S.paused || {})[id] = { id, phase: 'paused', done: j.done || 0, total: j.total || 0, ...(j.torrentNative ? { torrentNative: true } : {}) };
+    // A paused torrent keeps its last numbers, so its row's second line stays until it goes.
+    const btKept = {};
+    for (const k of ['live_peers', 'live_seeders', 'seen_peers', 'eta_secs', 'file_progress', 'bt_infohash']) if (j[k] != null) btKept[k] = j[k];
+    (S.paused = S.paused || {})[id] = { id, phase: 'paused', done: j.done || 0, total: j.total || 0, ...(j.torrentNative ? { torrentNative: true, ...btKept } : {}) };
     refreshState().then(() => render(true));
     // Pausing frees the way: the next held install starts (unless Pause all is holding the line).
     setTimeout(pumpDlQ, 0);

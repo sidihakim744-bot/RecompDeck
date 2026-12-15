@@ -7837,6 +7837,14 @@ async fn download_torrent_uri(
     let progress = |p: torrent::BtProgress| {
         let mut pg = Progress::new(id, "download", p.done_bytes, p.total_bytes);
         pg.speed = p.speed_bps;
+        // The torrent's own numbers ride along for the window's second line (and its
+        // Peers panel, by infohash); they stay absent on every other road.
+        pg.live_peers = Some(p.live_peers);
+        pg.live_seeders = Some(p.live_seeders);
+        pg.seen_peers = Some(p.seen_peers);
+        pg.eta_secs = p.eta_secs;
+        pg.file_progress = Some(p.file_progress);
+        pg.bt_infohash = Some(meta.infohash.clone());
         // The window latches this onto the job to badge native torrent jobs in Downloads:
         // it is also how a job that reached the native engine as a debrid service's fallback
         // is told apart from one the service unlocked over HTTP.

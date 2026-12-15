@@ -30,11 +30,41 @@ pub struct Progress {
     /// it, so a long wait says what's happening to the game's folder instead of just a moving bar.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<&'static str>,
+    /// A native torrent download's own numbers (torrent.rs `BtProgress`), present only on
+    /// that road: peers connected and seeding, the core's time-remaining estimate, the
+    /// bytes had per selected file and the torrent's infohash. The HTTP road leaves them
+    /// out, so the window shows a torrent's second line only when the core sent one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_peers: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_seeders: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen_peers: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eta_secs: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_progress: Option<Vec<u64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bt_infohash: Option<String>,
 }
 
 impl Progress {
     pub fn new(id: &str, phase: &'static str, done: u64, total: u64) -> Self {
-        Progress { id: id.into(), phase, done, total, speed: 0, msg: None, step: None }
+        Progress {
+            id: id.into(),
+            phase,
+            done,
+            total,
+            speed: 0,
+            msg: None,
+            step: None,
+            live_peers: None,
+            live_seeders: None,
+            seen_peers: None,
+            eta_secs: None,
+            file_progress: None,
+            bt_infohash: None,
+        }
     }
 
     /// The unpack phase at one of its steps: `unpack` (the download into a folder beside the game),

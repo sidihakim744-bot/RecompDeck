@@ -4130,5 +4130,10 @@
  "That registry isn't in your list.": "That registry isn't in your list.",
  "That registry is off. Turn it on to browse it.": "That registry is off. Turn it on to browse it.",
  "Add selected ({n})": "Add selected ({n})",
- "{a} added, {b} failed": "{a} added, {b} failed"
+ "{a} added, {b} failed": "{a} added, {b} failed",
+ "1 peer": "1 peer",
+ "1 seeder": "1 seeder",
+ "ETA {time}": "ETA {time}",
+ "{n} peers": "{n} peers",
+ "{n} seeders": "{n} seeders"
 }

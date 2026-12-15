@@ -130,7 +130,7 @@ function desktopPage(hist, library, more = {}) {
     ...helpers,
     S: { jobs: {}, paused: {}, recent: [], updates: {}, library, dlHist: hist, settings: { ui: {} }, launcherUpd: null, building: null, buildQ: [], setupJobs: {}, ...more },
     fmtB: String, byId: (id) => CATALOG[id], scanPill: (h) => (h.update ? `[safe ${h.tag}]` : ''), pic: () => '', thumbOf: String, N_: (s) => s,
-    pct: () => 0, DOWN: '', dlLine: (id) => `line of ${id}`, dlTarget: () => 'Update to v2', buildLine: () => 'Building the game · 3%', buildPct: () => 3,
+    pct: () => 0, DOWN: '', dlLine: (id) => `line of ${id}`, btLine: () => '', dlTarget: () => 'Update to v2', buildLine: () => 'Building the game · 3%', buildPct: () => 3,
     updateBuildDue: (id) => (more.due || []).includes(id),
   });
   const consts = ['INFO_I', 'BUILT_I', 'BUILT_TIP', 'OPEN_I', 'CHEV_D', 'XS', 'when', 'clockOf', 'canPause', 'srcTwinId', 'segJobOf', 'segAnchorOf'].map(topConst).join('\n');
@@ -185,7 +185,7 @@ test('every download is one Downloading list, with no Up Next', () => {
 
 test('the download that is moving comes first, with its line and progress', () => {
   const html = desktopPage([], {}, { jobs: MOVING });
-  assert.match(html, /<div class="dl-list"><div class="dl-row dl-moving">.*?<div class="dl-name"><b>Lost Odyssey<\/b><\/div><span class="dl-phase" data-dl-phase="lostodyssey">line of lostodyssey<\/span><div class="prog" data-prog="lostodyssey">/);
+  assert.match(html, /<div class="dl-list"><div class="dl-row dl-moving">.*?<div class="dl-name"><b>Lost Odyssey<\/b><\/div><span class="dl-phase" data-dl-phase="lostodyssey">line of lostodyssey<\/span><span class="dl-bt" data-dl-bt="lostodyssey" hidden><\/span><div class="prog" data-prog="lostodyssey">/);
 });
 
 test('a download waiting its turn is a quiet row that says what it will be, Queued, and a cancel cross', () => {

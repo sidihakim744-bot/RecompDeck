@@ -23,11 +23,11 @@
 //! resume that starts the torrent afresh), never mid-flight.
 
 use crate::{Error, Res};
-use librqbit::api::TorrentIdOrHash;
+use librqbit::api::{LiveStats, TorrentIdOrHash};
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ListOnlyResponse, Magnet, ManagedTorrent,
-    Session, SessionOptions,
+    Session, SessionOptions, TorrentStats, TorrentStatsState,
 };
 use std::borrow::Cow;
 use std::future::Future;
@@ -75,13 +75,90 @@ pub struct TorrentMeta {
 }
 
 /// Download progress, in plain numbers. The install wiring maps this onto install::Progress;
-/// it stays separate here so torrent.rs does not depend on install.rs.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// it stays separate here so torrent.rs does not depend on install.rs. Done and total are
+/// always about our selected files (see `select_files`), never the whole torrent librqbit
+/// counts while it is still initializing; the rest is what librqbit already worked out for
+/// the live torrent (its peer counts and its own time remaining), reported as 0/None while
+/// that is not known yet.
+#[derive(Debug, Clone, PartialEq)]
 pub struct BtProgress {
     pub done_bytes: u64,
     pub total_bytes: u64,
     /// Bytes a second right now.
     pub speed_bps: u64,
+    /// Peers connected right now.
+    pub live_peers: u64,
+    /// Of the live peers, how many have the whole torrent.
+    pub live_seeders: u64,
+    /// Peers this torrent has seen so far, connected or not.
+    pub seen_peers: u64,
+    /// librqbit's estimate of the time left, in seconds (none until it has a speed to
+    /// estimate from).
+    pub eta_secs: Option<u64>,
+    /// Bytes had per selected file, in the selection's order, each clamped to its file's
+    /// length (zeros while librqbit has no per-file numbers yet).
+    pub file_progress: Vec<u64>,
+}
+
+/// The live half of a `BtProgress`, in plain numbers, before it is combined with the
+/// selected files' bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LiveSample {
+    live_peers: u64,
+    live_seeders: u64,
+    seen_peers: u64,
+    eta_secs: Option<u64>,
+}
+
+/// librqbit's time remaining, in seconds. Its duration wrapper keeps the seconds private
+/// and only hands them out serialized (`{duration: {secs, nanos}, human_readable}`), so
+/// they are read back from that form instead of parsing its display text.
+fn eta_secs_from_json(value: &serde_json::Value) -> Option<u64> {
+    value.get("duration")?.get("secs")?.as_u64()
+}
+
+fn eta_secs_of(live: &LiveStats) -> Option<u64> {
+    let remaining = live.time_remaining.as_ref()?;
+    let value = serde_json::to_value(remaining).ok()?;
+    eta_secs_from_json(&value)
+}
+
+/// One poll of librqbit's stats as the progress this module reports: our selection stays
+/// the measure (done clamped to the selected total, per-file numbers only for the selected
+/// files and clamped to each file's length), while speed, peer counts and the estimate
+/// come from the live stats librqbit already computes. While the torrent is still
+/// initializing there are no live stats, so those read 0/None and every selected file
+/// reads 0 bytes had.
+fn bt_progress(
+    selected_total: u64,
+    stats: &TorrentStats,
+    selected: &[usize],
+    selected_lens: &[u64],
+) -> BtProgress {
+    let sample = stats.live.as_ref().map(|live| {
+        let peers = &live.snapshot.peer_stats;
+        LiveSample {
+            live_peers: u64::from(peers.live),
+            live_seeders: u64::from(peers.live_seeders),
+            seen_peers: u64::from(peers.seen),
+            eta_secs: eta_secs_of(live),
+        }
+    });
+    let file_progress = selected
+        .iter()
+        .zip(selected_lens)
+        .map(|(&i, &len)| stats.file_progress.get(i).copied().unwrap_or(0).min(len))
+        .collect();
+    BtProgress {
+        done_bytes: stats.progress_bytes.min(selected_total),
+        total_bytes: selected_total,
+        speed_bps: stats.live.as_ref().map_or(0, |l| l.download_speed.as_bytes()),
+        live_peers: sample.map_or(0, |s| s.live_peers),
+        live_seeders: sample.map_or(0, |s| s.live_seeders),
+        seen_peers: sample.map_or(0, |s| s.seen_peers),
+        eta_secs: sample.and_then(|s| s.eta_secs),
+        file_progress,
+    }
 }
 
 /// The upload ratelimit for a download-only client: the smallest the API allows, under the
@@ -355,6 +432,7 @@ async fn download_with(
     let selected_total: u64 = selected
         .iter()
         .fold(0u64, |acc, &i| acc.saturating_add(meta.files[i].len));
+    let selected_lens: Vec<u64> = selected.iter().map(|&i| meta.files[i].len).collect();
     let opts = AddTorrentOptions {
         overwrite: true,
         only_files: Some(selected.clone()),
@@ -386,15 +464,10 @@ async fn download_with(
         if let Some(e) = &stats.error {
             return Err(Error::Msg(format!("The torrent download failed: {e}")));
         }
-        let speed_bps = stats.live.as_ref().map_or(0, |l| l.download_speed.as_bytes());
         // librqbit's own totals change meaning between its initializing state (the whole
         // torrent) and its live one (the selected files): report our selection throughout,
         // clamped, so checking a resumed download can never claim more than was selected.
-        on_progress(BtProgress {
-            done_bytes: stats.progress_bytes.min(selected_total),
-            total_bytes: selected_total,
-            speed_bps,
-        });
+        on_progress(bt_progress(selected_total, &stats, &selected, &selected_lens));
         if stats.finished {
             break;
         }
@@ -951,6 +1024,78 @@ mod tests {
         let meta = meta_of(&[("Game/Game.exe", 100), ("Game/sample/intro.mkv", 10), ("Game/data.bin", 10)]);
         assert_eq!(select_files(&meta), select_files(&meta));
         assert_eq!(select_files(&meta), vec![0, 2]);
+    }
+
+    /// A live torrent's stats as librqbit reports them for the whole torrent: progress
+    /// past our selection, per-file numbers for every file, a few peers.
+    fn live_stats(progress_bytes: u64, file_progress: Vec<u64>) -> TorrentStats {
+        let mut live = LiveStats::default();
+        live.download_speed = 2.0f64.into();
+        live.snapshot.peer_stats.live = 3;
+        live.snapshot.peer_stats.live_seeders = 1;
+        live.snapshot.peer_stats.seen = 7;
+        TorrentStats {
+            state: TorrentStatsState::Live,
+            file_progress,
+            error: None,
+            progress_bytes,
+            uploaded_bytes: 0,
+            total_bytes: 1_000,
+            finished: false,
+            live: Some(live),
+        }
+    }
+
+    #[test]
+    fn live_stats_map_onto_our_selection_not_the_whole_torrent() {
+        // Selected files 0 and 2 (100 and 300 bytes): the reported progress is about
+        // those 400 bytes even though librqbit counted 900 of the torrent's 1000.
+        let stats = live_stats(900, vec![80, 50, 999]);
+        let p = bt_progress(400, &stats, &[0, 2], &[100, 300]);
+        assert_eq!(p.done_bytes, 400);
+        assert_eq!(p.total_bytes, 400);
+        assert_eq!(p.speed_bps, 2 * 1024 * 1024);
+        assert_eq!(p.live_peers, 3);
+        assert_eq!(p.live_seeders, 1);
+        assert_eq!(p.seen_peers, 7);
+        // No estimate until librqbit has one.
+        assert_eq!(p.eta_secs, None);
+        // Only the selected files, each clamped to its own length.
+        assert_eq!(p.file_progress, vec![80, 300]);
+    }
+
+    #[test]
+    fn initializing_stats_report_no_live_numbers_and_zero_per_file() {
+        // While initializing librqbit counts the whole torrent and has no live stats and
+        // no per-file numbers: the selection is still the measure, clamped as before.
+        let stats = TorrentStats {
+            state: TorrentStatsState::Initializing { paused: false },
+            file_progress: vec![],
+            error: None,
+            progress_bytes: 900,
+            uploaded_bytes: 0,
+            total_bytes: 1_000,
+            finished: false,
+            live: None,
+        };
+        let p = bt_progress(400, &stats, &[0, 2], &[100, 300]);
+        assert_eq!(p.done_bytes, 400);
+        assert_eq!(p.total_bytes, 400);
+        assert_eq!(p.speed_bps, 0);
+        assert_eq!(p.live_peers, 0);
+        assert_eq!(p.live_seeders, 0);
+        assert_eq!(p.seen_peers, 0);
+        assert_eq!(p.eta_secs, None);
+        assert_eq!(p.file_progress, vec![0, 0]);
+    }
+
+    #[test]
+    fn an_estimate_is_read_from_librqbits_serialized_duration() {
+        // The form librqbit serializes its time remaining in: seconds under `duration`.
+        let value = serde_json::json!({"duration": {"secs": 3661, "nanos": 5}, "human_readable": "1h 1m"});
+        assert_eq!(eta_secs_from_json(&value), Some(3661));
+        assert_eq!(eta_secs_from_json(&serde_json::json!({"human_readable": "1h 1m"})), None);
+        assert_eq!(eta_secs_from_json(&serde_json::Value::Null), None);
     }
 
     #[test]

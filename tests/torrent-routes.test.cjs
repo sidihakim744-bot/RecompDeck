@@ -10,6 +10,7 @@ const topConst = (name) => app.match(new RegExp(`^const ${name} = .*$`, 'm'))[0]
 
 const t = (s) => s;
 const tf = (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]);
+const tn = (n, one, many) => (n === 1 ? one : many.replace('{n}', n));
 const esc = (x) => String(x ?? '');
 
 // --- The chooser's hosts step (downloadGame), with the core's answers stubbed ---
@@ -145,7 +146,7 @@ function downloadsContext(job) {
       jobs: job ? { g1: job } : {}, paused: {}, recent: [], updates: {}, library: {},
       dlHist: [], settings: { ui: {} }, building: null, buildQ: [], setupJobs: {}, dlQ: [], updQ: [], twinOf: {}, dlArgs: {},
     },
-    t, tf, esc,
+    t, tf, tn, esc,
     byId: (id) => ({ id, name: 'Game ' + id }),
     thumbOf: String,
     pic: (src) => `<img src="${src}">`,
@@ -167,8 +168,8 @@ function downloadsContext(job) {
     checkAllBtn: () => '',
   });
   const src = [
-    topConst('DLSPD'), 'globalThis.DLSPD = DLSPD;',
-    topConst('pct'), topFn('unpackStep'), topFn('progLabel'), topFn('jobTorrentNative'), topFn('dlTarget'),
+    topConst('DLSPD'), topConst('took'), 'globalThis.DLSPD = DLSPD;',
+    topConst('pct'), topFn('unpackStep'), topFn('progLabel'), topFn('jobTorrentNative'), topFn('btLine'), topFn('dlTarget'),
     topFn('withNewVer'), topFn('dlLine'), topConst('segJobOf'), topConst('segAnchorOf'), topFn('segSpeakId'), topConst('canPause'),
     topFn('pageDownloads'),
   ].join('\n');
@@ -191,4 +192,36 @@ test('Downloads badges a job the player picked for the built-in engine (its dlAr
 test('Downloads does not badge a plain download', () => {
   const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10 });
   assert.doesNotMatch(c.pageDownloads(), /RecompDeck Torrent/);
+});
+
+// --- Downloads: a native torrent job's second line, from the core's numbers ---
+
+test('a native torrent job with the core numbers shows its peers, seeders and ETA under its line', () => {
+  const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, torrentNative: true, live_peers: 3, live_seeders: 1, seen_peers: 9, eta_secs: 42 });
+  const html = c.pageDownloads();
+  assert.match(html, /<span class="dl-bt" data-dl-bt="g1">3 peers · 1 seeder · ETA 42 sec<\/span>/);
+  assert.match(html, /RecompDeck Torrent \(built-in\)/);
+});
+
+test('a native torrent job with no numbers yet shows no second line', () => {
+  const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, torrentNative: true, live_peers: 0, live_seeders: 0, eta_secs: null });
+  const html = c.pageDownloads();
+  assert.match(html, /<span class="dl-bt" data-dl-bt="g1" hidden><\/span>/);
+  assert.doesNotMatch(html, /peers|seeders|ETA/);
+});
+
+test('a plain download never shows a second line even if numbers ride along', () => {
+  const c = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, live_peers: 3, live_seeders: 2, eta_secs: 42 });
+  assert.doesNotMatch(c.pageDownloads(), /peers|ETA/);
+});
+
+test("the row's ETA is the core's when it sent one, and the speed estimate only as a fallback", () => {
+  const withCore = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, speed: 1, torrentNative: true, eta_secs: 42 });
+  // The core estimate is on the second line (btLine); the main line says no other time left.
+  assert.doesNotMatch(withCore.dlLine('g1'), /left/);
+  assert.match(withCore.btLine('g1'), /ETA 42 sec/);
+
+  const fallback = downloadsContext({ id: 'g1', phase: 'download', done: 0, total: 100, speed: 1, torrentNative: true });
+  assert.match(fallback.dlLine('g1'), /left$/);
+  assert.doesNotMatch(fallback.btLine('g1'), /ETA/);
 });
