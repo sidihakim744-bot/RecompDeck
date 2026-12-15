@@ -35,7 +35,11 @@
 //! download and its progress are about the selection. The caller's download-speed limit is
 //! snapshotted when a download starts and applied to that torrent's ratelimits for its
 //! whole run: changing the setting mid-download takes effect on the next download (or a
-//! resume that starts the torrent afresh), never mid-flight.
+//! resume that starts the torrent afresh), never mid-flight. The caller passes that snapshot
+//! already worked out — the lower of the global limit and any per-download limit for this
+//! torrent, with the while-a-game-is-running cap included when a game is running at the
+//! start — so this module just applies the one number it is handed, at creation and again
+//! (unchanged) at a stall watchdog's re-add.
 
 use crate::{Error, Res};
 use librqbit::api::{Api, LiveStats, TorrentIdOrHash};
@@ -1339,8 +1343,9 @@ pub async fn metadata(
 /// `download_limit_bps` is the caller's download-speed limit in bytes a second (0 for
 /// none), snapshotted here at the start and applied to this torrent for its whole run;
 /// uploads stay at the floor regardless. The caller owns where the number comes from (the
-/// install wiring passes the player's `dl_limit_kbps` setting, converted): this module
-/// only applies it, once.
+/// install wiring passes the lower of the player's `dl_limit_kbps` setting and any
+/// per-download torrent limit, with the while-playing cap when a game is running at the
+/// start, all converted): this module only applies it, once.
 ///
 /// When the poll loop ends, its local counters (see `DiagWatch`) are folded into
 /// `torrent-diagnostics.json` in the launcher's data folder, owner-only like the

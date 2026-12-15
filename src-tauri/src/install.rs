@@ -351,6 +351,92 @@ pub fn limit_from_kbps(kbps: i64) -> u64 {
         kbps.clamp(10, 100_000) as u64 * 1024
     }
 }
+/// How many downloads may run at once, all roads together (see `DownloadSlots`): the player's
+/// `dl_simultaneous` setting, bounded so a stray value can't open the floodgates or stall at 0.
+pub const SIMULTANEOUS_MIN: usize = 1;
+pub const SIMULTANEOUS_MAX: usize = 4;
+
+/// The simultaneous-downloads count for a setting value: absent (or unfollowable) is 1, the
+/// one-at-a-time this always meant; anything else is clamped into 1..=4.
+pub fn simultaneous_from(value: Option<i64>) -> usize {
+    value.map_or(SIMULTANEOUS_MIN, |n| n.clamp(SIMULTANEOUS_MIN as i64, SIMULTANEOUS_MAX as i64) as usize)
+}
+
+/// How many downloads run at once, shared by every road (a release's HTTP download and a source
+/// install's, torrent or HTTP alike): one budget, not one per road, so setting 2 means two
+/// downloads active in total — never two HTTP plus two torrents by accident. The limit can
+/// change while the launcher runs (the setting is re-read as each download starts, like
+/// `dl_limit_kbps`): raising it lets waiters in straight away, lowering it only means nobody
+/// new starts until the active ones end — a running download is never cut off for it. A permit
+/// is an RAII guard: dropping it (finish, error, cancel or pause ending the job) frees exactly
+/// that one slot, once, so the count can't leak or double-free however a job ends.
+#[derive(Debug)]
+pub struct DownloadSlots {
+    state: std::sync::Mutex<(usize, usize)>, // (limit, active)
+}
+
+/// One held download slot. Dropping it frees the slot; there is no release call to forget or
+/// repeat, so pause/cancel/error/success all end with the count right.
+#[derive(Debug)]
+pub struct DownloadPermit {
+    slots: Arc<DownloadSlots>,
+}
+
+impl DownloadSlots {
+    pub fn new(limit: usize) -> Arc<Self> {
+        Arc::new(DownloadSlots { state: std::sync::Mutex::new((limit.clamp(SIMULTANEOUS_MIN, SIMULTANEOUS_MAX), 0)) })
+    }
+
+    /// Takes a slot when fewer than the limit are active, else None (the caller waits visibly
+    /// in the queued phase and tries again, answering a cancel at once).
+    pub fn try_acquire(self: &Arc<Self>) -> Option<DownloadPermit> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.1 < state.0 {
+            state.1 += 1;
+            Some(DownloadPermit { slots: self.clone() })
+        } else {
+            None
+        }
+    }
+
+    /// Sets how many may run at once (clamped). Active downloads keep their slots whatever the
+    /// new limit is; waiters only get in once the active count is under it.
+    pub fn set_limit(&self, limit: usize) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 = limit.clamp(SIMULTANEOUS_MIN, SIMULTANEOUS_MAX);
+    }
+
+    pub fn limit(&self) -> usize {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
+
+    pub fn active(&self) -> usize {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).1
+    }
+}
+
+impl Drop for DownloadPermit {
+    fn drop(&mut self) {
+        // Never panic on the way out (a poisoned lock here must not unwind twice): a lost
+        // unlock only means the count is read again under the recovered lock next time.
+        if let Ok(mut state) = self.slots.state.lock() {
+            state.1 = state.1.saturating_sub(1);
+        }
+    }
+}
+
+/// The limit a torrent is created with: the lower of the player's global limit and this
+/// download's own, either side 0 for none (so a per-torrent limit with no global stands alone,
+/// and no per-torrent limit leaves the global exactly as it was). librqbit fixes a torrent's
+/// ratelimits at creation with no per-torrent update, so this is applied once per start.
+pub fn torrent_limit_bps(global_bps: u64, per_torrent_bps: u64) -> u64 {
+    match (global_bps, per_torrent_bps) {
+        (0, p) => p,
+        (g, 0) => g,
+        (g, p) => g.min(p),
+    }
+}
+
 /// How long to wait so `bytes` delivered over `elapsed` stays within `rate` bytes a second:
 /// nothing when there's no limit or the pace is already within it. The download loop sleeps
 /// in short pieces of this, so pausing and cancelling still answer at once.
@@ -380,6 +466,22 @@ fn rate_for(limit: u64, playing: bool) -> u64 {
     }
 }
 
+/// A torrent's starting limit: the lower of the global and per-torrent limits, then the
+/// while-a-game-is-running cap when a game is running at that moment. A torrent snapshots this
+/// at creation (librqbit fixes ratelimits there), so the cap is honoured from the next start or
+/// resume — the same moment a changed limit is re-taken — never mid-flight.
+fn torrent_start_for(global_bps: u64, per_torrent_bps: u64, playing: bool) -> u64 {
+    rate_for(torrent_limit_bps(global_bps, per_torrent_bps), playing)
+}
+
+/// The torrent starting limit right now (see `torrent_start_for`): the stored global limit, a
+/// per-download limit in bytes a second (0 for none), and whether a game is running now under
+/// the slow-while-playing setting.
+pub fn torrent_start_bps(per_torrent_bps: u64) -> u64 {
+    let playing = SLOW_PLAYING.load(Ordering::Relaxed) && PLAYING.get().map(|f| f()).unwrap_or(false);
+    torrent_start_for(limit_bps(), per_torrent_bps, playing)
+}
+
 /// One download in flight, kept in journal.json in the downloads folder of the library, so a
 /// launcher that closed (or a PC that went off) part way through leaves enough to carry on
 /// after a restart: which install it was, and where its part file is. The entry is rewritten
@@ -400,6 +502,11 @@ pub struct DlEntry {
     pub repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bt_infohash: Option<String>,
+    /// The per-torrent speed limit (KB/s) chosen for this download, when one was: kept so a
+    /// download resumed after a restart starts its torrent with the same limit, not only the
+    /// global one. Absent on entries written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_limit_kbps: Option<i64>,
     pub asset_name: String,
     pub part_path: PathBuf,
     pub total_bytes: u64,
@@ -536,7 +643,7 @@ async fn download_with_api(
     let part = dir.join(format!("{safe}.{tag}.part"));
     // In the download journal from the start, rewritten every few seconds below: if this
     // process stops now, the next start resumes from this entry and its part file.
-    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), bt_infohash: None, asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone() });
+    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), bt_infohash: None, torrent_limit_kbps: None, asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone() });
     if let Some(e) = &entry {
         dl_journal_upsert(dir, e);
     }
@@ -2022,6 +2129,98 @@ mod tests {
     }
 
     #[test]
+    fn simultaneous_defaults_to_one_and_clamps_to_four() {
+        assert_eq!(super::simultaneous_from(None), 1);
+        assert_eq!(super::simultaneous_from(Some(0)), 1);
+        assert_eq!(super::simultaneous_from(Some(-3)), 1);
+        assert_eq!(super::simultaneous_from(Some(1)), 1);
+        assert_eq!(super::simultaneous_from(Some(2)), 2);
+        assert_eq!(super::simultaneous_from(Some(4)), 4);
+        assert_eq!(super::simultaneous_from(Some(99)), 4);
+    }
+
+    #[test]
+    fn slots_at_one_behave_like_the_old_single_download() {
+        let slots = super::DownloadSlots::new(1);
+        let first = slots.try_acquire();
+        assert!(first.is_some());
+        assert!(slots.try_acquire().is_none(), "a second download waits while one runs");
+        drop(first);
+        assert_eq!(slots.active(), 0);
+        let again = slots.try_acquire();
+        assert!(again.is_some(), "the freed slot can be taken again");
+        drop(again);
+        assert_eq!(slots.active(), 0);
+    }
+
+    #[test]
+    fn slots_never_let_more_than_the_limit_run_at_once() {
+        for limit in [2usize, 3, 4] {
+            let slots = super::DownloadSlots::new(limit);
+            let mut held = Vec::new();
+            for _ in 0..limit {
+                held.push(slots.try_acquire().expect("under the limit a slot is free"));
+            }
+            assert_eq!(slots.active(), limit);
+            assert!(slots.try_acquire().is_none(), "limit {limit}: one more must wait");
+            // Freeing one (a pause, a cancel, an error, a finish: all just drop the guard)
+            // lets exactly one more in, and the count ends where it started.
+            drop(held.pop());
+            assert_eq!(slots.active(), limit - 1);
+            let resumed = slots.try_acquire().expect("the freed slot is usable");
+            assert!(slots.try_acquire().is_none());
+            drop(resumed);
+            drop(held);
+            assert_eq!(slots.active(), 0, "limit {limit}: every slot came back");
+        }
+    }
+
+    #[test]
+    fn slots_clamp_their_limit_and_a_raised_limit_lets_waiters_in() {
+        let slots = super::DownloadSlots::new(1);
+        let held = slots.try_acquire().unwrap();
+        assert!(slots.try_acquire().is_none());
+        slots.set_limit(99);
+        assert_eq!(slots.limit(), 4, "the setting's ceiling holds");
+        let second = slots.try_acquire().expect("raising the limit frees a waiting download");
+        assert_eq!(slots.active(), 2);
+        // Lowering never revokes a running download: it only stops new starts until some end.
+        slots.set_limit(0);
+        assert_eq!(slots.limit(), 1, "the setting's floor holds");
+        assert!(slots.try_acquire().is_none());
+        drop(second);
+        assert!(slots.try_acquire().is_none(), "still one running until the first ends");
+        drop(held);
+        let last = slots.try_acquire().expect("all ended, so a slot is free again");
+        drop(last);
+        assert_eq!(slots.active(), 0);
+    }
+
+    #[test]
+    fn a_torrents_limit_is_the_lower_of_global_and_its_own() {
+        use super::torrent_limit_bps as eff;
+        assert_eq!(eff(0, 0), 0);
+        assert_eq!(eff(0, 5_000_000), 5_000_000, "no global: the per-torrent limit stands alone");
+        assert_eq!(eff(5_000_000, 0), 5_000_000, "no per-torrent limit: the global stands as before");
+        assert_eq!(eff(5_000_000, 1_000_000), 1_000_000);
+        assert_eq!(eff(1_000_000, 5_000_000), 1_000_000);
+        assert_eq!(eff(2_000_000, 2_000_000), 2_000_000);
+    }
+
+    #[test]
+    fn a_torrents_start_limit_takes_the_while_playing_cap() {
+        use super::{torrent_start_for, PLAYING_RATE};
+        // Not playing: the lower of global and per-torrent, untouched.
+        assert_eq!(torrent_start_for(0, 0, false), 0);
+        assert_eq!(torrent_start_for(10_000_000, 1_000_000, false), 1_000_000);
+        // Playing: capped like the HTTP road, including an unlimited global.
+        assert_eq!(torrent_start_for(0, 0, true), PLAYING_RATE);
+        assert_eq!(torrent_start_for(10_000_000, 1_000_000, true), 1_000_000);
+        assert_eq!(torrent_start_for(10_000_000, 0, true), PLAYING_RATE);
+        assert_eq!(torrent_start_for(10_000_000, 40_000_000, true), PLAYING_RATE);
+    }
+
+    #[test]
     fn programs_from_windows_or_other_apps_are_told_apart() {
         assert!(super::system_program(std::path::Path::new(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_layout.exe")));
         assert!(super::system_program(std::path::Path::new(r"C:\Windows\System32\notepad.exe")));
@@ -2134,7 +2333,7 @@ mod tests {
     }
 
     fn dl_entry(id: &str, asset: &str, total: u64) -> DlEntry {
-        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")) }
+        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, torrent_limit_kbps: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")) }
     }
 
     #[test]

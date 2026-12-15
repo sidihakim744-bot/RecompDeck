@@ -264,8 +264,10 @@ pub struct App {
     running: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     pids: Mutex<HashMap<String, u32>>,
     started: Mutex<HashMap<String, u64>>,
-    /// One download at a time; the rest wait their turn.
-    download_slot: Arc<tokio::sync::Semaphore>,
+    /// How many downloads run at once, all roads together (see `install::DownloadSlots`):
+    /// the `dl_simultaneous` setting (default 1, the one-at-a-time this always was), re-read
+    /// as each download starts; the rest wait visibly in the queued phase.
+    download_slot: Arc<install::DownloadSlots>,
     /// Games being moved to another drive (their folder is briefly in two places).
     moving: Mutex<HashSet<String>>,
     /// Games whose files are being deleted right now (see `uninstall`). Nothing else may touch
@@ -447,27 +449,37 @@ fn replacement<'a>(fresh: &'a [Release], was_pre: bool, have: &str, fits: impl F
     (!same_tag(&r.tag_name, have)).then_some(r)
 }
 
-/// One download at a time, shared by a release install and a source install: free slot at
-/// once, otherwise the job waits visibly in the queued phase, answering a cancel (or a
-/// pause, which sets the same flag) at once instead of when its turn comes.
-async fn acquire_download_slot(st: &App, id: &str, report: &(dyn Fn(Progress) + Send + Sync), cancel: &AtomicBool) -> Res<tokio::sync::OwnedSemaphorePermit> {
-    match st.download_slot.clone().try_acquire_owned() {
-        Ok(p) => Ok(p),
-        Err(_) => {
-            report(Progress::new(id, "queued", 0, 0));
-            let slot = st.download_slot.clone();
-            let wait = slot.acquire_owned();
-            tokio::pin!(wait);
-            loop {
-                tokio::select! {
-                    p = &mut wait => break p.map_err(|e| Error::Msg(e.to_string())),
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {
-                        if cancel.load(Ordering::Relaxed) {
-                            return Err(Error::Cancelled);
-                        }
-                    }
-                }
-            }
+/// settings.ui.dl_simultaneous (1..=4, default 1; see `install::simultaneous_from`), read
+/// when a download starts — and again while one waits, so raising the setting lets a waiter
+/// in without a restart. Lowering it never cuts a running download off: the active count
+/// just has to fall under the new limit before the next start.
+fn apply_simultaneous(st: &App) {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    if let Some(n) = ui.get("dl_simultaneous").and_then(Value::as_i64) {
+        st.download_slot.set_limit(install::simultaneous_from(Some(n)));
+    }
+}
+
+/// One of the simultaneous-download slots (see `install::DownloadSlots`: one budget shared by
+/// a release install's HTTP download and a source install's, torrent or HTTP — never a budget
+/// per road), free at once or the job waits visibly in the queued phase, answering a cancel
+/// (or a pause, which sets the same flag) at once instead of when its turn comes. The permit
+/// is a guard: however the job then ends — finish, error, cancel, pause — dropping it frees
+/// exactly its slot, once.
+async fn acquire_download_slot(st: &App, id: &str, report: &(dyn Fn(Progress) + Send + Sync), cancel: &AtomicBool) -> Res<install::DownloadPermit> {
+    apply_simultaneous(st);
+    if let Some(p) = st.download_slot.try_acquire() {
+        return Ok(p);
+    }
+    report(Progress::new(id, "queued", 0, 0));
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        apply_simultaneous(st);
+        if let Some(p) = st.download_slot.try_acquire() {
+            return Ok(p);
         }
     }
 }
@@ -668,7 +680,7 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         trail::note(format!("Install {id}: {} isn't one of its own project's files, so it wasn't downloaded", asset.name));
         return Err(Error::Msg("That file isn't in this recomp's own releases, so it wasn't downloaded.".into()));
     }
-    // One download at a time; this one waits its turn (queued, cancelling at once).
+    // A simultaneous-download slot; this one waits its turn (queued, cancelling at once).
     let permit = acquire_download_slot(st, id, &report, &cancel).await?;
     let started = std::time::Instant::now();
     if cancel.load(Ordering::Relaxed) {
@@ -1429,7 +1441,7 @@ async fn resume_journal_downloads(app: &AppHandle) {
             let st = app.state::<App>();
             let asked = match e.kind.as_str() {
                 "source" => match e.source_id.as_deref() {
-                    Some(sid) => install_source(app.clone(), st, sid.to_string(), e.option, None, None).await,
+                    Some(sid) => install_source(app.clone(), st, sid.to_string(), e.option, None, None, e.torrent_limit_kbps).await,
                     None => continue,
                 },
                 _ => install(app.clone(), st, e.id.clone(), None, None, Some(e.asset_name.clone())).await,
@@ -7501,8 +7513,13 @@ async fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
 /// picking the launcher's own torrent engine for this download in the chooser: torrent links
 /// then skip a configured debrid service entirely (see `torrent_tries_debrid_first`); absent
 /// or false, the usual order (debrid first, native after it fails) is unchanged.
+/// `torrent_limit_kbps`, when given and positive, is this download's own speed limit for a
+/// torrent road, chosen at launch in the chooser: the torrent is created with the lower of it
+/// and the global limit (see `install::torrent_limit_bps`), taken when the download starts or
+/// resumes — never changed mid-flight, which librqbit cannot do per torrent. Absent or 0, the
+/// global limit alone applies, as before.
 #[tauri::command]
-async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>, torrent_native: Option<bool>) -> Res<()> {
+async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>, torrent_native: Option<bool>, torrent_limit_kbps: Option<i64>) -> Res<()> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
     let option = option.unwrap_or(0);
@@ -7526,7 +7543,7 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
     tauri::async_runtime::spawn(async move {
         let st = app2.state::<App>();
         let report = |p: Progress| tell_install(&app2, p);
-        let run = install_from_source(&st, &g, option, host.as_deref(), torrent_native.unwrap_or(false), &report, cancel.clone()).await;
+        let run = install_from_source(&st, &g, option, host.as_deref(), torrent_native.unwrap_or(false), torrent_limit_kbps, &report, cancel.clone()).await;
         st.jobs.lock().unwrap().remove(&id);
         // Paused (while downloading, or still waiting its turn): stopped with what came
         // kept, answered as a pause and not as a failure — the same distinction the
@@ -7816,6 +7833,7 @@ async fn download_torrent_uri(
     id: &str,
     uri: &str,
     option: usize,
+    torrent_limit_kbps: Option<i64>,
     downloads: &Path,
     shown: Option<u64>,
     cancel: &Arc<AtomicBool>,
@@ -7851,6 +7869,7 @@ async fn download_torrent_uri(
             option: Some(option),
             repo: None,
             bt_infohash: Some(meta.infohash.clone()),
+            torrent_limit_kbps: torrent_limit_kbps.filter(|n| *n > 0),
             asset_name: out_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             part_path: out_dir.clone(),
             total_bytes: meta.total_bytes,
@@ -7877,11 +7896,16 @@ async fn download_torrent_uri(
     };
     // The player's limit, read the same way the HTTP road reads it (apply_dl_limit, from
     // settings.ui.dl_limit_kbps) and snapshotted at this start: the torrent applies it for
-    // its whole run, so a setting changed mid-download waits for the next one. The size
+    // its whole run, so a setting changed mid-download waits for the next one. This
+    // download's own limit (chosen at launch, 0/absent for none) only ever lowers it
+    // (`install::torrent_limit_bps`), and starting while a game runs takes the
+    // while-playing cap into the same snapshot (`install::torrent_start_bps`): a pause and
+    // resume is a new start, so all of it is re-taken then, never mid-flight. The size
     // and space guards above stay on the whole torrent's total; only the download and its
     // progress are about the files the torrent itself selects.
     apply_dl_limit(st);
-    let dl_limit_bps = install::limit_bps();
+    let per_torrent_bps = torrent_limit_kbps.map_or(0, install::limit_from_kbps);
+    let dl_limit_bps = install::torrent_start_bps(per_torrent_bps);
     let paths = match torrent::download(&source, &out_dir, cancel, &progress, dl_limit_bps).await {
         Ok(p) => p,
         Err(Error::Cancelled) => return Err(torrent_stop(id, Some(&meta.infohash), Some(&out_dir), downloads).await),
@@ -7940,6 +7964,7 @@ async fn install_from_source(
     option: usize,
     chosen_host: Option<&str>,
     force_native_torrent: bool,
+    torrent_limit_kbps: Option<i64>,
     report: &(dyn Fn(Progress) + Send + Sync),
     cancel: Arc<AtomicBool>,
 ) -> Res<()> {
@@ -7954,7 +7979,7 @@ async fn install_from_source(
     std::fs::create_dir_all(&home)?;
     let downloads = home.join(".downloads");
     let staging = home.join(".staging").join(folder_name(id));
-    // One download at a time, like any install: the rest wait their turn (queued phase,
+    // A simultaneous-download slot, like any install: the rest wait their turn (queued phase,
     // cancelling at once), the same wait a release install makes.
     let _permit = acquire_download_slot(st, id, report, &cancel).await?;
     let debrid = sources::debrid(&st.dir);
@@ -8088,7 +8113,7 @@ async fn install_from_source(
                     // The shown size guards a one-torrent group here, before the download:
                     // a torrent carrying far more than the entry lists is not this copy.
                     let shown = if fresh.len() == 1 { sources::size_bytes_of(dl) } else { None };
-                    match download_torrent_uri(st, id, u, option, &downloads, shown, &cancel, report, &mut download_attempted).await {
+                    match download_torrent_uri(st, id, u, option, torrent_limit_kbps, &downloads, shown, &cancel, report, &mut download_attempted).await {
                         Ok((bt_files, bt_dir)) => {
                             bt_dirs.push(bt_dir);
                             files.extend(bt_files);
@@ -14103,6 +14128,7 @@ pub fn run() {
             }
             saves::use_chosen_device(&lib.settings.ui);
             let play = play_arg(&std::env::args().collect::<Vec<_>>()).map(|id| lib.resolve_project_id(&id));
+            let simultaneous = install::simultaneous_from(lib.settings.ui.get("dl_simultaneous").and_then(Value::as_i64));
             app.manage(App {
                 dir,
                 http,
@@ -14111,7 +14137,7 @@ pub fn run() {
                 running: Mutex::default(),
                 pids: Mutex::default(),
                 started: Mutex::default(),
-                download_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+                download_slot: install::DownloadSlots::new(simultaneous),
                 moving: Mutex::default(),
                 uninstalling: Mutex::default(),
                 overlay_open: AtomicBool::new(false),
@@ -16461,7 +16487,7 @@ mod tests {
             running: Mutex::default(),
             pids: Mutex::default(),
             started: Mutex::default(),
-            download_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_slot: install::DownloadSlots::new(1),
             moving: Mutex::default(),
             uninstalling: Mutex::default(),
             overlay_open: AtomicBool::new(false),
