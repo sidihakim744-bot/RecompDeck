@@ -2314,6 +2314,30 @@ function downloadingApps() {
 function platformApps(list) {
   return oneEach(list.filter((a) => runsOn(a).includes(S.os)).sort(byDl)).slice(0, 16);
 }
+// The pages of games opened, most recent first, kept in the ui settings like adv_open: Home's
+// Recently Viewed row (and its Big Picture twin) reads them back.
+const RECENT_VIEWED_MAX = 14;
+function recentViewed() {
+  const list = ((S.settings || {}).ui || {}).recent_viewed;
+  return (Array.isArray(list) ? list : []).filter((id) => typeof id === 'string' && id);
+}
+function noteViewed(id) {
+  if (!id || typeof id !== 'string' || typeof saveUi !== 'function') return;
+  const next = [id, ...recentViewed().filter((x) => x !== id)].slice(0, RECENT_VIEWED_MAX);
+  if (JSON.stringify(next) === JSON.stringify(recentViewed())) return;
+  saveUi({ recent_viewed: next }, true);
+}
+function recentViewedApps() {
+  const list = recentViewed().map((id) => byId(id) || (S.library[id] ? libApp(S.library[id]) : null)).filter(Boolean);
+  return [...new Map(list.map((a) => [a.id, a])).values()];
+}
+// The last game played, for the banner's Continue as the phone's Jump Back In picks it: the most
+// recently played record (jumpRecs is already only played games).
+function continueApp() {
+  const recs = typeof jumpRecs === 'function' ? jumpRecs() : Object.values(S.library || {}).filter((g) => g && g.last_played > 0);
+  const g = recs.slice().sort((x, y) => (y.last_played || 0) - (x.last_played || 0))[0];
+  return g && typeof libApp === 'function' ? libApp(g) : null;
+}
 
 function pageHome() {
   const apps = visible();
@@ -2339,10 +2363,12 @@ function pageHome() {
     ${homeFacts(apps)}
     ${homeLayout({
       played: () => (played.length ? shelf('played', t('Jump back in'), played, { mine: true, quick: true, see: true, sub: (a) => esc(S.library[a.id] && S.library[a.id].last_played ? tf('Played {when}', { when: ago(S.library[a.id].last_played) }) : t('Not played yet')) }) : ''),
+      recentviewed: () => { const list = typeof recentViewedApps === 'function' ? recentViewedApps() : []; return list.length ? shelf('recentviewed', t('Recently Viewed'), list, { quick: true }) : ''; },
       downloading: () => { const list = downloadingApps(); return list.length ? shelf('downloading', t('Downloading'), list.slice(0, 16), { sub: (a) => esc((progLabel(segJobOf(a.id) || {})[0] || '')) }) : ''; },
       attention: () => { const list = typeof attentionApps === 'function' ? attentionApps(Object.values(S.library).map((g) => libApp(g)).filter(Boolean)) : []; return list.length ? shelf('attention', t('Needs Attention'), list, { mine: true, quick: true, sub: (a) => esc(typeof attentionKind === 'function' && attentionKind(a) === 'update' ? t('Update ready') : t('Setup Required')) }) : ''; },
       updready: () => { const list = updatesReadyApps(); return list.length ? shelf('updready', t('Update ready'), list.slice(0, 16), { see: true, mine: true, quick: true }) : ''; },
       favs: () => (fav.length ? shelf('favs', t('Favorites'), fav, { mine: true, quick: true, see: true }) : ''),
+      mytag: () => { const r = typeof myTagRow === 'function' ? myTagRow() : null; return r ? shelf('mytag', tf('From your tags: {tag}', { tag: r.tag }), r.list, { mine: true, quick: true }) : ''; },
       newforyou: () => { const list = typeof newForYouApps === 'function' ? newForYouApps((S.settings.ui || {}).new_for_you) : []; return list.length ? shelf('newforyou', t('New For Your Copies'), list, { head: `<button type="button" class="btn sm" data-act="newforyou-clear">${esc(t('Clear'))}</button>` }) : ''; },
       ready: () => (ready.length >= 4 ? shelf('ready', t('Ready to Play'), ready, { see: true, note: t('The launcher sets these up for you. No extra steps.') }) : ''),
       updated: () => shelf('updated', t('Recently updated'), recentlyUpdated(games), { see: true, sub: (a) => esc(tf('Updated {when}', { when: ago(Date.parse(a.released) / 1000) })) }),
@@ -2360,7 +2386,7 @@ function pageHome() {
 // ---------- Home's order, from the website (admin: Launcher > Home page) ----------
 // The rows in their built-in order. '@app_home' is where the App Home Banner sat before the website
 // could move it; it's used only when the website's list hasn't come (yet, or ever).
-const HOME_ROWS = ['played', 'downloading', 'attention', 'updready', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
+const HOME_ROWS = ['played', 'recentviewed', 'downloading', 'attention', 'updready', 'favs', 'mytag', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
 // The website's list ({v: 1, items, hide}): undefined until asked, null when there isn't one, and then
 // Home keeps its built-in order. It's asked for at start, every 10 minutes, and when Home opens
 // (at most once a minute), so a change in the admin shows the next time a player opens Home.
@@ -2618,10 +2644,12 @@ function slideKick(a) {
   return `<span class="kick sl-kind"${k.kind ? ` data-kind="${esc(k.kind)}"` : ''}>${k.kind === 'playing' ? '<i class="sl-live" aria-hidden="true"></i>' : ''}<b>${esc(label)}</b>${k.fact ? ` · ${esc(k.fact)}` : ''}${a.downloads ? ` · ${esc(tf('{n} downloads', { n: fmtN(a.downloads) }))}` : ''}${a.origin ? ` · ${esc(originName(a.origin))}` : ''}</span>`;
 }
 function slider(feats) {
+  const cont = typeof continueApp === 'function' ? continueApp() : null;
+  const contBtn = cont ? `<div class="acts" style="position:absolute;z-index:2;top:76px;right:24px"><button type="button" class="btn main" data-act="open" data-id="${esc(cont.id)}">${esc(tf('Continue: {name}', { name: cont.name }))}</button></div>` : '';
   return `<section class="slider" id="slider" aria-roledescription="carousel" aria-label="${esc(t('Featured'))}">${feats.map((a, i) => `<div class="slide${i === S.slide ? ' on' : ''}" data-i="${i}" aria-hidden="${i !== S.slide}">${pic(a.hero || a.cover, 'bg')}
       <div class="sl-in">${slideKick(a)}${slideTitle(a)}${based(a)}${bannerInfo(a.id).text || a.blurb ? `<p>${esc(bannerInfo(a.id).text || a.blurb)}</p>` : ''}
         <div class="acts">${slideActs(a)}</div></div>
-      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details') + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}" tabindex="-1">${pic(thumbOf(a.cover))}${typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a) : ''}</button></div>`).join('')}
+      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details') + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}" tabindex="-1">${pic(thumbOf(a.cover))}${typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a) : ''}</button></div>`).join('')}${contBtn}
     ${feats.length > 1 ? `<div class="sl-ui">${feats.map((a, i) => `<button type="button" class="dot${i === S.slide ? ' on' : ''}" data-act="slide" data-i="${i}" aria-label="${esc(tf('Show {name}', { name: a.name }))}"></button>`).join('')}<span class="sl-pos" aria-hidden="true">${(S.slide || 0) + 1} / ${feats.length}</span></div>
     <div class="sl-arrows"><button type="button" data-act="slide-step" data-d="-1" aria-label="${esc(t('Previous'))}">${CHEV_L}</button><button type="button" data-act="slide-step" data-d="1" aria-label="${esc(t('Next'))}">${CHEV_R}</button></div>` : ''}</section>`;
 }
@@ -7438,6 +7466,7 @@ function go(view, arg, fromEl) {
   if (view === 'home') homeMaybe();
   if (view === 'saves' && window.loadSavesAll) window.loadSavesAll();
   if (view === S.view && arg === S.arg) { if (view === 'game' && S.nextTab) { S.tab = S.nextTab; S.nextTab = null; } return render(true); }
+  if (view === 'game') noteViewed(arg);
   // Another page: a menu of the one being left goes with it. Ctrl+F and "/" (Discover) and an
   // opened link change the page without the click that closes menus.
   closeMenu();
@@ -8975,7 +9004,6 @@ async function packInstalled(id, name, games, open) {
   const from = (S.packFrom || {})[id] || '';
   if (S.packFrom) delete S.packFrom[id];
   toast(tf('{name} is installed. Its {n} games are in your Library.', { name, n: games.length }));
-  if (from) await saveUi({ pack_from: Object.assign({}, (S.settings.ui || {}).pack_from, { [id]: from }) }, true);
   if (!from || !open || !S.easy.has(id)) return;
   await refreshState();
   // Asked here, not through loadSetup: the game's open page may be loading it already, and that

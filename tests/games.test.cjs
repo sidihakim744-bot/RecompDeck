@@ -369,19 +369,17 @@ test('in the versions menu, a version from a recomp of several says which and ho
   assert.match(tv, /packLine\(v\), S\.library\[v\.id\]/);
 });
 
-test('installing a recomp of several games doesn\'t put all of them in Jump back in', () => {
+test('Jump back in only lists games actually played, never ones just installed', () => {
   const c = ctx();
   install(c);
   c.ids = new Map([['cogbox', COG]]);
   vm.runInContext('addGameApps(ids); expandLib()', c);
   const jump = () => vm.runInContext('jumpRecs().map((g) => g.id).sort().join()', c);
-  // gow2 was played: it and the other recomp, not the unplayed games.
-  assert.equal(jump(), 'cogbox--gow2,other');
-  // None played yet: the one it was installed from, else its first.
+  // gow2 was played: it alone. The other recomp and the unplayed games stay out.
+  assert.equal(jump(), 'cogbox--gow2');
+  // Nothing played yet: the row is empty, not a first or installed-from game.
   c.S.library['cogbox--gow2'].last_played = 0;
-  assert.equal(jump(), 'cogbox--gow1,other');
-  c.S.settings.ui.pack_from = { cogbox: 'cogbox--gow3' };
-  assert.equal(jump(), 'cogbox--gow3,other');
+  assert.equal(jump(), '');
   // The Library itself still has every game.
   assert.equal(vm.runInContext('libRecs().length', c), 5);
 });
