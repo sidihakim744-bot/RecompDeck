@@ -274,7 +274,7 @@ pub fn unpause(id: &str) {
 }
 /// Where each paused download's part file is, so cancelling a paused one can throw it away.
 static PARTS: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
-fn kept(id: &str, part: &Path) {
+pub(crate) fn kept(id: &str, part: &Path) {
     let mut p = PARTS.lock().unwrap();
     p.retain(|(i, _)| i != id);
     p.push((id.to_string(), part.to_path_buf()));
@@ -283,11 +283,16 @@ fn kept(id: &str, part: &Path) {
 pub fn resumed(id: &str) {
     PARTS.lock().unwrap().retain(|(i, _)| i != id);
 }
-/// Throws away what a paused download had got (the player cancelled it instead of resuming).
+/// Throws away what a paused download had got (the player cancelled it instead of resuming):
+/// a part file, or a paused torrent's whole download folder.
 pub fn discard(id: &str) {
     let mut p = PARTS.lock().unwrap();
     for (_, f) in p.iter().filter(|(i, _)| i == id) {
-        let _ = std::fs::remove_file(f);
+        if f.is_dir() {
+            let _ = std::fs::remove_dir_all(f);
+        } else {
+            let _ = std::fs::remove_file(f);
+        }
     }
     p.retain(|(i, _)| i != id);
 }
@@ -394,14 +399,14 @@ pub fn dl_journal_save(dir: &Path, entries: &[DlEntry]) -> io::Result<()> {
     crate::secret::write_private(&path, &serde_json::to_vec_pretty(entries).unwrap_or_default())
 }
 
-fn dl_journal_upsert(dir: &Path, entry: &DlEntry) {
+pub(crate) fn dl_journal_upsert(dir: &Path, entry: &DlEntry) {
     let mut entries = dl_journal_load(dir);
     entries.retain(|x| x.id != entry.id);
     entries.push(entry.clone());
     let _ = dl_journal_save(dir, &entries);
 }
 
-fn dl_journal_remove(dir: &Path, id: &str) {
+pub(crate) fn dl_journal_remove(dir: &Path, id: &str) {
     let mut entries = dl_journal_load(dir);
     let n = entries.len();
     entries.retain(|x| x.id != id);
@@ -413,13 +418,15 @@ fn dl_journal_remove(dir: &Path, id: &str) {
 /// What a journal left behind still needs, against the part files on disk: an entry whose
 /// part is there and short of the whole file is resumed; the rest (part gone, empty, or
 /// already whole) are cleaned away silently. `size_of` is the part sizes, so the decision
-/// itself needs no disk.
+/// itself needs no disk. A torrent entry's part is its download *folder*, whose own size
+/// says nothing about how much of the torrent arrived, so there the folder being there at
+/// all is what resumes: asking again reuses the files it already has.
 pub fn dl_journal_plan(entries: &[DlEntry], size_of: &dyn Fn(&Path) -> Option<u64>) -> (Vec<DlEntry>, Vec<DlEntry>) {
     let mut resume = vec![];
     let mut clean = vec![];
     for e in entries {
         match size_of(&e.part_path) {
-            Some(n) if n > 0 && (e.total_bytes == 0 || n < e.total_bytes) => resume.push(e.clone()),
+            Some(n) if n > 0 && (e.bt_infohash.is_some() || e.total_bytes == 0 || n < e.total_bytes) => resume.push(e.clone()),
             _ => clean.push(e.clone()),
         }
     }
@@ -1104,6 +1111,31 @@ fn unpack_with(file: &Path, target: &Path, staging: &Path, strip_top: bool) -> R
     let _ = fs::remove_dir_all(staging);
     placed?.finish();
     Ok(staged.files)
+}
+
+/// Put a folder that is already on disk into `target` the way an unpacked release goes in:
+/// its links checked like an archive's, its AppImages unpacked on Linux, then its files
+/// moved in all at once (see `swap`, which leaves `target` as it was on any failure). The
+/// folder itself is the game's top folder, so its contents land at the top of `target` —
+/// the same strip-a-top-folder step `stage` gives an archive. Used for a torrent's own
+/// folder, downloaded whole into the downloads folder: moving (not copying) is right
+/// there, as staging for an archive is never the player's own copy. Returns the files it
+/// put there, relative to `target`.
+pub fn place_folder(folder: &Path, target: &Path, _staging: &Path) -> Result<Vec<PathBuf>, Error> {
+    if !folder.is_dir() {
+        return Err(Error::Msg("The download isn't a folder the launcher can install.".into()));
+    }
+    validate_links(folder, folder)?;
+    #[cfg(target_os = "linux")]
+    unpack_appimages(folder, _staging, false)?;
+    let mut files = vec![];
+    list(folder, folder, &mut files);
+    if files.is_empty() {
+        return Err(Error::Msg("The download has no file the launcher can install.".into()));
+    }
+    let placed = crate::swap::put_in_place(target, folder, &files, NOT_A_RELEASE, &[], &[]);
+    placed?.finish();
+    Ok(files)
 }
 
 /// A release unpacked in its staging folder, ready to go into the game's folder.
@@ -2477,6 +2509,41 @@ mod tests {
         assert_eq!(fs::read(target.join("saves/slot1.sav")).unwrap(), b"save");
         assert!(!target.join("old-only.dll").exists());
         assert!(!target.join(crate::swap::FOLDER).exists());
+    }
+
+    #[test]
+    fn a_folder_on_disk_goes_into_the_game_folder_at_its_top() {
+        // A torrent's folder, downloaded whole: its contents land at the game's top, the
+        // way an archive's one top folder is stripped, and the files move out of it.
+        let d = tmp("place-folder");
+        let folder = d.join("bt-abc/Game");
+        put(&folder.join("Game.exe"), 3);
+        put(&folder.join("data/assets.bin"), 4);
+        let target = d.join("lib/game");
+        let files = place_folder(&folder, &target, &d.join("staging")).unwrap();
+        assert_eq!(fs::read(target.join("Game.exe")).unwrap(), vec![7u8; 3]);
+        assert!(target.join("data/assets.bin").is_file());
+        assert!(!folder.join("Game.exe").exists());
+        assert_eq!(files.len(), 2);
+        assert!(!target.join(crate::swap::FOLDER).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_torrent_journal_entry_resumes_when_its_folder_is_there() {
+        // A torrent entry's part is a folder: the size a folder reports on disk says
+        // nothing about the torrent, so its presence alone resumes it, whole or not.
+        let mut bt = dl_entry("bt", "bt-abc", 100);
+        bt.kind = "source".into();
+        bt.bt_infohash = Some("abc".into());
+        bt.part_path = PathBuf::from("/lib/.downloads/bt-abc");
+        let entries = vec![bt];
+        let (resume, clean) = dl_journal_plan(&entries, &|_| Some(4096));
+        assert_eq!(resume.len(), 1);
+        assert!(clean.is_empty());
+        let (resume, clean) = dl_journal_plan(&entries, &|_| None);
+        assert!(resume.is_empty());
+        assert_eq!(clean.len(), 1);
     }
 
     #[test]

@@ -1,14 +1,17 @@
 //! BitTorrent downloads (magnet links and .torrent files) through librqbit.
 //!
-//! Nothing calls this yet: installs still download over HTTP only. This module is the isolated
-//! spike that proves metadata lookup and a download-only transfer before any of that is wired
-//! into install.rs. Everything librqbit is confined here, so no other module names one of its
-//! types; the public surface below speaks in our own types.
+//! The install pipeline (`install_from_source` in lib.rs) calls this when a torrent link has
+//! no configured debrid service to answer it, or that service failed: metadata first (the
+//! caller checks sizes against it before any byte lands), then the download into the
+//! caller's own folder. Everything librqbit is confined here, so no other module names one
+//! of its types; the public surface below speaks in our own types, and this module knows
+//! nothing about installing.
 //!
 //! The client never uploads: the session is built with librqbit's `disable-upload` enforcement
-//! on top of a 1 byte/s upload ratelimit, and it listens on no port. DHT is left off in the
-//! shared session (pointless to bootstrap one for code nobody calls yet); turning it on, and
-//! the trackers a magnet link carries, are decisions for the wiring that follows.
+//! on top of a 1 byte/s upload ratelimit, and it listens on no port. The shared session runs
+//! DHT, which a magnet link with no initial peers needs to find anyone to ask for its
+//! metadata; the tests build their own sessions with DHT off and a loopback peer instead
+//! (see `download_only_options`).
 
 use crate::{Error, Res};
 use librqbit::api::TorrentIdOrHash;
@@ -78,7 +81,9 @@ fn upload_floor() -> LimitsConfig {
     LimitsConfig { upload_bps: std::num::NonZeroU32::new(1), download_bps: None }
 }
 
-/// Options for the shared session: no listener, no DHT, no local discovery, no uploads.
+/// Options for a download-only session with no network discovery at all: no listener, no
+/// DHT, no local discovery, no uploads. The tests' leech sessions are built exactly like
+/// this and pointed at a loopback seeder as their only peer.
 fn download_only_options() -> SessionOptions {
     SessionOptions {
         dht: None,
@@ -90,6 +95,16 @@ fn download_only_options() -> SessionOptions {
     }
 }
 
+/// Options for the shared session every real download goes through: download-only like
+/// above, plus DHT on — a magnet link carries no peers of its own, and without DHT the
+/// launcher would have nobody to ask for its metadata. Still no listener (no incoming
+/// port) and no uploads.
+fn shared_options() -> SessionOptions {
+    let mut opts = download_only_options();
+    opts.dht = Some(Default::default());
+    opts
+}
+
 static SESSION: OnceLock<Arc<Session>> = OnceLock::new();
 
 /// The one session every download through this module shares, started on first use. Its
@@ -99,7 +114,7 @@ async fn session() -> Res<Arc<Session>> {
         return Ok(s.clone());
     }
     let folder = std::env::temp_dir().join("recompdeck-torrent");
-    let made = Session::new_with_opts(folder, download_only_options())
+    let made = Session::new_with_opts(folder, shared_options())
         .await
         .map_err(|e| Error::Msg(format!("Couldn't start torrent downloads: {e:#}")))?;
     // Two callers racing first use may each build a session; the loser is dropped unused.
@@ -249,6 +264,10 @@ async fn download_with(
     let handle = resp
         .into_handle()
         .ok_or_else(|| Error::Msg("Couldn't start that torrent.".into()))?;
+    // A torrent an earlier paused run left paused in this session transfers again from its
+    // files, but only once running: unpause it (a fresh torrent is already running, so
+    // this is a no-op there).
+    let _ = session.unpause(&handle).await;
 
     loop {
         if cancelled(cancel) {
@@ -317,6 +336,27 @@ pub async fn download(
     }
     let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false).await?;
     Ok(outcome.paths)
+}
+
+/// Whether a magnet link names only a v2 (BEP 52) torrent: it carries a `btmh` hash and no
+/// `btih` one. The session lookups below (`pause`, `resume`, `delete` by infohash) speak
+/// v1 ids only, so the install wiring refuses such a link as its own group instead of
+/// downloading something it then cannot pause or forget by name.
+pub fn v2_only_magnet(uri: &str) -> bool {
+    let low = uri.to_lowercase();
+    low.contains("urn:btmh:") && !low.contains("urn:btih:")
+}
+
+/// The downloads-folder name a torrent's files live under (`bt-{infohash}`). The infohash
+/// comes back from metadata, so it is checked to be one plain component of hex characters:
+/// a name built from it can then never point outside the downloads folder.
+pub fn download_dir_name(infohash: &str) -> Res<String> {
+    let plain = !infohash.is_empty() && infohash.chars().all(|c| c.is_ascii_hexdigit());
+    if plain {
+        Ok(format!("bt-{infohash}"))
+    } else {
+        Err(Error::Msg("That torrent's information couldn't be read.".into()))
+    }
 }
 
 /// A hex infohash as the id librqbit's session looks torrents up by. Gone through a magnet
@@ -584,5 +624,37 @@ mod tests {
         let err = r.unwrap_err();
         assert!(err.to_string().contains("Timed out"), "{err}");
         assert!(start.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn the_shared_session_runs_dht_but_the_test_sessions_do_not() {
+        // Real downloads need DHT to find peers for a magnet's metadata; the loopback tests
+        // seed and leech with DHT off, and neither session listens or uploads.
+        let shared = shared_options();
+        assert!(shared.dht.is_some());
+        assert!(shared.listen.is_none());
+        assert!(shared.disable_upload);
+        let test = download_only_options();
+        assert!(test.dht.is_none());
+        assert!(test.listen.is_none());
+        assert!(test.disable_upload);
+    }
+
+    #[test]
+    fn a_v2_only_magnet_is_named_without_a_network() {
+        let v2 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assert!(v2_only_magnet(&format!("magnet:?xt=urn:btmh:1220{v2}")));
+        assert!(!v2_only_magnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"));
+        // A hybrid magnet carries both hashes, so it is not v2-only.
+        assert!(!v2_only_magnet(&format!("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=urn:btmh:1220{v2}")));
+        assert!(!v2_only_magnet("https://example.org/game.torrent"));
+    }
+
+    #[test]
+    fn a_torrent_download_folder_name_is_one_plain_component() {
+        assert_eq!(download_dir_name("0123456789abcdef0123456789abcdef01234567").unwrap(), "bt-0123456789abcdef0123456789abcdef01234567");
+        for bad in ["", "../escape", "a/b", "not hex!"] {
+            assert!(download_dir_name(bad).is_err(), "{bad}");
+        }
     }
 }

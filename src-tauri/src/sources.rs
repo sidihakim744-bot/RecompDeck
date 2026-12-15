@@ -779,10 +779,10 @@ pub fn torrent_to_magnet(data: &[u8]) -> Option<String> {
     Some(magnet)
 }
 
-/// Download a `.torrent` file (bounded to 1 MiB: a torrent file is a few
-/// kilobytes of metadata, and a link answering with a whole game must not be
-/// read into memory to learn that) and read its magnet link out of it.
-async fn torrent_magnet_from_url(http: &reqwest::Client, uri: &str) -> Result<String, Error> {
+/// A `.torrent` file's bytes, bounded to 1 MiB: a torrent file is a few kilobytes of
+/// metadata, and a link answering with a whole game must not be read into memory to learn
+/// that.
+pub(crate) async fn torrent_bytes_from_url(http: &reqwest::Client, uri: &str) -> Result<Vec<u8>, Error> {
     let mut resp = http
         .get(uri)
         .timeout(Duration::from_secs(20))
@@ -799,6 +799,12 @@ async fn torrent_magnet_from_url(http: &reqwest::Client, uri: &str) -> Result<St
             return Err(Error::Msg("That .torrent file is too large to read.".into()));
         }
     }
+    Ok(data)
+}
+
+/// Download a `.torrent` file and read its magnet link out of it.
+async fn torrent_magnet_from_url(http: &reqwest::Client, uri: &str) -> Result<String, Error> {
+    let data = torrent_bytes_from_url(http, uri).await?;
     torrent_to_magnet(&data).ok_or_else(|| Error::Msg("Couldn't read that .torrent file: no magnet link could be found in it.".into()))
 }
 
@@ -971,25 +977,28 @@ fn download_all_sick(d: &Download, health: &HealthMap, now: u64) -> bool {
 }
 
 /// How usable one option is before sites or size are weighed: 0 has a group the launcher
-/// reads without a debrid key, 1 is debrid-only but a configured service takes it (the
-/// same "takes" test the installer uses), 2 is debrid-only with no service to unlock it.
+/// reads without a debrid key, 1 is downloadable without that key being the thing that
+/// makes it possible — a configured service takes it (the same "takes" test the installer
+/// uses), or the launcher downloads it itself as a torrent — 2 is debrid-only with no
+/// service to unlock it.
 fn download_tier(d: &Download, debrid_active: bool, hosters: &[String]) -> u8 {
     let groups = groups(d);
-    // Readable alone is exactly "not needs_debrid": neither a magnet nor a site only a
-    // debrid service reads. Spelled from classify here so this ranking and
-    // needs_debrid cannot drift apart on what those words mean.
+    // Readable alone is exactly "not needs_debrid" and not a torrent: neither a magnet or
+    // `.torrent` file (the launcher's own torrent download reads those) nor a site only a
+    // debrid service reads. Spelled from classify here so this ranking and needs_debrid
+    // cannot drift apart on what those words mean.
     let readable = groups.iter().any(|(_, uris)| {
-        uris.iter().any(|u| !matches!(classify(u), LinkKind::Magnet) && !debrid_only_host(u))
+        uris.iter().any(|u| !matches!(classify(u), LinkKind::Magnet | LinkKind::TorrentFile) && !debrid_only_host(u))
     });
     if readable {
         return 0;
     }
-    let takes = |u: &str| {
-        hosters.is_empty()
-            || hoster_in(hosters, u)
-            || matches!(classify(u), LinkKind::Magnet)
-            || debrid_only_host(u)
-    };
+    // A torrent is tier 1 with or without a service: the native torrent download needs no
+    // key, the same level as a copy a configured service can unlock.
+    if d.uris.iter().any(|u| matches!(classify(u), LinkKind::Magnet | LinkKind::TorrentFile)) {
+        return 1;
+    }
+    let takes = |u: &str| hosters.is_empty() || hoster_in(hosters, u) || debrid_only_host(u);
     if debrid_active && d.uris.iter().any(|u| takes(u)) {
         1
     } else {
@@ -1879,8 +1888,10 @@ fn debrid_only_host(uri: &str) -> bool {
 }
 
 /// Is this a site the launcher can't read by itself (so a debrid service is the only way)?
+/// A magnet or `.torrent` file is not one anymore: the launcher downloads torrents itself
+/// (see `torrent.rs`), so only the debrid-only hosts still need a service to be read at all.
 pub fn needs_debrid(uri: &str) -> bool {
-    matches!(classify(uri), LinkKind::Magnet) || debrid_only_host(uri)
+    debrid_only_host(uri)
 }
 
 /// Whether this link's page is one the launcher reads by itself (PixelDrain, MediaFire,
@@ -1905,6 +1916,12 @@ pub enum ResolveFirst {
 /// fallback when the first fails. `native_failed` drops the native attempt (a caller
 /// that already tried it and failed), leaving the debrid fallback on its own.
 pub fn resolve_order(uri: &str, debrid_active: bool, hosters: &[String], native_failed: bool) -> Vec<ResolveFirst> {
+    // A torrent link is not resolved to direct URLs natively: the installer downloads it
+    // itself (see `torrent.rs`) when no service answers, so the only resolver order a
+    // torrent has here is the service first, or nothing.
+    if matches!(classify(uri), LinkKind::Magnet | LinkKind::TorrentFile) {
+        return if debrid_active && !native_failed { vec![ResolveFirst::Debrid] } else { vec![] };
+    }
     let needs = needs_debrid(uri);
     let native_host = matches!(classify(uri), LinkKind::HostPage(_));
     let listed = !hosters.is_empty() && hoster_in(hosters, uri);
@@ -2378,8 +2395,12 @@ mod tests {
     }
 
     #[test]
-    fn a_site_only_a_debrid_service_reads_is_known() {
-        assert!(needs_debrid("magnet:?xt=urn:btih:abc"));
+    fn a_magnet_no_longer_needs_a_debrid_service_but_debrid_only_sites_do() {
+        // Intentional change since the launcher downloads torrents itself: a magnet (and a
+        // `.torrent` file) is no longer "needs debrid", while a site only a service reads
+        // still is.
+        assert!(!needs_debrid("magnet:?xt=urn:btih:abc"));
+        assert!(!needs_debrid("https://example.org/game.torrent"));
         assert!(needs_debrid("https://mega.nz/file/abc#k"));
         assert!(needs_debrid("https://1fichier.com/?abc"));
         assert!(!needs_debrid("https://pixeldrain.com/u/abc"));
@@ -2702,7 +2723,10 @@ mod tests {
 
     #[test]
     fn a_copy_needs_debrid_only_when_no_link_is_readable_alone() {
-        assert!(download_needs_debrid(&dl("mega", "", "", &["https://mega.nz/file/a", "magnet:?xt=urn:btih:x"])));
+        // A magnet is readable alone now (native torrent download), so it carries a copy
+        // past a debrid-only link; a copy with only debrid-only sites still needs one.
+        assert!(!download_needs_debrid(&dl("mega", "", "", &["https://mega.nz/file/a", "magnet:?xt=urn:btih:x"])));
+        assert!(download_needs_debrid(&dl("mega", "", "", &["https://mega.nz/file/a"])));
         assert!(!download_needs_debrid(&dl("native", "", "", &["https://pixeldrain.com/u/a"])));
         assert!(!download_needs_debrid(&dl("mixed", "", "", &["https://mega.nz/file/a", "https://gofile.io/d/b"])));
         let one_site = dl("parts", "", "", &["https://pixeldrain.com/u/a", "https://pixeldrain.com/u/b"]);
@@ -2727,6 +2751,16 @@ mod tests {
     fn resolve_order_puts_debrid_first_when_only_a_service_can_read_the_link() {
         assert_eq!(resolve_order("https://mega.nz/file/a", true, &["mega.nz".into()], false), vec![ResolveFirst::Debrid]);
         assert_eq!(resolve_order("magnet:?xt=urn:btih:abc", true, &[], false), vec![ResolveFirst::Debrid]);
+    }
+
+    #[test]
+    fn resolve_order_gives_a_torrent_link_only_the_debrid_step() {
+        // The native torrent download is the installer's own step, not a resolver: with a
+        // service the order is debrid alone, without one it is empty.
+        assert_eq!(resolve_order("magnet:?xt=urn:btih:abc", true, &[], false), vec![ResolveFirst::Debrid]);
+        assert_eq!(resolve_order("magnet:?xt=urn:btih:abc", false, &[], false), Vec::<ResolveFirst>::new());
+        assert_eq!(resolve_order("https://example.org/game.torrent", true, &[], false), vec![ResolveFirst::Debrid]);
+        assert_eq!(resolve_order("https://example.org/game.torrent", false, &[], false), Vec::<ResolveFirst>::new());
     }
 
     #[test]
@@ -2992,8 +3026,8 @@ mod tests {
             ("https://www.mediafire.com/file/a", false, false, true, false),
             ("https://www.mediafire.com/folder/abc/Game", false, false, true, false),
             ("https://gofile.io/d/abc", false, false, true, false),
-            ("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", true, false, false, true),
-            ("magnet:?dn=no-hash", true, false, false, true),
+            ("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", true, false, false, false),
+            ("magnet:?dn=no-hash", true, false, false, false),
             ("https://example.org/game.torrent", false, true, false, false),
             ("https://example.org/GAME.TORRENT?token=1", false, true, false, false),
             ("https://example.org/file.zip", false, false, false, false),
@@ -3020,8 +3054,19 @@ mod tests {
         assert_eq!(download_tier(&mega, true, &[]), 1);
         assert_eq!(download_tier(&mega, true, &["other.example".into()]), 1);
         let magnet = dl("magnet", "", "", &["magnet:?xt=urn:btih:abc"]);
-        assert_eq!(download_tier(&magnet, false, &[]), 2);
+        // Intentional change since the launcher downloads torrents itself: a magnet is
+        // tier 1 (the debrid-eligible level) with or without a service, never tier 2.
+        assert_eq!(download_tier(&magnet, false, &[]), 1);
         assert_eq!(download_tier(&magnet, true, &[]), 1);
+        let torrent_file = dl("torrent file", "", "", &["https://example.org/game.torrent"]);
+        assert_eq!(download_tier(&torrent_file, false, &[]), 1);
+    }
+
+    #[test]
+    fn ranking_puts_a_magnet_before_a_debrid_only_copy_with_no_key() {
+        let mega = dl("mega", "1 GB", "2026-01-01", &["https://mega.nz/file/a"]);
+        let magnet = dl("magnet", "1 GB", "2026-01-01", &["magnet:?xt=urn:btih:abc"]);
+        assert_eq!(rank_downloads_with_health(&[mega, magnet], false, &[], None), vec![1, 0]);
     }
 
     #[test]
@@ -3272,7 +3317,10 @@ mod tests {
             downloads,
         };
         let magnet = dl("m", "", "", &["magnet:?xt=urn:btih:da39a3ee5e6b4b0d3255bfef95601890afd80709"]);
-        assert_eq!(entry(&game(vec![magnet.clone()]))["needsDebrid"], json!(true));
+        // A magnet-only game no longer says needsDebrid: the launcher downloads it itself.
+        assert_eq!(entry(&game(vec![magnet.clone()]))["needsDebrid"], json!(false));
+        let mega = dl("mega", "", "", &["https://mega.nz/file/a"]);
+        assert_eq!(entry(&game(vec![mega]))["needsDebrid"], json!(true));
         let native = dl("n", "", "", &["https://pixeldrain.com/u/abc"]);
         assert_eq!(entry(&game(vec![magnet, native]))["needsDebrid"], json!(false));
         let mixed = dl("x", "", "", &["https://mega.nz/file/a", "https://pixeldrain.com/u/abc"]);
