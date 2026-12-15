@@ -193,7 +193,7 @@
     TV.w = W;
     root.style.setProperty('--k', k);
   }
-  addEventListener('resize', () => { fit(); if (TV.on && !TV.booting && !$('.tv-boot', root)) draw(true); });
+  addEventListener('resize', () => { fit(); if (TV.on && !TV.booting) draw(true); });
 
   // Names never wrap or get cut off: smaller first, then the short name, then a glide when focused.
   // Back to its full name at its own size. Writes only, and only what changed: a page fits all its
@@ -354,7 +354,16 @@
       const b = $('.tv-boot', root);
       if (!b || !TV.on) return;
       b.classList.add('out');
-      setTimeout(() => { if (!TV.on) return; fit(); TV.booting = false; TV.view = (S.settings.ui || {}).start_page === 'library' && Object.keys(S.library).length ? 'library' : (S.settings.ui || {}).start_page === 'discover' ? 'discover' : 'home'; TV.back = []; TV.enter = 'boot'; draw(); if (TV.pendingGo) { const [v, a] = TV.pendingGo; TV.pendingGo = null; window.tvGoto(v, a); } if (!S.settings.data_asked && S.settings.setup_done) setTimeout(() => window.tvAskData(), 700); }, 420);
+      setTimeout(() => {
+        if (!TV.on) return;
+        fit();
+        TV.booting = false;
+        TV.view = (S.settings.ui || {}).start_page === 'library' && Object.keys(S.library).length ? 'library' : (S.settings.ui || {}).start_page === 'discover' ? 'discover' : 'home'; TV.back = []; TV.enter = 'boot';
+        // The start-up picture goes whatever the first page does: left in (faded to nothing by
+        // .out), a first draw that failed left a black screen whose buttons all did nothing.
+        try { draw(); } finally { const stale = $('.tv-boot', root); if (stale) stale.remove(); }
+        if (TV.pendingGo) { const [v, a] = TV.pendingGo; TV.pendingGo = null; window.tvGoto(v, a); } if (!S.settings.data_asked && S.settings.setup_done) setTimeout(() => window.tvAskData(), 700);
+      }, 420);
     }, 3100);
   }
 
@@ -3703,7 +3712,9 @@
       dialogPad(dlg, name);
       return true;
     }
-    if ($('.tv-boot', root)) return true;
+    // Still starting up: presses wait for the first page (TV.booting, not the start-up picture's
+    // presence: a leftover picture after a failed first draw must not swallow every button).
+    if (TV.booting && $('.tv-boot', root)) return true;
     if (TV.shot != null && $('.tv-viewer', root)) { shotAct(name); return true; }
     // Just after picking from a sheet, the page under it is changing: a press then is the same
     // press bouncing, not a new one.
@@ -3773,7 +3784,7 @@
     if (window.bindPad && b !== 'menu-hold' && window.bindPad(b, kind || S.padKind)) return;
     if (kind && kind !== S.padKind) {
       S.padKind = kind;
-      if (TV.on && !$('.tv-boot', root)) draw(true); // the button icons follow the controller
+      if (TV.on && !TV.booting) draw(true); // the button icons follow the controller
     }
     const pb = !TV.on && phoneBp();
     if (pb && pb.on()) return void pb.pad(b, kind);
@@ -4042,7 +4053,7 @@
 
   // Keep the pages current while things happen elsewhere.
   let redraw = 0;
-  const soon = () => { if (!TV.on || TV.booting || $('.tv-boot', root)) return; clearTimeout(redraw); redraw = setTimeout(() => draw(true), 120); };
+  const soon = () => { if (!TV.on || TV.booting) return; clearTimeout(redraw); redraw = setTimeout(() => draw(true), 120); };
   window.tvSoon = soon;
   onInstall(({ payload: p }) => { if (['done', 'error', 'cancelled', 'prepare', 'queued', 'unpack', 'clone', 'verify', 'installing', 'backup'].includes(p.phase) || (p.phase === 'download' && !TV.dl[p.id])) { TV.dl[p.id] = p.phase === 'download'; setTimeout(soon, 300); } });
   // A logo that doesn't load becomes the name, sized to fit.
