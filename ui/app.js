@@ -1417,6 +1417,42 @@ function stateNote(a) {
   return ps && ps.kind !== 'quiet' && ps.kind !== 'complete' ? `<div class="gp-note ${ps.kind}" role="note"><b>${STATE_ICON[ps.kind] || ''}${esc(t(STATE_PILL[ps.kind]))}</b><span dir="auto">${esc(ps.note)}</span></div>` : '';
 }
 
+// Whether a cover says the original game is in the player's sources: the core's
+// source_twins map (S.twinsMap, loaded by refreshTwinsMap), or null when it hasn't
+// loaded or failed — then no cover says anything, never a guessed "Unavailable".
+// Only a recomp that needs its original gets a badge: a source game, a Coming Soon
+// one, one already in the Library (its state pills say so), one whose entry says no
+// original is needed (requires_original_game === false), and one with no original
+// named and no such declaration (nothing says it needs a copy) stay bare. a.game is
+// the catalogue's "Based on" name, the same field the matching reads, and an
+// explicit requires_original_game === true stands on its own.
+function twinsBadgeOf(a) {
+  const map = S.twinsMap;
+  if (!a || !map) return null;
+  if (a.source || a.soon || S.library[a.id]) return null;
+  if (a.requires_original_game === false) return null;
+  if (a.requires_original_game !== true && !a.game) return null;
+  const hit = map[a.id] || map[typeof parentId === 'function' ? parentId(a.id) : a.id];
+  return hit ? { have: true, con: hit.console || null } : { have: false };
+}
+// The cover chip: an amber square and the copy's console dot when a compatible copy
+// is in the sources, a quiet outline saying so when none is. Bottom-left, like the
+// Easy Setup badge (see poster).
+function twinsBadgeHtml(a, above) {
+  const b = twinsBadgeOf(a);
+  if (!b) return '';
+  const up = above ? ' above' : '';
+  if (!b.have) return `<span class="badge bl twin miss${up}"><span>${esc(t('Unavailable'))}</span></span>`;
+  const dot = b.con ? `<span class="tw-dot" style="--c:${CONSOLE_COLORS[b.con] || CONSOLE_COLORS.other}" aria-hidden="true"></span>` : '';
+  return `<span class="badge bl twin have${up}"><i class="tw-sq" aria-hidden="true"></i>${dot}<span>${esc(t('Available'))}</span></span>`;
+}
+// What a screen reader hears after the game's name on its cover's button.
+function twinsAriaSuffix(a) {
+  const b = twinsBadgeOf(a);
+  if (!b) return '';
+  return b.have ? `, ${t('Original game available')}` : `, ${t('No Original in Your Sources')}`;
+}
+
 function poster(a, mine, inst, wide, w, rank, move) {
   const st = status(a), job = S.jobs[a.id];
   const own = !S.library[a.id] && S.owned[a.id];
@@ -1440,6 +1476,11 @@ function poster(a, mine, inst, wide, w, rank, move) {
   // and its install button, and Easy Setup shrinks to its icon, so nothing overlaps on small posters.
   const easy = S.library[a.id] && needsSetup(a) && !a.soon && !setupDone(a.id) ? (vg ? '' : `<span class="badge easy setupreq">${WRENCH.replace(/18/g, '13')}${esc(t('Setup Required'))}</span>`)
     : !S.library[a.id] && easyTag(a) ? (vg ? `<span class="badge easy ico" title="${esc(t('Easy Setup'))}" aria-label="${esc(t('Easy Setup'))}">${DISC_S}</span>` : `<span class="badge easy">${DISC_S}${esc(t('Easy Setup'))}</span>`) : '';
+  // The original game in the player's sources, said on the cover so the lists answer
+  // without opening the page: bottom-left like Easy Setup, so it sits above that badge
+  // when both are there, and gives way to the progress bar while a download runs (the
+  // bar crosses the whole bottom edge). A chart's covers show only the rank (see rk).
+  const twin = rank || prog ? '' : typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a, !!easy) : '';
   const vers = vg ? `<span class="badge vers" title="${esc(tn(vg.list.length, '1 version', '{n} versions'))}">${LAYERS}${fmtNum(vg.list.length)}</span>`
     : inst > 1 && !prog ? `<span class="badge tl" title="${esc(tn(inst, '1 installed', '{n} installed'))}">${LAYERS}${esc(tn(inst, '1 installed', '{n} installed'))}</span>` : '';
   // Only two feature flags on a card: Easy Setup and the versions count (icons when both). Great
@@ -1455,9 +1496,9 @@ function poster(a, mine, inst, wide, w, rank, move) {
     // A wide tile: the game's art, blurred and darkened, with its logo in the middle (its name
     // when there's no logo).
     const art = a.hero || a.cover, logo = a.logo;
-    return `<div class="poster wide${lb ? ' local' : ''}"><span class="ph"></span>${art ? `<img class="wbg" src="${esc(media(thumbOf(art)))}" alt="" loading="lazy" decoding="async">` : ''}<span class="wshade"></span>${logo ? `<img class="wlogo" src="${esc(media(logo))}" alt="${esc(a.name)}" loading="lazy" decoding="async">` : `<span class="wname">${esc(a.name)}</span>`}${lb || badge}${prog ? prog : easy}${vers}${fav}</div>`;
+    return `<div class="poster wide${lb ? ' local' : ''}"><span class="ph"></span>${art ? `<img class="wbg" src="${esc(media(thumbOf(art)))}" alt="" loading="lazy" decoding="async">` : ''}<span class="wshade"></span>${logo ? `<img class="wlogo" src="${esc(media(logo))}" alt="${esc(a.name)}" loading="lazy" decoding="async">` : `<span class="wname">${esc(a.name)}</span>`}${lb || badge}${prog ? prog : easy}${twin}${vers}${fav}</div>`;
   }
-  return `<div class="poster${lb ? ' local' : ''}${coverLabelPush(a)}"><span class="ph">${esc(a.name)}</span>${pic(thumbOf(a.cover, Math.max(w || 0, tileThumb())), '', 'loading="lazy"')}${coverLabel(a)}${rk}${down(lb || badge)}${prog ? prog : rank ? '' : easy}${rank ? (prog ? '' : move || '') : down(vers)}${fav}</div>`;
+  return `<div class="poster${lb ? ' local' : ''}${coverLabelPush(a)}"><span class="ph">${esc(a.name)}</span>${pic(thumbOf(a.cover, Math.max(w || 0, tileThumb())), '', 'loading="lazy"')}${coverLabel(a)}${rk}${down(lb || badge)}${prog ? prog : rank ? '' : easy}${twin}${rank ? (prog ? '' : move || '') : down(vers)}${fav}</div>`;
 }
 
 // The line under one game of a recomp's tile: its setup still to do, that it's picked in the
@@ -1501,7 +1542,7 @@ function tile(a, opts = {}) {
   // With the setting on every tile keeps the line, empty when there's no version, so names in a row stay level.
   const ver = opts.ver != null ? `<span class="s tver"><span>${opts.ver ? esc(verText(opts.ver)) : '&nbsp;'}</span></span>` : '';
   return `<div class="tile${opts.on ? ' on' : ''}" data-id="${esc(a.id)}">
-    <button type="button" class="tile-b" data-act="${opts.act || 'open'}" data-id="${esc(a.id)}" aria-label="${esc(a.name)}">${poster(a, opts.mine, opts.inst, opts.wide, opts.w, opts.rank, opts.move)}${vt ? '<span class="trow">' : ''}<span class="t"${shortName(a.name) !== a.name ? ` data-short="${esc(shortName(a.name))}" data-full="${esc(a.name)}"` : ''} title="${esc(a.name)}">${esc(a.name)}</span>${vt ? `${TICK(15)}</span>` : ''}${ver}<span class="s">${sub}${opts.wide ? '' : osMarks(a)}</span></button>
+    <button type="button" class="tile-b" data-act="${opts.act || 'open'}" data-id="${esc(a.id)}" aria-label="${esc(a.name + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}">${poster(a, opts.mine, opts.inst, opts.wide, opts.w, opts.rank, opts.move)}${vt ? '<span class="trow">' : ''}<span class="t"${shortName(a.name) !== a.name ? ` data-short="${esc(shortName(a.name))}" data-full="${esc(a.name)}"` : ''} title="${esc(a.name)}">${esc(a.name)}</span>${vt ? `${TICK(15)}</span>` : ''}${ver}<span class="s">${sub}${opts.wide ? '' : osMarks(a)}</span></button>
     ${quick ? `<span class="qpw"><button type="button" class="qp" data-act="${S.running.has(a.id) ? 'resume' : 'play'}" data-id="${esc(a.id)}" aria-label="${esc(tf('Play {name}', { name: a.name }))}" title="${esc(t('Play'))}">${PLAY}</button></span>` : ''}${qadd ? `<span class="qpw"><button type="button" class="qp${qsaved ? '' : ' add'}" data-act="${qsaved ? 'install' : 'addlib'}" data-id="${esc(a.id)}" aria-label="${esc(qsaved ? tf('Install {name}', { name: a.name }) : tf('Add {name} to your Library', { name: a.name }))}" title="${esc(qsaved ? t('Install') : t('Add to Library'))}">${qsaved ? DOWN : PLUS}</button></span>` : ''}</div>`;
 }
 
@@ -2557,7 +2598,7 @@ function slider(feats) {
   return `<section class="slider" id="slider" aria-roledescription="carousel" aria-label="${esc(t('Featured'))}">${feats.map((a, i) => `<div class="slide${i === S.slide ? ' on' : ''}" data-i="${i}" aria-hidden="${i !== S.slide}">${pic(a.hero || a.cover, 'bg')}
       <div class="sl-in">${slideKick(a)}${slideTitle(a)}${based(a)}${bannerInfo(a.id).text || a.blurb ? `<p>${esc(bannerInfo(a.id).text || a.blurb)}</p>` : ''}
         <div class="acts">${slideActs(a)}</div></div>
-      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details'))}" tabindex="-1">${pic(thumbOf(a.cover))}</button></div>`).join('')}
+      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details') + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}" tabindex="-1">${pic(thumbOf(a.cover))}${typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a) : ''}</button></div>`).join('')}
     ${feats.length > 1 ? `<div class="sl-ui">${feats.map((a, i) => `<button type="button" class="dot${i === S.slide ? ' on' : ''}" data-act="slide" data-i="${i}" aria-label="${esc(tf('Show {name}', { name: a.name }))}"></button>`).join('')}<span class="sl-pos" aria-hidden="true">${(S.slide || 0) + 1} / ${feats.length}</span></div>
     <div class="sl-arrows"><button type="button" data-act="slide-step" data-d="-1" aria-label="${esc(t('Previous'))}">${CHEV_L}</button><button type="button" data-act="slide-step" data-d="1" aria-label="${esc(t('Next'))}">${CHEV_R}</button></div>` : ''}</section>`;
 }

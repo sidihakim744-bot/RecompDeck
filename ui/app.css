@@ -3146,6 +3146,15 @@ body.light .badge.rank{background:#fff;color:#0C1420}body.light .badge.rank.top{
 .badge.tmove.up{color:#5fe3a1}.badge.tmove.down{color:#ff8a80}.badge.tmove.same{color:#7f8ca0}
 .badge.tmove.new,.badge.tmove.re{text-transform:uppercase;font-size:10px;letter-spacing:.06em}
 .badge.tmove.new{color:var(--cyan)}.badge.tmove.re{color:#cdb8ff}
+/* Original game in the player's sources, on the cover (Available / Unavailable):
+   bottom-left like Easy Setup, above it when both are there. Flat warm-ink plates,
+   an amber square and the copy's console dot; the missing one is outline only. */
+.badge.bl.twin{left:9px;bottom:9px;height:24px;padding:0 9px;gap:6px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+.badge.bl.twin.above{bottom:44px}
+.badge.bl.twin.have{background:rgba(12,10,8,.82);border:1px solid rgba(232,184,75,.55);color:var(--ink);backdrop-filter:blur(6px)}
+.badge.bl.twin.miss{background:rgba(12,10,8,.62);border:1px solid rgba(243,234,211,.28);color:rgba(243,234,211,.72);backdrop-filter:blur(6px)}
+.badge.bl.twin .tw-sq{flex:none;width:8px;height:8px;border-radius:2px;background:var(--cyan)}
+.badge.bl.twin .tw-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c,#a7b3c4)}
 .bydev{display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bydev .vtick{flex:none;color:var(--cyan);margin:0}
 .trend-wait .viewport{overflow:hidden}
