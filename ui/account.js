@@ -995,14 +995,19 @@ window.cloudAllChoices = cloudAllChoices;
 // Newer, and their `lines`), not buttons under the text. Big Picture's sheet is the same either way.
 // `tvHead`: text for Big Picture's sheet over its choices (escaped already, its title included);
 // without it the sheet shows the title alone.
+// A button may carry `badge`+`con` (its console, a square badge on its card or sheet row),
+// and a `{head, con}` entry is a group head between the cards, not a choice: it takes no
+// `data-x` here and tvAsk does not count it in the index it answers with.
 async function ask(title, text, buttons, cards, tvHead) {
   if (inTV() && window.tvAsk) {
     // A button marked last (one that changes things for good) goes to the end of the list, away from the first focus.
     const list = buttons.filter((b) => !b.last).concat(buttons.filter((b) => b.last));
-    const i = await window.tvAsk(title, list.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon })), tvHead);
-    return i == null || i < 0 ? null : list[i].v;
+    const pickable = list.filter((b) => !b.head);
+    const i = await window.tvAsk(title, list.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon, badge: b.badge, con: b.con, head: b.head })), tvHead);
+    return i == null || i < 0 ? null : pickable[i].v;
   }
-  const card = (b, i) => `<button type="button" class="pick-card pick-btn" data-x="b${i}"><b>${esc(b.label)}${b.tag ? ` <em class="pick-newer">${esc(b.tag)}</em>` : ''}</b>${(b.lines || []).map((l) => `<span>${esc(l)}</span>`).join('')}</button>`;
+  const conBadge = (name, con) => `<span class="src-con${con ? '' : ' none'}"${con ? ` style="--con:${esc(con)}"` : ''}><i aria-hidden="true"></i>${esc(name)}</span>`;
+  const card = (b, i) => b.head ? `<div class="pick-head">${conBadge(b.head, b.con)}</div>` : `<button type="button" class="pick-card pick-btn" data-x="b${i}">${b.badge ? conBadge(b.badge, b.con) : ''}<b>${esc(b.label)}${b.tag ? ` <em class="pick-newer">${esc(b.tag)}</em>` : ''}</b>${(b.lines || []).map((l) => `<span>${esc(l)}</span>`).join('')}</button>`;
   const button = (b, i) => `<button type="button" class="btn${b.main ? ' main' : ''}${b.bad ? ' bad' : ''}" data-x="b${i}">${esc(b.label)}</button>`;
   const choices = cards ? `<div class="pick-two">${buttons.map(card).join('')}</div>` : `<div class="acts ${buttons.length === 3 ? 'grid3' : 'grid2'}">${buttons.map(button).join('')}</div>`;
   return new Promise((res) => {

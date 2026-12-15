@@ -1333,3 +1333,13 @@ body.light .tv-sheet-in{background:var(--noise),#F7F2E7}
   .tv-sheet-in,.tv-viewer img,.tv-hero.swap>*,.tv-chip-pill{animation:none!important;transition:none!important}
   .tv-stage[class*=tvx-]>.tv-region,.tv-stage[class*=tvx-] .tv-row>*,.tv-stage[class*=tvx-] .tv-grid>*,.tv-stage[class*=tvx-] .tv-list>*{animation:none!important}
 }
+
+/* Archive system, part 9 (the source-copy chooser): the console badge opens each sheet row
+   at couch size, in the desktop note's square-chip language, and a group head is that badge
+   on its own line over its copies. Heads are plain rows: never focused, never hovered. */
+.tv-con{align-self:flex-start;padding:5px 12px;border-color:rgba(var(--tvinkrgb,243,234,211),.3);background:rgba(var(--tvinkrgb,243,234,211),.07);font-size:16px;color:var(--tvink,#F3EAD3)}
+.tv-con i{width:10px;height:10px;background:var(--con,var(--tvdim,#ABA08E))}
+.tv-con.none{color:var(--tvmuted,#B3A996)}
+.tv-con.none i{background:transparent;border:1px solid var(--tvdim,#ABA08E)}
+.tv-sh-head{display:flex;align-items:center;gap:14px;margin:12px 0 0}
+.tv-sh-head::after{content:"";flex:1;height:1px;background:rgba(var(--tvinkrgb,243,234,211),.14)}

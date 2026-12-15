@@ -4427,7 +4427,7 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 .src-body{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
 .src-kick{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .src-kick::before{content:"";flex:none;width:8px;height:8px;background:var(--cyan)}
-.src-more{padding:1px 6px;border:1px solid var(--line2);border-radius:var(--r-xs);background:var(--fill2);font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
+.src-note .src-more{padding:1px 6px;border:1px solid var(--line2);border-radius:var(--r-xs);background:var(--fill2);font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
 .src-line{display:flex;align-items:center;gap:10px;min-width:0}
 .src-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:Archivo,Figtree,sans-serif;font-stretch:106%;font-size:16px;font-weight:750;letter-spacing:-.01em;color:var(--ink)}
 /* The console badge: a colour square and the console's name, flat and square-cornered. A
@@ -4438,7 +4438,7 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 .src-con.none i{background:transparent;border:1px solid var(--dim)}
 /* Chooser cards (ask, account.js): the badge opens the card, the facts stay under the name. */
 .pick-card{border-radius:var(--r-l);border-color:var(--line2)}
-.pick-card .src-con{align-self:flex-start}
+.pick-card .src-con{align-self:flex-start;color:var(--ink);font-size:12px}
 .pick-head{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:10px 0 0}
 .pick-head:first-child{margin-top:0}
 .pick-head::after{content:"";flex:1;height:1px;background:var(--line2)}

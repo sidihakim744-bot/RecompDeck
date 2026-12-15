@@ -9020,7 +9020,7 @@ async function downloadGame(id) {
     return startInstall(recompId);
   }
   const sub0 = t('Original game available');
-  const buttons = rows.map((r, i) => {
+  const copies = rows.map((r, i) => {
     const x = r.x, best = r.best, parts = [];
     if (x.source) parts.push(x.source);
     parts.push(`${x.score || 0}/100`);
@@ -9035,10 +9035,26 @@ async function downloadGame(id) {
       if (best.needsDebrid === true || x.needsDebrid === true) parts.push(t('Needs Debrid'));
     }
     const line = parts.filter(Boolean).join(' · ');
+    const con = srcConsoleBadge(x.console);
     // The core marks one recommended download inside each copy; the badge goes on the first
     // candidate (the core's best name match, which starts focused) rather than on every row.
-    return { label: x.name, sub: line, lines: line ? [line] : [], tag: i === 0 && best && best.recommended ? t('Recommended') : '', v: { copy: x.id }, main: i === 0, focus: i === 0 };
+    return { key: x.console || '', b: { label: x.name, sub: line, lines: line ? [line] : [], tag: i === 0 && best && best.recommended ? t('Recommended') : '', badge: con.name, con: con.con, v: { copy: x.id }, main: i === 0, focus: i === 0 } };
   });
+  // Copies grouped by console, in the order each console first appears in the core's order:
+  // the core order (score, then name) still rules inside each group, and copies whose title
+  // names no console form their own group under the neutral badge word. One console only:
+  // no group heads, the lines stand as they did.
+  const groups = [];
+  for (const c of copies) {
+    let g = groups.find((g) => g.key === c.key);
+    if (!g) { g = { key: c.key, items: [] }; groups.push(g); }
+    g.items.push(c.b);
+  }
+  const buttons = [];
+  for (const g of groups) {
+    if (groups.length > 1) buttons.push({ head: srcConsoleName(g.key), con: srcConsoleBadge(g.key).con });
+    buttons.push(...g.items);
+  }
   buttons.push({ label: t('Without the Original Game'), sub: '', lines: [], v: { solo: true }, icon: 'down' });
   buttons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
   const tvHead = `<h3>${esc(a.name)}</h3><p class="tv-sreq-p">${esc(sub0)}</p>`;

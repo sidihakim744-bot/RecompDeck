@@ -21,6 +21,8 @@ function sourceContext(hits, picked, recomp = { id: 'recomp', name: "Hell's Gate
   const c = context({
     byId: (id) => (id === recomp.id ? recomp : null),
     parentId: (id) => id,
+    originName: (code) => ({ genesis: 'Genesis', ps2: 'PlayStation 2' }[code] || code || ''),
+    CONSOLE_COLORS: { genesis: '#1f6fd1', ps2: '#3d7dd8' },
     fmtB: String,
     invoke: async (cmd, args) => {
       calls.invoke.push({ cmd, args });
@@ -40,7 +42,7 @@ function sourceContext(hits, picked, recomp = { id: 'recomp', name: "Hell's Gate
     startInstall: async (id) => { calls.installs.push(id); },
     toast: (text, bad) => { calls.toasts.push({ text, bad }); },
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('sourceCandidates') + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
   return { c, calls };
 }
 
@@ -105,12 +107,69 @@ test('a chooser row shows the core copy facts: source, score, sites, hosts, size
   await c.downloadGame('recomp');
   const first = calls.ask[0].buttons[0];
   assert.equal(first.tag, 'Recommended');
+  assert.equal(first.badge, 'Console Not Specified');
+  assert.equal(first.con, '');
   assert.match(first.sub, /One/);
   assert.match(first.sub, /90\/100/);
   assert.match(first.sub, /2 sites/);
   assert.match(first.sub, /x\.example/);
   assert.match(first.sub, /700 MB/);
   assert.match(first.sub, /Needs Debrid/);
+});
+
+test('chooser rows carry their console badge and group under their console heads', async () => {
+  const hits = [
+    { id: 'a', name: 'Alpha Genesis', source: 'One', score: 100, console: 'genesis' },
+    { id: 'b', name: 'Alpha PS2', source: 'Two', score: 90, console: 'ps2' },
+    { id: 'c', name: 'Alpha Genesis Alt', source: 'Three', score: 80, console: 'genesis' },
+  ];
+  const { c, calls } = sourceContext(hits, (buttons) => buttons.find((b) => b.v && b.v.copy === 'c').v);
+  await c.downloadGame('recomp');
+  const buttons = calls.ask[0].buttons;
+  // Core order inside each console, consoles in first-appearance order: a, c, then b.
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons.map((b) => b.head || b.label))), ['Genesis', 'Alpha Genesis', 'Alpha Genesis Alt', 'PlayStation 2', 'Alpha PS2', 'Without the Original Game', 'Cancel']);
+  assert.equal(buttons[0].con, '#1f6fd1');
+  assert.equal(buttons[3].con, '#3d7dd8');
+  assert.equal(buttons[1].badge, 'Genesis');
+  assert.equal(buttons[1].con, '#1f6fd1');
+  assert.equal(buttons[2].badge, 'Genesis');
+  assert.equal(buttons[4].badge, 'PlayStation 2');
+  assert.equal(buttons[4].con, '#3d7dd8');
+  // The core's recommended copy keeps its tag on its own row, wherever grouping puts it.
+  assert.equal(buttons[1].tag, 'Recommended');
+  assert.equal(buttons[2].tag, '');
+  assert.equal(buttons[4].tag, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons[5].v)), { solo: true });
+  assert.equal(buttons[6].v, null);
+  assert.deepEqual(calls.started, [['c', 'recomp']]);
+});
+
+test('a copy with no console forms its own group under the neutral badge word', async () => {
+  const hits = [
+    { id: 'a', name: 'Alpha PS2', source: 'One', score: 100, console: 'ps2' },
+    { id: 'b', name: 'Alpha Plain', source: 'Two', score: 90, console: null },
+    { id: 'c', name: 'Alpha Genesis', source: 'Three', score: 80, console: 'genesis' },
+  ];
+  const { c, calls } = sourceContext(hits, null);
+  await c.downloadGame('recomp');
+  const buttons = calls.ask[0].buttons;
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons.filter((b) => b.head).map((b) => [b.head, b.con]))), [['PlayStation 2', '#3d7dd8'], ['Console Not Specified', ''], ['Genesis', '#1f6fd1']]);
+  const plain = buttons.find((b) => b.label === 'Alpha Plain');
+  assert.equal(plain.badge, 'Console Not Specified');
+  assert.equal(plain.con, '');
+});
+
+test('a single console in the chooser shows badges but no group heads', async () => {
+  const hits = [
+    { id: 'a', name: 'Alpha Genesis', source: 'One', score: 100, console: 'genesis' },
+    { id: 'b', name: 'Alpha Genesis Alt', source: 'Two', score: 90, console: 'genesis' },
+  ];
+  const { c, calls } = sourceContext(hits, null);
+  await c.downloadGame('recomp');
+  const buttons = calls.ask[0].buttons;
+  assert.equal(buttons.length, hits.length + 2);
+  assert.ok(buttons.every((b) => !b.head));
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons.slice(0, 2).map((b) => b.badge))), ['Genesis', 'Genesis']);
 });
 
 test('an options fetch that fails shows the basic candidate instead of crashing', async () => {

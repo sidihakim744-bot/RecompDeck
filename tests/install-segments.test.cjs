@@ -156,6 +156,8 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
     t, tf, esc, fmtB: String,
     parentId: (id) => id,
     byId: (id) => (id === 'recomp-1' ? { id: 'recomp-1', name: 'X Recomp' } : null),
+    originName: (code) => code || '',
+    CONSOLE_COLORS: {},
     invoke: async (cmd) => {
       if (cmd === 'source_candidates') return hits;
       if (cmd === 'source_options') return [{ index: 0, sites: 1, recommended: true, hosts: [{ host: 'h.example' }] }];
@@ -166,7 +168,7 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
   await c.downloadGame('recomp-1');
   assert.equal(calls.ask, 1);
   assert.deepEqual(calls.started, [['src-1', 'recomp-1']]);
