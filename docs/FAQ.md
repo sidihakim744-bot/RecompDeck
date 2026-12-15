@@ -64,6 +64,10 @@ On the game's **Manage** tab, under **Launch options**. Text you type there is a
 
 To set environment variables too, write them before `%command%`, the way Steam does: `PROTON_LOG=1 MY_GAME_DATA="D:\My Games\data" %command% --fullscreen`. Everything before `%command%` has to be `NAME=value`; everything after it is passed to the game. Names starting with `RECOMPDECK` are the launcher's own and can't be set. Desktop shortcuts can't carry variables, so a game with variables in its launch options starts through the launcher.
 
+## How do I mark a game as finished, or one to play later?
+
+On a game's menu (right-click its cover, or its **…** button), **Status** holds Playing, Finished, Backlog or None. The Library filters by status with a chip, shows the status on the game's tile and page, and your own tags (from the Manage tab) are chips there too — click one and the Library shows only those games. Home gets one row for your most used tag. A status stays on this PC: it isn't part of the account library sync.
+
 ## How should I organise my ROMs?
 
 Any way you like. The launcher reads what each file is from the file itself, wherever it's kept, so you can keep your games on several disks and add each folder in **Settings → Games and folders**, under **Where do you keep your ROMs?**

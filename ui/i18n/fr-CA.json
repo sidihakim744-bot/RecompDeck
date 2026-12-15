@@ -1,5 +1,10 @@
 {
  "What's In It": "Ce qu'il contient",
+ "Status": "Statut",
+ "Backlog": "À jouer",
+ "Status set to {status}.": "Statut défini : {status}.",
+ "From your tags: {tag}": "De vos étiquettes : {tag}",
+ "That isn't a status a game can have.": "Ce statut n'existe pas pour un jeu.",
  "Only": "Uniquement",
  "Taking longer than expected": "Ça prend plus de temps que prévu",
  "1 more game has no saves yet. Play it once and its saves show up here.": "1 autre jeu n'a pas encore de sauvegardes. Lancez-le une fois et ses sauvegardes apparaîtront ici.",

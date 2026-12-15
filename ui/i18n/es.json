@@ -1,5 +1,10 @@
 {
  "What's In It": "Qué incluye",
+ "Status": "Status",
+ "Backlog": "Backlog",
+ "Status set to {status}.": "Status set to {status}.",
+ "From your tags: {tag}": "From your tags: {tag}",
+ "That isn't a status a game can have.": "That isn't a status a game can have.",
  "Only": "Solo",
  "Taking longer than expected": "Está tardando más de lo previsto",
  "Players": "Jugadores",

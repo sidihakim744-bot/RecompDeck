@@ -113,6 +113,44 @@ function removeGameTag(list, tag) {
 }
 // A search word that matches one of your tags finds the game too, spelled the way search spells things.
 function gameTagMatch(tags, q) { return !!q && sMatch(normGameTags(tags).join(' '), q); }
+// Your own tags across the Library, most used first: the Library's tag chips and Home's one tag row
+// both read this, so the two never disagree about which tag is used most.
+function myTagsUsed() {
+  const all = ((S.settings && S.settings.ui) || {}).game_tags || {};
+  const counts = new Map();
+  for (const id of Object.keys(all)) {
+    for (const tg of normGameTags(all[id])) {
+      const k = tg.toLowerCase();
+      const cur = counts.get(k) || { tag: tg, n: 0 };
+      cur.n++;
+      counts.set(k, cur);
+    }
+  }
+  return [...counts.values()].sort((x, y) => y.n - x.n || x.tag.localeCompare(y.tag));
+}
+function hasMyTag(id, tag) {
+  const want = String(tag || '').trim().toLowerCase();
+  if (!want) return false;
+  const own = (x) => gameTagsOf(x).some((tg) => tg.toLowerCase() === want);
+  return own(id) || (!!id && typeof parentId === 'function' && parentId(id) !== id && own(parentId(id)));
+}
+// Where a game stands for you (its menu's Status): playing, finished or backlog, stored by the core
+// as user_status and 'none' when never picked (or anything this version doesn't know).
+const USER_STATUSES = ['playing', 'finished', 'backlog'];
+function normUserStatus(v) { return v === 'none' || USER_STATUSES.includes(v) ? v : 'none'; }
+function gameStatusOf(id) {
+  const g = S.library[id] || (typeof parentId === 'function' ? S.library[parentId(id)] : null);
+  return normUserStatus(g && g.user_status);
+}
+const userStatusLabel = (v) => ({ none: t('None'), playing: t('Playing'), finished: t('Finished'), backlog: t('Backlog') }[normUserStatus(v)]);
+// Home's one tag row: the most used of your tags, with at least two games wearing it (a row of one
+// is a tile, not a row), as catalog apps for its shelf. Null when there's no such tag.
+function myTagRow() {
+  const top = myTagsUsed()[0];
+  if (!top || top.n < 2) return null;
+  const list = uniq(Object.keys(S.library).filter((id) => hasMyTag(id, top.tag))).map((id) => libApp(S.library[id])).filter((a) => a && !a.soon);
+  return list.length >= 2 ? { tag: top.tag, list } : null;
+}
 // Most played first; a game with no recorded time (unknown, or zero) always comes after one with time.
 function cmpPlayedSecs(a, b) {
   const x = Number(a) || 0, y = Number(b) || 0;
@@ -1476,7 +1514,7 @@ function twinsAriaSuffix(a) {
   return b.have ? `, ${t('Original game available')}` : `, ${t('No Original in Your Sources')}`;
 }
 
-function poster(a, mine, inst, wide, w, rank, move) {
+function poster(a, mine, inst, wide, w, rank, move, showStatus) {
   const st = status(a), job = S.jobs[a.id];
   const own = !S.library[a.id] && S.owned[a.id];
   const co = cardOpts();
@@ -1492,6 +1530,10 @@ function poster(a, mine, inst, wide, w, rank, move) {
   // A game from a download source wears its source's name, so it's clear where it came from.
   const lb = (S.library[a.id] && S.library[a.id].local ? `<span class="badge tl dev">${esc(S.library[a.id].tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '')
     + (a.source && co.source ? `<span class="badge tl src"${/^#[0-9a-f]{6}$/i.test(a.source_color || '') ? ` style="color:${esc(a.source_color)};border-color:${esc(a.source_color)}66"` : ''}>${esc(a.source)}</span>` : '');
+  // Your status for it, only where the caller asks (the Library's tiles): a quiet badge in the
+  // corner the local-build badge uses, so it never shows over Discover's covers.
+  const ustatV = showStatus && !rank && !lb && typeof gameStatusOf === 'function' ? gameStatusOf(a.id) : 'none';
+  const ustat = ustatV !== 'none' ? `<span class="badge tl" title="${esc(t('Status'))}">${esc(typeof userStatusLabel === 'function' ? userStatusLabel(ustatV) : ustatV)}</span>` : '';
   // Easy Setup on turnkey recomps. Setup Required only on a game in the player's Library, as a to-do.
   const prog = job ? `<span class="bar-p"><i data-prog-bar="${esc(a.id)}" style="width:${pct(job)}%"></i></span>` : '';
   const vg = !mine && !prog && verGroup(a);
@@ -1519,9 +1561,9 @@ function poster(a, mine, inst, wide, w, rank, move) {
     // A wide tile: the game's art, blurred and darkened, with its logo in the middle (its name
     // when there's no logo).
     const art = a.hero || a.cover, logo = a.logo;
-    return `<div class="poster wide${lb ? ' local' : ''}"><span class="ph"></span>${art ? `<img class="wbg" src="${esc(media(thumbOf(art)))}" alt="" loading="lazy" decoding="async">` : ''}<span class="wshade"></span>${logo ? `<img class="wlogo" src="${esc(media(logo))}" alt="${esc(a.name)}" loading="lazy" decoding="async">` : `<span class="wname">${esc(a.name)}</span>`}${lb || badge}${prog ? prog : easy}${twin}${vers}${fav}</div>`;
+    return `<div class="poster wide${lb ? ' local' : ''}"><span class="ph"></span>${art ? `<img class="wbg" src="${esc(media(thumbOf(art)))}" alt="" loading="lazy" decoding="async">` : ''}<span class="wshade"></span>${logo ? `<img class="wlogo" src="${esc(media(logo))}" alt="${esc(a.name)}" loading="lazy" decoding="async">` : `<span class="wname">${esc(a.name)}</span>`}${lb || badge || ustat}${prog ? prog : easy}${twin}${vers}${fav}</div>`;
   }
-  return `<div class="poster${lb ? ' local' : ''}${coverLabelPush(a)}"><span class="ph">${esc(a.name)}</span>${pic(thumbOf(a.cover, Math.max(w || 0, tileThumb())), '', 'loading="lazy"')}${coverLabel(a)}${rk}${down(lb || badge)}${prog ? prog : rank ? '' : easy}${twin}${rank ? (prog ? '' : move || '') : down(vers)}${fav}</div>`;
+  return `<div class="poster${lb ? ' local' : ''}${coverLabelPush(a)}"><span class="ph">${esc(a.name)}</span>${pic(thumbOf(a.cover, Math.max(w || 0, tileThumb())), '', 'loading="lazy"')}${coverLabel(a)}${rk}${down(lb || badge || ustat)}${prog ? prog : rank ? '' : easy}${twin}${rank ? (prog ? '' : move || '') : down(vers)}${fav}</div>`;
 }
 
 // The line under one game of a recomp's tile: its setup still to do, that it's picked in the
@@ -1565,7 +1607,7 @@ function tile(a, opts = {}) {
   // With the setting on every tile keeps the line, empty when there's no version, so names in a row stay level.
   const ver = opts.ver != null ? `<span class="s tver"><span>${opts.ver ? esc(verText(opts.ver)) : '&nbsp;'}</span></span>` : '';
   return `<div class="tile${opts.on ? ' on' : ''}" data-id="${esc(a.id)}">
-    <button type="button" class="tile-b" data-act="${opts.act || 'open'}" data-id="${esc(a.id)}" aria-label="${esc(a.name + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}">${poster(a, opts.mine, opts.inst, opts.wide, opts.w, opts.rank, opts.move)}${vt ? '<span class="trow">' : ''}<span class="t"${shortName(a.name) !== a.name ? ` data-short="${esc(shortName(a.name))}" data-full="${esc(a.name)}"` : ''} title="${esc(a.name)}">${esc(a.name)}</span>${vt ? `${TICK(15)}</span>` : ''}${ver}<span class="s">${sub}${opts.wide ? '' : osMarks(a)}</span></button>
+    <button type="button" class="tile-b" data-act="${opts.act || 'open'}" data-id="${esc(a.id)}" aria-label="${esc(a.name + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}">${poster(a, opts.mine, opts.inst, opts.wide, opts.w, opts.rank, opts.move, opts.stat)}${vt ? '<span class="trow">' : ''}<span class="t"${shortName(a.name) !== a.name ? ` data-short="${esc(shortName(a.name))}" data-full="${esc(a.name)}"` : ''} title="${esc(a.name)}">${esc(a.name)}</span>${vt ? `${TICK(15)}</span>` : ''}${ver}<span class="s">${sub}${opts.wide ? '' : osMarks(a)}</span></button>
     ${quick ? `<span class="qpw"><button type="button" class="qp" data-act="${S.running.has(a.id) ? 'resume' : 'play'}" data-id="${esc(a.id)}" aria-label="${esc(tf('Play {name}', { name: a.name }))}" title="${esc(t('Play'))}">${PLAY}</button></span>` : ''}${qadd ? `<span class="qpw"><button type="button" class="qp${qsaved ? '' : ' add'}" data-act="${qsaved ? 'install' : 'addlib'}" data-id="${esc(a.id)}" aria-label="${esc(qsaved ? tf('Install {name}', { name: a.name }) : tf('Add {name} to your Library', { name: a.name }))}" title="${esc(qsaved ? t('Install') : t('Add to Library'))}">${qsaved ? DOWN : PLUS}</button></span>` : ''}</div>`;
 }
 
@@ -3029,6 +3071,9 @@ function libFilterOk() {
       : f === 'fav' ? favs().length > 0 : f === 'saved' || f === 'inst' ? savedItems().length > 0 : true;
   if (!any) S.lib.filter = 'all';
   if (S.lib.origin && !Object.values(S.library).some((g) => (byId(g.id) || {}).origin === S.lib.origin)) S.lib.origin = '';
+  // The status and tag chips go the same way: a chip whose games are all gone has nothing to pick.
+  if (S.lib.status && typeof normUserStatus === 'function' && !Object.values(S.library).some((g) => normUserStatus(g.user_status) === S.lib.status)) S.lib.status = '';
+  if (S.lib.tag && !(typeof myTagsUsed === 'function' && myTagsUsed().some((x) => x.tag.toLowerCase() === String(S.lib.tag).toLowerCase()))) S.lib.tag = '';
 }
 // Added but not installed yet: in the Library like the rest, with Install on their page.
 function savedItems() {
@@ -3061,6 +3106,8 @@ function libList() {
   // Installed games still waiting for the player's copy (as its count says); saved ones are under Not Installed.
   if (S.lib.filter === 'setup') list = list.filter((x) => !x.saved && needsCopySetup(x.g));
   if (S.lib.filter === 'fav') list = list.filter((x) => favs().includes(x.g.id));
+  if (S.lib.status) list = list.filter((x) => normUserStatus(x.g.user_status) === S.lib.status || gameStatusOf(x.g.id) === S.lib.status);
+  if (S.lib.tag) list = list.filter((x) => hasMyTag(x.g.id, S.lib.tag) || hasMyTag(x.a.id, S.lib.tag));
   if (S.lib.origin) list = list.filter((x) => x.a.origin === S.lib.origin);
   if (q) list = list.filter((x) => sMatch([x.a.name, x.a.game].join(' '), q) || (typeof gameTagMatch === 'function' && typeof gameTagsOf === 'function' && (gameTagMatch(gameTagsOf(x.a.id), q) || gameTagMatch(gameTagsOf(x.g.id), q))));
   if (S.lib.sort === 'az') list.sort((x, y) => x.a.name.localeCompare(y.a.name));
@@ -3115,6 +3162,12 @@ function pageLibrary() {
   const n = Object.keys(S.updates).filter((id) => S.library[id]).length;
   const setup = libRecs().filter(needsCopySetup).length;
   const nf = favs().length;
+  // Your statuses and your tags as one-click chips, next to the filters above: a status with no
+  // games, or a tag none of these games wear, gets no chip.
+  const statusN = (v) => Object.values(S.library).filter((g) => normUserStatus(g.user_status) === v).length;
+  const statusChips = USER_STATUSES.filter((v) => statusN(v)).map((v) => `<button type="button" class="chip${S.lib.status === v ? ' on' : ''}" data-act="libstatus" data-f="${v}" aria-pressed="${S.lib.status === v}">${esc(userStatusLabel(v))} <b>${fmtNum(statusN(v))}</b></button>`).join('');
+  const libIds = [...libRecs().map((g) => g.id), ...savedItems().map((x) => x.g.id)];
+  const tagChips = myTagsUsed().map((x) => ({ tag: x.tag, n: libIds.filter((id) => hasMyTag(id, x.tag)).length })).filter((x) => x.n).map((x) => `<button type="button" class="chip${(S.lib.tag || '').toLowerCase() === x.tag.toLowerCase() ? ' on' : ''}" data-act="libtag" data-f="${esc(x.tag)}" aria-pressed="${(S.lib.tag || '').toLowerCase() === x.tag.toLowerCase()}">${esc(x.tag)} <b>${fmtNum(x.n)}</b></button>`).join('');
   // Consoles the player's games are from: a filter once there's more than one.
   const origins = [...new Set(Object.values(S.library).map((g) => (byId(g.id) || {}).origin).filter(Boolean))].sort((x, y) => originName(x).localeCompare(originName(y)));
   const consoleSel = origins.length > 1 ? `<label class="pill-sel">${esc(t('Console'))}<select class="sel" data-act="liborigin">${[['', t('Any')], ...origins.map((o) => [o, originName(o)])].map(([k, nm]) => `<option value="${esc(k)}"${k ? ` data-ico="c:${esc(k)}"` : ''}${(S.lib.origin || '') === k ? ' selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>` : '';
@@ -3158,7 +3211,7 @@ function libraryGrid() {
   // copies are 160, 400 and 640 wide: the one that covers the tile's real size on this screen.
   const px = libTile() * (devicePixelRatio || 1);
   const w = px > 420 ? 640 : px > 190 ? 400 : 0;
-  return list.length ? `<div class="grid compact">${list.map((x) => x.saved ? tile(x.a, { wide, w, ver: showVer() ? storeVersion(x.a) : null, sub: esc(t('Not installed')) }) : tile(x.a, { wide, w, mine: true, quick: true, inst: x.n, ver: showVer() ? x.g.tag || '' : null, sub: replacedBy(x.g.id) && !S.running.has(x.g.id) ? `<span class="tl-setup">${esc(tf('Replaced by {name}', { name: replacedBy(x.g.id).name }))}</span>` : x.a.parent && !S.running.has(x.g.id) ? gameTileLine(x.a) : esc(S.running.has(x.g.id) ? t('Playing now') : x.g.last_played ? tf('Played {when}', { when: ago(x.g.last_played) }) : t('Not played yet')) })).join('')}</div>` : `<div class="empty"><p>${esc(t('Nothing matches.'))}</p></div>`;
+  return list.length ? `<div class="grid compact">${list.map((x) => x.saved ? tile(x.a, { wide, w, ver: showVer() ? storeVersion(x.a) : null, sub: esc(t('Not installed')) }) : tile(x.a, { wide, w, mine: true, quick: true, stat: true, inst: x.n, ver: showVer() ? x.g.tag || '' : null, sub: replacedBy(x.g.id) && !S.running.has(x.g.id) ? `<span class="tl-setup">${esc(tf('Replaced by {name}', { name: replacedBy(x.g.id).name }))}</span>` : x.a.parent && !S.running.has(x.g.id) ? gameTileLine(x.a) : esc(S.running.has(x.g.id) ? t('Playing now') : x.g.last_played ? tf('Played {when}', { when: ago(x.g.last_played) }) : t('Not played yet')) })).join('')}</div>` : `<div class="empty"><p>${esc(t('Nothing matches.'))}</p></div>`;
 }
 
 
@@ -3170,7 +3223,7 @@ function gameTitle(a, id) {
   const inst = S.library[id], su = S.setup[id];
   // Easy Setup first; the AI-assisted tag last, and only when the player turned it on (the details stay in Overview).
   const sp = statePill(a), quiet = sp.includes('tag quiet');
-  const chips = [quiet ? '' : sp, inst && setUpByYou(id) ? setUpByYouPill(id) : easyTag(a) ? `<span class="tag cy">${DISC_S}${esc(t('Easy Setup'))}</span>` : '', greatOnDeck(a) ? `<span class="tag deck" title="${esc(t('Great on Deck: Steam Deck players say it plays great'))}">${DECK_ICON(14)}${esc(t('Great on Deck'))}</span>` : '', greatHandheld(a) ? `<span class="tag deck hh" title="${esc(tf('Handheld players say it runs well: {devices}', { devices: (Array.isArray(a.handheld.devices) ? a.handheld.devices : []).filter((d) => typeof d === 'string').join(', ') }))}">${HH_ICON}${esc(t('Great on Handhelds'))}</span>` : '', su && su.copy ? `<span class="tag">${esc(t('Your copy is set up'))}</span>` : '', inst && inst.local ? `<span class="tag cy">${esc(inst.tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '', inst && (inst.source || a.source) ? `<span class="tag">${esc(tf('From {source}', { source: inst.source || a.source }))}</span>` : '', lookChip(inst), quiet ? sp : '', isAI(a) && (S.settings.ui || {}).show_ai_tag ? `<span class="ai-tag">${esc(t('AI-assisted'))}</span>` : ''].join('');
+  const chips = [quiet ? '' : sp, inst && setUpByYou(id) ? setUpByYouPill(id) : easyTag(a) ? `<span class="tag cy">${DISC_S}${esc(t('Easy Setup'))}</span>` : '', greatOnDeck(a) ? `<span class="tag deck" title="${esc(t('Great on Deck: Steam Deck players say it plays great'))}">${DECK_ICON(14)}${esc(t('Great on Deck'))}</span>` : '', greatHandheld(a) ? `<span class="tag deck hh" title="${esc(tf('Handheld players say it runs well: {devices}', { devices: (Array.isArray(a.handheld.devices) ? a.handheld.devices : []).filter((d) => typeof d === 'string').join(', ') }))}">${HH_ICON}${esc(t('Great on Handhelds'))}</span>` : '', su && su.copy ? `<span class="tag">${esc(t('Your copy is set up'))}</span>` : '', inst && inst.local ? `<span class="tag cy">${esc(inst.tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '', inst && (inst.source || a.source) ? `<span class="tag">${esc(tf('From {source}', { source: inst.source || a.source }))}</span>` : '', lookChip(inst), inst && typeof gameStatusOf === 'function' && gameStatusOf(id) !== 'none' ? `<span class="tag" title="${esc(t('Status'))}">${esc(typeof userStatusLabel === 'function' ? userStatusLabel(gameStatusOf(id)) : gameStatusOf(id))}</span>` : '', quiet ? sp : '', isAI(a) && (S.settings.ui || {}).show_ai_tag ? `<span class="ai-tag">${esc(t('AI-assisted'))}</span>` : ''].join('');
   return `${partOfLine(a)}${based(a)}${devLine(a)}${verPill(a)}${chips ? `<div class="gp-chips">${chips}</div>` : ''}${tagsOf(a).length ? `<div class="gp-tags" aria-label="${esc(t('Tags'))}">${tagsOf(a).map((tg) => `<button type="button" class="tagpill" data-act="tag" data-tag="${esc(tg)}" title="${esc(tf('All recomps with {tag}', { tag: tg }))}">${featIcon(tg, 15)}<span>${esc(tg)}</span></button>`).join('')}</div>` : ''}`;
 }
 function pageGame(id) {
@@ -7413,10 +7466,12 @@ function updateDiscover() {
 }
 function updateLibrary() {
   if (S.view !== 'library' || !$('#llist')) return render(true);
-  const was = S.lib.filter;
+  const was = S.lib.filter, wasStatus = S.lib.status, wasTag = S.lib.tag;
   libFilterOk();
-  if (was !== S.lib.filter) return render(true);
+  if (was !== S.lib.filter || wasStatus !== S.lib.status || wasTag !== S.lib.tag) return render(true);
   for (const c of $$('.chips [data-act="libf"]')) c.classList.toggle('on', c.dataset.f === S.lib.filter);
+  for (const c of $$('.chips [data-act="libstatus"]')) c.classList.toggle('on', c.dataset.f === S.lib.status);
+  for (const c of $$('.chips [data-act="libtag"]')) c.classList.toggle('on', c.dataset.f === S.lib.tag);
   if (window.syncDrops) window.syncDrops();
   morphList($('#llist'), libraryGrid());
 }
@@ -8730,6 +8785,7 @@ function gameMenu(id) {
     ...(g && S.updates[id] ? [{ act: 'install', id, label: t('Update'), icon: 'down' }] : []),
     ...(S.view !== 'game' || S.arg !== id ? [{ act: 'open', id, label: t('Game page'), icon: 'page' }] : []),
     { act: 'pin', id, label: pinned ? t('Unpin from the sidebar') : t('Pin to the sidebar'), icon: 'pin' },
+    ...(g ? [{ label: t('Status'), icon: 'flag', sub: ['none', ...USER_STATUSES].map((v) => ({ act: 'status', id, k: v, label: userStatusLabel(v), check: gameStatusOf(id) === v })) }] : []),
     ...(!g && isSaved(id) ? [{ act: 'unsave', id, label: t('Remove from Library'), icon: 'bin' }] : []),
     ...(x && !x.custom ? [isHidden(id) ? { act: 'unhide', id, label: t('Show in Catalog'), icon: 'hide' } : { act: 'hide', id, label: t('Hide from Catalog'), icon: 'hide' }] : []),
     // Its own pictures and words before it's installed too (they stay when it is).
@@ -12469,6 +12525,14 @@ async function act(el, e) {
     case 'ds-more': return stickPanel();
     case 'pin': { const p = (S.settings.ui || {}).pins || []; const on = p.includes(id); await saveUi({ pins: on ? p.filter((x) => x !== id) : [...p, id] }); return toast(on ? t('Unpinned.') : t('Pinned to the sidebar.')); }
     case 'fav': { const f = (S.settings.ui || {}).favs || []; const on = f.includes(id); await saveUi({ favs: on ? f.filter((x) => x !== id) : [...f, id] }); toast(on ? t('Removed from Favorites.') : t('Added to Favorites.')); return render(true); }
+    case 'status': {
+      const rid = typeof parentId === 'function' ? parentId(id) : id, want = normUserStatus(el.dataset.k);
+      try { S.library[rid] = await invoke('set_game_options', { id: rid, args: null, autoUpdate: null, userStatus: want }); } catch (err) { return fail(err); }
+      closeMenu();
+      toast(tf('Status set to {status}.', { status: userStatusLabel(want) }));
+      render(true);
+      return;
+    }
     case 'update-all': {
       // Every game with an update, one after another (downloads wait their turn).
       const ids = Object.keys(S.updates).filter((x) => S.library[x] && !S.running.has(x) && !S.jobs[x] && !(S.paused || {})[x]);
@@ -13046,6 +13110,8 @@ async function act(el, e) {
     case 'rescan-locate': return missingModal(el.dataset.id);
     case 'rescan-forget': { const id = el.dataset.id; try { await invoke('forget_game', { id }); await keepOut(id); S.rescan = rescanIssues().filter((x) => x.id !== id); await refreshState(); render(true); } catch (e) { fail(e); } return; }
     case 'libf': S.lib.filter = el.dataset.f; return updateLibrary();
+    case 'libstatus': S.lib.status = S.lib.status === el.dataset.f ? '' : el.dataset.f; return updateLibrary();
+    case 'libtag': S.lib.tag = S.lib.tag === el.dataset.f ? '' : el.dataset.f; return updateLibrary();
     case 'ver-menu': return verMenu(el);
     case 'follow': return toggleFollow(el.dataset.dev);
     case 'play-pick': { const a = byId(id); return menu(el, [a, ...otherInstalled(a)].map((v) => ({ act: 'play', id: v.id, label: tf('Play {name}', { name: v.name }), icon: 'play' }))); }

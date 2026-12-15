@@ -1,5 +1,10 @@
 {
  "What's In It": "Что внутри",
+ "Status": "Status",
+ "Backlog": "Backlog",
+ "Status set to {status}.": "Status set to {status}.",
+ "From your tags: {tag}": "From your tags: {tag}",
+ "That isn't a status a game can have.": "That isn't a status a game can have.",
  "Only": "Только",
  "Taking longer than expected": "Занимает больше времени, чем ожидалось",
  "Players": "Игроки",
