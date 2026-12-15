@@ -4293,5 +4293,11 @@
  "When RecompDeck opens, check only the folders your installed games already have. A game that moved or was deleted is listed in your Library; nothing is moved, deleted or changed for you.": "When RecompDeck opens, check only the folders your installed games already have. A game that moved or was deleted is listed in your Library; nothing is moved, deleted or changed for you.",
  "Moved": "Moved",
  "Found nearby: {path}": "Found nearby: {path}",
- "Its folder or program isn't there anymore.": "Its folder or program isn't there anymore."
+ "Its folder or program isn't there anymore.": "Its folder or program isn't there anymore.",
+ "Choose Files to Download": "Choose Files to Download",
+ "This torrent has several files. Download the recommended ones, or choose your own.": "This torrent has several files. Download the recommended ones, or choose your own.",
+ "Download with the Recommended Selection": "Download with the Recommended Selection",
+ "Choose the Files": "Choose the Files",
+ "{size} selected": "{size} selected",
+ "No file selected": "No file selected"
 }

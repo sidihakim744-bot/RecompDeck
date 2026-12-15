@@ -9641,6 +9641,67 @@ function pickBuild(id, builds, current) {
   modal(`<h2>${esc(tf('Which Version of {name}?', { name: a.name }))}</h2><p>${esc(say)}</p>
     <div class="acts grid2 builds">${btns.join('')}</div>`, (x, close) => { if (x.dataset.x === 'b') { close(); go(x.dataset.f); } }, t('Pick a build'));
 }
+// A native torrent's metadata is in and the download is waiting on which files to take:
+// "PICK_TORRENT_FILES|{json}" from the core (see ask_torrent_files in lib.rs), with every
+// file {index, name, size} and the automatic selection as `default`. Two steps in one
+// window, like the chooser's copies and hosts: the recommended selection as it stands, or
+// the player's own list with the recommended files already ticked. Downloading with the
+// recommended selection answers exactly what the automatic rule would have taken, so not
+// opening the list changes nothing; Cancel answers with no files, and the core stops the
+// download cleanly — nothing was journaled or downloaded yet. The window is held open
+// (busy) while it waits: clicking away or Escape must not leave the download unanswered.
+function torrentFilesList(msg) {
+  try { return JSON.parse(String(msg).slice('PICK_TORRENT_FILES|'.length)); } catch (e) { return null; }
+}
+function btFileRowsHtml(files, selected) {
+  return (files || []).map((f) => `<label class="bt-file" style="display:flex;gap:8px;align-items:baseline"><input type="checkbox" data-bt-file="${esc(f.index)}"${selected.has(f.index) ? ' checked' : ''}><span dir="auto" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.name)}</span><small>${esc(fmtB(f.size))}</small></label>`).join('');
+}
+const BT_PICK_SHOWN = new Set();
+function pickTorrentFiles(id, data) {
+  if (!data || !Array.isArray(data.files) || !data.files.length) return;
+  // One window per torrent: a progress message told again (a catch-up, say) must not
+  // reopen it over the player's first answer.
+  const shownKey = `${id}|${data.infohash || ''}`;
+  if (BT_PICK_SHOWN.has(shownKey)) return;
+  BT_PICK_SHOWN.add(shownKey);
+  const files = data.files;
+  const byIndex = new Map(files.map((f) => [f.index, f]));
+  const recommended = new Set((data.default || []).filter((i) => byIndex.has(i)));
+  const answer = (picked) => { invoke('torrent_files_answer', { id, files: picked }).catch(() => {}); };
+  const checkedNow = () => [...box.querySelectorAll('input[data-bt-file]')].filter((c) => c.checked).map((c) => Number(c.dataset.btFile));
+  const refreshTotal = () => {
+    const picked = checkedNow();
+    const go = box.querySelector('[data-x="bt-go"]');
+    if (go) go.disabled = !picked.length;
+    const total = box.querySelector('[data-bt-total]');
+    if (total) total.textContent = picked.length ? tf('{size} selected', { size: fmtB(picked.reduce((sum, i) => sum + (((byIndex.get(i) || {}).size) || 0), 0)) }) : t('No file selected');
+  };
+  const screen = (choose) => {
+    box.innerHTML = choose
+      ? `<h2>${esc(t('Choose Files to Download'))}</h2><p class="muted" data-bt-total></p><div class="bt-files">${btFileRowsHtml(files, recommended)}</div>`
+        + `<div class="acts grid2"><button type="button" class="btn" data-x="bt-back">${esc(t('Back'))}</button><button type="button" class="btn" data-x="bt-cancel">${esc(t('Cancel'))}</button>`
+        + `<button type="button" class="btn main span2" data-x="bt-go">${esc(t('Download'))}</button></div>`
+      : `<h2>${esc(t('Choose Files to Download'))}</h2><p>${esc(t('This torrent has several files. Download the recommended ones, or choose your own.'))}</p>`
+        + `<div class="acts grid2"><button type="button" class="btn main" data-x="bt-default">${esc(t('Download with the Recommended Selection'))}</button><button type="button" class="btn" data-x="bt-choose">${esc(t('Choose the Files'))}</button>`
+        + `<button type="button" class="btn" data-x="bt-cancel">${esc(t('Cancel'))}</button></div>`;
+    if (choose) refreshTotal();
+    const f = box.querySelector('[data-x]');
+    if (f && f.focus) f.focus();
+  };
+  let box;
+  const s = modal('', (x, close) => {
+    const k = x.dataset.x;
+    if (k === 'bt-default') { close(); answer([...recommended]); }
+    else if (k === 'bt-choose') screen(true);
+    else if (k === 'bt-back') screen(false);
+    else if (k === 'bt-go') { const picked = checkedNow(); if (picked.length) { close(); answer(picked); } }
+    else if (k === 'bt-cancel') { close(); answer(null); }
+  }, t('Choose Files to Download'));
+  s.dataset.busy = '1';
+  box = $('.modal', s);
+  box.addEventListener('change', refreshTotal);
+  screen(false);
+}
 async function changeBuild(id) {
   try {
     const r = await invoke('release_builds', { id });
@@ -13635,6 +13696,12 @@ onInstall(({ payload: p }) => {
   // latched here, since each progress event replaces the job whole.
   if (p.msg === 'torrent-native' || (had && had.torrentNative)) p.torrentNative = true;
   S.jobs[id] = p;
+  // A native torrent download waiting on which files to take: its choice window (the job
+  // stays on screen behind it, ready to move the moment the answer lands).
+  if (typeof pickTorrentFiles === 'function' && p.msg && String(p.msg).startsWith('PICK_TORRENT_FILES|')) {
+    const btData = torrentFilesList(p.msg);
+    if (btData) pickTorrentFiles(id, btData);
+  }
   if (p.phase === 'download') noteSpeed(id, p);
   if (!had || had.phase !== p.phase) render(true); else { paintProgress(id); paintDlLine(id); paintIsland(); }
 });

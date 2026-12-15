@@ -292,6 +292,94 @@ test('the peers panel lists each peer address, kind, client and bytes; none conn
   assert.equal(c.btPeersHtml(null), '<p>No peers connected right now.</p>');
 });
 
+// --- The torrent file choice: the recommended selection, or the player's own list ---
+
+function btPickContext() {
+  const calls = { modals: [], answers: [], closed: 0 };
+  const box = {
+    innerHTML: '', listeners: {}, inputs: [],
+    goBtn: { disabled: false }, totalEl: { textContent: '' },
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelector(sel) {
+      if (sel === '[data-x="bt-go"]') return this.goBtn;
+      if (sel === '[data-bt-total]') return this.totalEl;
+      if (sel === '[data-x]') return { focus() {} };
+      return null;
+    },
+    querySelectorAll() { return this.inputs; },
+  };
+  const c = vm.createContext({
+    t, tf, esc, fmtB: String,
+    $: () => box,
+    invoke: async (cmd, args) => { calls.answers.push({ cmd, args }); return null; },
+    modal: (html, onClick, label) => { const s = { dataset: {}, html, onClick, label }; calls.modals.push(s); return s; },
+  });
+  vm.runInContext(topFn('torrentFilesList') + topFn('btFileRowsHtml') + topConst('BT_PICK_SHOWN') + topFn('pickTorrentFiles'), c);
+  const data = {
+    infohash: HASH,
+    files: [
+      { index: 0, name: 'game.zip', size: 20000 },
+      { index: 1, name: 'sample.mp4', size: 1000 },
+      { index: 2, name: 'notes.txt', size: 500 },
+    ],
+    default: [0],
+  };
+  const click = (x) => { const s = calls.modals[calls.modals.length - 1]; s.onClick({ dataset: { x } }, () => { calls.closed += 1; }); };
+  // The checkboxes as the rendered list holds them, with the given ones ticked.
+  const setTicked = (...idx) => { box.inputs = data.files.map((f) => ({ checked: idx.includes(f.index), dataset: { btFile: String(f.index) } })); };
+  return { c, calls, box, data, click, setTicked };
+}
+
+test('the file-choice message parses, and the list pre-ticks the recommended selection only', () => {
+  const { c, data } = btPickContext();
+  assert.deepEqual(JSON.parse(JSON.stringify(c.torrentFilesList('PICK_TORRENT_FILES|' + JSON.stringify(data)))), data);
+  assert.equal(c.torrentFilesList('PICK_TORRENT_FILES|not json'), null);
+  const html = c.btFileRowsHtml(data.files, new Set(data.default));
+  // The archive is ticked (the recommended selection), the sample beside it is not — but
+  // both are offered for the player to tick.
+  assert.match(html, /data-bt-file="0" checked/);
+  assert.match(html, /data-bt-file="1"(?! checked)/);
+  assert.match(html, /data-bt-file="2"(?! checked)/);
+  assert.match(html, /sample\.mp4/);
+});
+
+test('downloading with the recommended selection answers it unchanged, without opening the list', async () => {
+  const { c, calls, data, click } = btPickContext();
+  c.pickTorrentFiles('src1', data);
+  assert.equal(calls.modals.length, 1);
+  // Held open while it waits: a click away cannot leave it unanswered.
+  assert.equal(calls.modals[0].dataset.busy, '1');
+  click('bt-default');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.answers)), [{ cmd: 'torrent_files_answer', args: { id: 'src1', files: [0] } }]);
+  // The same message told again (a catch-up) opens no second window.
+  c.pickTorrentFiles('src1', data);
+  assert.equal(calls.modals.length, 1);
+});
+
+test('choosing the files answers exactly the ticked ones, and asks for at least one', async () => {
+  const { c, calls, box, data, click, setTicked } = btPickContext();
+  c.pickTorrentFiles('src1', data);
+  click('bt-choose');
+  assert.match(box.innerHTML, /data-bt-file="0" checked/);
+  // Nothing ticked: Download is disabled and the empty choice is said plainly.
+  setTicked();
+  box.listeners.change();
+  assert.equal(box.goBtn.disabled, true);
+  assert.equal(box.totalEl.textContent, 'No file selected');
+  // Archive + notes ticked (the sample still unticked): Download answers those two.
+  setTicked(0, 2);
+  box.listeners.change();
+  assert.equal(box.goBtn.disabled, false);
+  assert.equal(box.totalEl.textContent, '20500 selected');
+  click('bt-go');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.answers)), [{ cmd: 'torrent_files_answer', args: { id: 'src1', files: [0, 2] } }]);
+  // Back returns to the first screen; Cancel there answers with no files (nothing downloads).
+  click('bt-back');
+  assert.match(box.innerHTML, /Download with the Recommended Selection/);
+  click('bt-cancel');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.answers[1])), { cmd: 'torrent_files_answer', args: { id: 'src1', files: null } });
+});
+
 test("the row's ETA is the core's when it sent one, and the speed estimate only as a fallback", () => {
   const withCore = downloadsContext({ id: 'g1', phase: 'download', done: 5, total: 10, speed: 1, torrentNative: true, eta_secs: 42 });
   // The core estimate is on the second line (btLine); the main line says no other time left.
