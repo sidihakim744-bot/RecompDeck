@@ -33,8 +33,10 @@
      larger sizes below are the desktop refonte: same cream and gold, more air around everything. */
   --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
   --touch:44px;
-  --side-w:276px;
-  --shell-h:78px;
+  --side-w:252px;
+  /* The strip over the page's top corner: only the window buttons and the drag strip live
+     there, so it is just tall enough for them (the sections are the spine's, on the left). */
+  --shell-h:46px;
 }
 body.oled{--bg:#000;--bg2:#000;--side:#000;--card:#0C0B09;--card2:#14120F;--card3:#1D1A15;--ink:#F3EAD3;--muted:#C9BFA8;--dim:#ABA08E}
 *{box-sizing:border-box}
@@ -53,10 +55,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 ::-webkit-scrollbar-thumb:hover{background-color:rgba(244,248,252,.22)}::-webkit-scrollbar-track{background:transparent}
 
 /* ---------- the window ---------- */
-#app{height:100%;display:flex;flex-direction:column}
-.side{width:100%;height:var(--shell-h);flex:none;display:flex;flex-direction:row;align-items:center;background:var(--side);border-bottom:1px solid var(--line);overflow:hidden;position:relative;z-index:30;padding-right:138px}
+#app{height:100%;display:flex;flex-direction:row}
+.side{width:var(--side-w);height:100%;flex:none;display:flex;flex-direction:column;align-items:stretch;background:var(--side);border-right:1px solid var(--line);overflow:hidden;position:relative;z-index:30}
 .side.mini,.side.auto{--side-w:76px}
-.brand{height:100%;flex:none;display:flex;align-items:center;padding:0 8px 0 14px}
+.brand{flex:none;display:flex;align-items:center;padding:16px 14px 8px}
 #brand{display:flex;align-items:center;gap:12px;height:52px;padding:0 9px;border-radius:14px;white-space:nowrap;transition:background .15s}
 #brand:hover{background:var(--fill2)}
 #brand img{width:34px;height:34px;flex:none}
@@ -64,10 +66,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 /* Sections and pins share a scroll area so short windows keep every destination reachable. It
    scrolls with the wheel, touch or a controller but shows no scrollbar: in a short window the bar
    sat over the sidebar's icons, which are only 76px wide when it's narrow. */
-.side-scroll{flex:1;min-width:0;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.side-scroll{flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 .side-scroll::-webkit-scrollbar{display:none}
-.navs{display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 8px;flex:none}
-.nav{position:relative;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:16px;white-space:nowrap;text-align:left;width:auto;flex:none;transition:background .15s,color .15s}
+.navs{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px 12px 6px;flex:none}
+.nav{position:relative;display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:16px;white-space:nowrap;text-align:left;width:100%;flex:none;transition:background .15s,color .15s}
 .nav svg{flex:none}
 .nav:hover{background:var(--fill2);color:var(--ink)}
 .nav.on{background:var(--card2);color:var(--ink)}
@@ -80,10 +82,10 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .lbl{transition:opacity .2s}
 .side:is(.mini,.auto) .lbl,.side:is(.mini,.auto) .nav .n{opacity:0;pointer-events:none}
 .side:is(.mini,.auto) .nav .n:not(:empty){opacity:1;position:absolute;top:7px;left:30px;margin:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--cyan);color:var(--bg);font-size:10px;line-height:16px;text-align:center}
-.pins-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:0 6px 0 12px;white-space:nowrap;flex:none}
+.pins-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:14px 18px 4px;white-space:nowrap;flex:none}
 .side:is(.mini,.auto) .pins-h{display:none}
-.pins{display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 8px;flex:none}
-.pin{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px 0 8px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;text-align:left;width:auto;flex:none;transition:background .15s,color .15s}
+.pins{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:2px 12px 10px;flex:none}
+.pin{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px 0 8px;border-radius:var(--r-m);color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap;text-align:left;width:100%;flex:none;transition:background .15s,color .15s}
 .pin:hover{background:var(--fill2);color:var(--ink)}
 .pin.on{background:var(--card2);color:var(--ink)}
 .pin .th{width:32px;height:32px;border-radius:9px;flex:none;overflow:hidden;background:var(--card3);box-shadow:inset 0 0 0 1px rgba(244,248,252,.08);position:relative}
@@ -96,17 +98,17 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .pins.sorting .pin{transition:transform .15s var(--ease),background .15s,color .15s}
 .pins.sorting .pin.moving{transition:none;position:relative;z-index:1;background:var(--card2);color:var(--ink);cursor:grabbing;box-shadow:0 8px 20px -10px rgba(0,0,0,.8)}
 .pin .run{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;background:var(--cyan);border:2px solid var(--side)}
-.side-foot{flex:none;display:flex;flex-direction:row;align-items:center;gap:4px;padding:6px 10px;border-left:1px solid var(--line)}
+.side-foot{flex:none;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px 12px 14px;border-top:1px solid var(--line)}
 #collapse .arr{transition:transform .3s var(--ease);transform-origin:14.5px 12px}
 .side:is(.mini,.auto) #collapse .arr{transform:scaleX(-1)}
 
 .mainwrap{flex:1;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column}
-.topbar{position:absolute;top:calc(-1 * var(--shell-h));left:0;right:0;height:var(--shell-h);z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:6px;pointer-events:none}
+.topbar{position:absolute;top:0;left:0;right:0;height:var(--shell-h);z-index:40;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-right:6px;pointer-events:none}
 .topbar>*{pointer-events:auto}
-/* Window dragging lives only on this strip, confined to the right-hand space .side reserves
-   for the window buttons (its padding-right), so the bar itself stays click-through and the
-   tab row underneath keeps its clicks. The buttons sit above the strip (positioned, and later
-   in the DOM), so they stay clickable; the strip takes the drag around and between them. */
+/* Window dragging lives only on this strip over the page's top-right corner, plus the brand
+   row at the spine's head, so the bar itself stays click-through and whatever scrolls under
+   it keeps its clicks. The buttons sit above the strip (positioned, and later in the DOM),
+   so they stay clickable; the strip takes the drag around and between them. */
 .topdrag{position:absolute;top:0;right:0;width:138px;height:100%}
 .win{position:relative;display:flex;gap:2px}
 .win button{width:42px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--muted);transition:color .15s,background .15s}
@@ -4454,3 +4456,75 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 /* A choice that can't be picked (ask's off rows, a host nobody can use now): shown dimmed, never a choice. */
 .pick-card:disabled{opacity:.45;cursor:default}
 @media (prefers-reduced-motion:reduce){.src-note{animation:none!important;transition:none!important}}
+
+/* ============================================================================================
+   Archive system, part 10: the spine and the palette. The sections leave the top bar and
+   become a bound spine down the window's left edge: brand head (a drag strip in itself),
+   sections, pinned games, then the foot (palette, Big Picture, Settings, folding), all fed
+   by the same --side/--card/--cyan tokens, so every theme and pack recolours it. The active
+   section is a flat block with the signal segment down its left edge, like a ribbon marker
+   in a ledger. Narrow or folded, the spine is a 76px rail of icons with the counts pinned
+   to their corner. The window buttons now sit over the page's own top corner on a 138px
+   drag strip (the same strip the top bar carried), click-through except for their children.
+   ============================================================================================ */
+.side::before{content:"";position:absolute;top:0;left:0;width:3px;height:72px;background:var(--cyan);z-index:3}
+.brand{height:auto;padding:16px 14px 8px;cursor:grab}
+.brand:active{cursor:grabbing}
+#brand{height:52px}
+.navs{padding:10px 12px 6px}
+.nav.on{background:var(--card2);box-shadow:inset 3px 0 0 var(--cyan)}
+.side:is(.mini,.auto) .nav.on{box-shadow:inset 3px 0 0 var(--cyan)}
+.pins-h{display:flex;align-items:center;gap:9px;margin:12px 12px 0;padding:12px 6px 4px;border-top:1px solid var(--line)}
+.pins-h::before{content:"";flex:none;width:7px;height:7px;background:var(--cyan)}
+.pins{flex-direction:column;padding:2px 12px 10px}
+.pin .lbl{min-width:0;flex:1}
+.side-foot{padding:10px 12px 14px}
+.pal-kbd{margin-left:auto;font:700 11px/1.4 Figtree,sans-serif;color:var(--dim);background:var(--fill);border:1px solid var(--line2);border-bottom-width:2px;border-radius:var(--r-xs);padding:1px 6px}
+.star-cta{position:relative;top:auto;right:auto;width:auto;padding:2px 12px 8px}
+.star-cta .sc-main{width:100%}
+.side:is(.mini,.auto) .star-cta .sc-main{width:44px;margin:0 auto}
+.side:is(.mini,.auto) .nav .n:not(:empty){top:5px;right:5px;left:auto}
+/* The page's own top corner: a soft shade under the window buttons at rest (the solid bar
+   takes over once the page scrolls), and sticky page furniture clears the whole strip. */
+.topbar{background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 72%,transparent),transparent 88%)}
+.set-nav{top:calc(var(--shell-h) + 8px)}
+.gp-actionrow{top:calc(var(--shell-h) + 8px)}
+.cz-left{top:calc(var(--shell-h) + 8px)}
+@media (max-width:1100px){
+  .side{padding-right:0}
+  .topdrag{width:126px}
+  .gp-actionrow{top:calc(var(--shell-h) + 6px)}
+}
+@media (max-width:760px){
+  .side{padding-right:0}
+  .topdrag{width:118px}
+}
+/* The command palette: a ledger sheet over the page, its signal segment on the top edge like
+   every modal's, section heads squared and ruled like the catalogue's own labels. */
+.palette-scrim{place-items:start center;padding-top:min(11vh,104px)}
+.scrim .palette-panel{width:min(640px,calc(100vw - 48px));max-height:min(78vh,720px);padding:0;gap:0;overflow:hidden;animation:palIn var(--dur-open) var(--ease)}
+@keyframes palIn{from{opacity:0;transform:translateY(-6px) scale(.99)}}
+.pal-in{display:flex;flex-direction:column;min-height:0}
+.pal-bar{display:flex;align-items:center;gap:11px;padding:14px 16px;border-bottom:1px solid var(--line2)}
+.pal-bar>svg{flex:none;color:var(--cyan)}
+.pal-bar input{flex:1;min-width:0;background:transparent;border:0;outline:0;font:600 16.5px Figtree,sans-serif;color:var(--ink)}
+.pal-bar input::placeholder{color:var(--dim)}
+.pal-bar kbd,.pal-foot kbd{font:700 11px/1.5 Figtree,sans-serif;color:var(--dim);background:var(--fill);border:1px solid var(--line2);border-bottom-width:2px;border-radius:var(--r-xs);padding:0 6px}
+.pal-list{overflow-y:auto;padding:8px;min-height:120px}
+.pal-head{display:flex;align-items:center;gap:9px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);padding:10px 10px 5px}
+.pal-head::before{content:"";flex:none;width:7px;height:7px;background:var(--cyan)}
+.pal-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.pal-row{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:7px 10px;border-radius:var(--r-m);color:var(--muted);text-align:left;transition:background var(--dur-press) ease,color var(--dur-press) ease}
+.pal-row:hover{background:var(--fill2)}
+.pal-row.on{background:var(--card2);color:var(--ink);box-shadow:inset 3px 0 0 var(--cyan)}
+.pal-txt{display:flex;flex-direction:column;min-width:0}
+.pal-txt b{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pal-txt small{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pal-row.on svg{color:var(--cyan)}
+.pal-thumb{flex:none;width:34px;height:34px;border-radius:var(--r-s);overflow:hidden;background:var(--card3);display:grid;place-items:center;font:800 14px Archivo,sans-serif;color:var(--cyan);box-shadow:inset 0 0 0 1px var(--line)}
+.pal-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pal-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:14.5px}
+.pal-foot{display:flex;flex-wrap:wrap;gap:8px 18px;padding:9px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+.pal-foot span{display:inline-flex;align-items:center;gap:5px}
+@media (max-width:760px){.palette-scrim{padding-top:16px}.scrim .palette-panel{width:calc(100vw - 32px)}}
+@media (prefers-reduced-motion:reduce){.pal-row{transition:none}}
