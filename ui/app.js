@@ -155,6 +155,11 @@ const originsAZ = () => [...((S.cat && S.cat.origins) || [])].sort((x, y) => x.n
 const CONSOLE_COLORS = { n64: '#e2453c', x360: '#5dc21e', xbox: '#2fa84f', xseries: '#107c10', xone: '#0b8f52', vita: '#5c8de6', pce: '#c25bd6', mobile: '#7dd3a8', ps1: '#9aa4b2', ps2: '#3d7dd8', ps3: '#7b8794', ps4: '#2f6fe0', gc: '#8a6cf0',
   wii: '#4fc3f7', wiiu: '#00a2c7', snes: '#b38cf2', gba: '#6c63ff', gb: '#9bbc0f', ds: '#aab4c2', dc: '#ff8a3d', saturn: '#4f7cff', psp: '#5b6b8c', switch: '#e60012', switch2: '#ff3b47',
   nes: '#c8102e', gbc: '#f2c12e', '3ds': '#d6262d', vb: '#c4121b', ps5: '#e8edf3', genesis: '#1f6fd1', s32x: '#d4a017', gg: '#3b82c4', arcade: '#ff5fa2', cdi: '#2bb3a3', amiga: '#e5762b', other: '#a7b3c4' };
+// A source copy's console: the core candidate's canonical `console` code, or null when its
+// title carries no console. The name its badges and group heads show (through originName),
+// plus the console's own colour for the badge's square mark. No code is said plainly.
+const srcConsoleName = (code) => (code ? originName(code) : t('Console Not Specified'));
+const srcConsoleBadge = (code) => ({ name: srcConsoleName(code), con: code && typeof CONSOLE_COLORS !== 'undefined' ? CONSOLE_COLORS[code] || '' : '' });
 // An icon for a list's choice (drops.js asks for it by the option's data-ico): "c:ps2" a console's
 // dot, "os:linux" a system's icon.
 window.dropIcon = (k) => {
@@ -8849,13 +8854,19 @@ async function offerDownloadedCopy(id, input, ns) {
   if (picked !== 'use') { declined[key] = true; return false; }
   return applyDownloadedCopy(id, copy, input, ns);
 }
-// The note itself: the copy that was found, as a line of information only. The one download
-// button is the game's main button (see actions): two buttons to press for the same result
-// would leave the player to work out which road does what.
+// One console badge, the same square-chip language on the note and in the chooser cards: a
+// colour square (hollow when no console is named) and the console's display name.
+function srcConBadgeHtml(code) {
+  const b = srcConsoleBadge(code);
+  return `<span class="src-con${code ? '' : ' none'}"${b.con ? ` style="--con:${esc(b.con)}"` : ''}><i aria-hidden="true"></i>${esc(b.name)}</span>`;
+}
+// The note itself: the copy that was found, as information only (no button, no hover: the
+// one download button is the game's main button, see actions). The best copy's name carries
+// the note, its console badge sits beside it, and +N says how many more copies there are.
 function srcNoteHtml(id, choices) {
   const best = choices[0];
-  const more = choices.length > 1 ? ` <span class="src-more">+${choices.length - 1}</span>` : '';
-  return `<div class="src-note"><span class="src-ic" aria-hidden="true">${DISC_S}</span><span class="src-tx">${esc(t('Original game available'))}${more} <b>${esc(best.name)}</b></span></div>`;
+  const more = choices.length > 1 ? `<span class="src-more">+${choices.length - 1}</span>` : '';
+  return `<div class="src-note"><span class="src-body"><span class="src-kick">${esc(t('Original game available'))}${more}</span><span class="src-line"><b class="src-name">${esc(best.name)}</b>${srcConBadgeHtml(best.console)}</span></span></div>`;
 }
 async function paintSrcBadge(id) {
   const a = byId(id);
@@ -12412,7 +12423,7 @@ document.addEventListener('error', (e) => {
 // elsewhere — except on text the player may be copying. A selection, or one of the words the
 // stylesheet lets them select, keeps the web view's own menu (its Copy entry) and Ctrl+C;
 // the custom menus only own their own elements.
-const COPY_TEXT = '.md, .logbox, .about p, .blurb, .modal p, .modal li, .ts-k, .path, .gp-h h1, .gp-name h1, .gp-meta, .gs-v, .pt-list b, .pt-none, .stats b, .set-row .k span, .set-row .k b, .src-note .src-tx, .card p, .card li, .err, .toast, .feat span, .dl-row .mid span, .dl-row .mid b, .gi-hint, .gp-note span, .gp-includes .inc-note, .sup-src';
+const COPY_TEXT = '.md, .logbox, .about p, .blurb, .modal p, .modal li, .ts-k, .path, .gp-h h1, .gp-name h1, .gp-meta, .gs-v, .pt-list b, .pt-none, .stats b, .set-row .k span, .set-row .k b, .src-note .src-tx, .src-note .src-name, .src-note .src-kick, .card p, .card li, .err, .toast, .feat span, .dl-row .mid span, .dl-row .mid b, .gi-hint, .gp-note span, .gp-includes .inc-note, .sup-src';
 document.addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea')) return;
   const sel = window.getSelection && window.getSelection();

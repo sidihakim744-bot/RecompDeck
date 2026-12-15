@@ -277,6 +277,8 @@ function badgeContext(hits, onCandidates) {
     document: { querySelector: () => state.el },
     CSS: { escape: (s) => s },
     DISC_S: '<svg class="disc"></svg>',
+    originName: (code) => ({ genesis: 'Genesis', ps2: 'PlayStation 2' }[code] || code || ''),
+    CONSOLE_COLORS: { genesis: '#1f6fd1', ps2: '#3d7dd8' },
     invoke: async (cmd, args) => {
       calls.invoke.push({ cmd, args });
       if (cmd === 'source_candidates') {
@@ -287,7 +289,7 @@ function badgeContext(hits, onCandidates) {
       return null;
     },
   });
-  vm.runInContext(badgeCode + '\n' + topFn('sourceCandidates') + topFn('srcNoteHtml') + topFn('paintSrcBadge'), c);
+  vm.runInContext(badgeCode + '\n' + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('srcConBadgeHtml') + topFn('sourceCandidates') + topFn('srcNoteHtml') + topFn('paintSrcBadge'), c);
   // `const` stays out of the context's globals: the test needs the cache to age it.
   vm.runInContext('globalThis.__srcTwin = SRC_TWIN;', c);
   return { c, calls, state };
@@ -304,6 +306,29 @@ test('the original game found in a source is shown on the recomp page', async ()
   const asked = calls.invoke.filter((x) => x.cmd === 'source_candidates');
   assert.equal(asked.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(asked[0].args)), { id: 'recomp' });
+});
+
+test('the note carries the best copy console badge and the +N count, with no button', async () => {
+  const hits = [
+    { id: 'src-1', name: 'Def Jam Vendetta', source: 'Console clean', score: 100, console: 'ps2' },
+    { id: 'src-2', name: 'Def Jam Vendetta (Genesis)', source: 'Other', score: 90, console: 'genesis' },
+  ];
+  const { c, state } = badgeContext(hits);
+  await c.paintSrcBadge('recomp');
+  assert.match(state.el.innerHTML, /class="src-kick">Original game available<span class="src-more">\+1<\/span>/);
+  assert.match(state.el.innerHTML, /<b class="src-name">Def Jam Vendetta<\/b>/);
+  assert.match(state.el.innerHTML, /<span class="src-con" style="--con:#3d7dd8"><i aria-hidden="true"><\/i>PlayStation 2<\/span>/);
+  assert.doesNotMatch(state.el.innerHTML, /Genesis/);
+  assert.doesNotMatch(state.el.innerHTML, /<button/);
+});
+
+test('a best copy with no console shows the neutral console badge on the note', async () => {
+  const hits = [{ id: 'src-1', name: 'Def Jam Vendetta', source: 'Console clean', score: 100, console: null }];
+  const { c, state } = badgeContext(hits);
+  await c.paintSrcBadge('recomp');
+  assert.match(state.el.innerHTML, /<span class="src-con none"><i aria-hidden="true"><\/i>Console Not Specified<\/span>/);
+  assert.doesNotMatch(state.el.innerHTML, /src-more/);
+  assert.doesNotMatch(state.el.innerHTML, /<button/);
 });
 
 test('no original game in the sources leaves the page without a note', async () => {

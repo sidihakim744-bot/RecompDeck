@@ -4411,3 +4411,35 @@ main.enter .grid>.tile:nth-child(n+13),main.enter-soft .grid>.tile:nth-child(n+1
   .prog .track i,.prog .seg>i,.su-bar i,.oob-progress i,.isl .ln,.sl-ui .dot{transition:none}
   .seg button:active,.set-tab:active{transform:none}
 }
+
+/* ============================================================================================
+   Archive system, part 9: the original-game note and the copy chooser. The note is a flat
+   bordered panel with the signal segment on its top edge (the modal's language): a spaced
+   capitals micro-label, the best copy's name large under it, and its console as a square
+   badge beside the name. The same badge sits on every chooser card, under whichever group
+   head the card's console opens. Nothing here is interactive but the cards themselves, and
+   nothing animates: the note answers no hover and takes no focus.
+   ============================================================================================ */
+.gp-actionrow .gp-src{flex:1 1 100%;max-width:760px}
+.src-note{position:relative;display:flex;align-items:center;gap:12px;margin:0;padding:13px 16px 12px 18px;border:1px solid var(--line2);border-radius:var(--r-l);background:var(--card2);cursor:default}
+.src-note::before{content:"";position:absolute;top:-1px;left:18px;width:56px;height:3px;background:var(--cyan);border-radius:0 0 2px 2px}
+body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick){user-select:text;-webkit-user-select:text;cursor:auto}
+.src-body{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.src-kick{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.src-kick::before{content:"";flex:none;width:8px;height:8px;background:var(--cyan)}
+.src-more{padding:1px 6px;border:1px solid var(--line2);border-radius:var(--r-xs);background:var(--fill2);font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--muted)}
+.src-line{display:flex;align-items:center;gap:10px;min-width:0}
+.src-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:Archivo,Figtree,sans-serif;font-stretch:106%;font-size:16px;font-weight:750;letter-spacing:-.01em;color:var(--ink)}
+/* The console badge: a colour square and the console's name, flat and square-cornered. A
+   copy whose title names no console gets the same chip with a hollow square, said plainly. */
+.src-con{display:inline-flex;align-items:center;gap:7px;flex:none;padding:4px 9px;border:1px solid var(--line3);border-radius:var(--r-s);background:var(--fill2);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;color:var(--ink)}
+.src-con i{flex:none;width:8px;height:8px;border-radius:2px;background:var(--con,var(--dim))}
+.src-con.none{color:var(--muted)}
+.src-con.none i{background:transparent;border:1px solid var(--dim)}
+/* Chooser cards (ask, account.js): the badge opens the card, the facts stay under the name. */
+.pick-card{border-radius:var(--r-l);border-color:var(--line2)}
+.pick-card .src-con{align-self:flex-start}
+.pick-head{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:10px 0 0}
+.pick-head:first-child{margin-top:0}
+.pick-head::after{content:"";flex:1;height:1px;background:var(--line2)}
+@media (prefers-reduced-motion:reduce){.src-note{animation:none!important;transition:none!important}}
