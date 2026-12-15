@@ -24,6 +24,10 @@ pub const DEFAULT_ID: &str = "hydra-library";
 const PAGE_LIMIT: u64 = 100;
 const MAX_PAGES: u64 = 20;
 const CACHE_SECS: u64 = 60 * 60;
+/// How long one registry may take in a search across all of them, before it is
+/// reported as not answering and the rest still show: a slow directory must not
+/// hold the whole answer hostage.
+const SEARCH_TIMEOUT_SECS: u64 = 20;
 
 fn url_error() -> Error {
     Error::Msg("That isn't a registry link the launcher can use.".into())
@@ -395,11 +399,10 @@ async fn fetch_page(http: &reqwest::Client, base: &str, query: &str, page: u64) 
     parse_page(&data)
 }
 
-/// Browse one registry: its pages (bounded, `page_plan`), twenty-at-a-time shape
-/// checks (`parse_page`), for one hour kept in memory per registry and search word.
-/// A registry that is off is never fetched. `alreadyAdded` is worked out at the end,
-/// against the sources the player has now, so a cached page still answers truly.
-pub async fn browse(http: &reqwest::Client, reg: &Registry, query: &str, existing: &[String]) -> Result<Vec<Value>, Error> {
+/// One registry's entries for a search word: its pages (bounded, `page_plan`),
+/// twenty-at-a-time shape checks (`parse_page`), for one hour kept in memory per
+/// registry and search word. A registry that is off is never fetched.
+async fn browse_entries(http: &reqwest::Client, reg: &Registry, query: &str) -> Result<Vec<Entry>, Error> {
     if !reg.enabled {
         return Err(Error::Msg("That registry is off. Turn it on to browse it.".into()));
     }
@@ -417,7 +420,80 @@ pub async fn browse(http: &reqwest::Client, reg: &Registry, query: &str, existin
             all
         }
     };
-    Ok(entries.iter().map(|e| entry_json(e, existing)).collect())
+    Ok(entries)
+}
+
+/// Browse one registry: its sources with the directory's own statuses, each already
+/// marked when the player has it. `alreadyAdded` is worked out at the end, against
+/// the sources the player has now, so a cached page still answers truly.
+pub async fn browse(http: &reqwest::Client, reg: &Registry, query: &str, existing: &[String]) -> Result<Vec<Value>, Error> {
+    Ok(browse_entries(http, reg, query).await?.iter().map(|e| entry_json(e, existing)).collect())
+}
+
+/// Merge what several registries answered into the one list a search across all of
+/// them shows, plus one line per registry that was asked. The same source listed by
+/// more than one registry (by its normalized link, `normalize_url`) appears once —
+/// the first listing wins its name, description, count and statuses — carrying every
+/// registry that listed it (`registries`, with the first one's name also as
+/// `registry`), and marked already added against the player's sources now. A
+/// registry that failed contributes its line and no entries, so one refusal loses
+/// nothing the others answered. Pure: callers bring the answers, this only joins them.
+pub fn merge_search_results(per_registry: &[(Registry, Result<Vec<Entry>, String>)], existing: &[String]) -> Value {
+    let mut registries: Vec<Value> = vec![];
+    let mut merged: Vec<Value> = vec![];
+    let mut keys: Vec<String> = vec![];
+    for (reg, result) in per_registry {
+        match result {
+            Ok(entries) => {
+                registries.push(json!({"id": reg.id, "name": reg.name, "ok": true, "error": null, "count": entries.len()}));
+                for e in entries {
+                    let key = normalize_url(&e.url);
+                    match keys.iter().position(|k| k == &key) {
+                        Some(i) => {
+                            let names = merged[i].get_mut("registries").and_then(Value::as_array_mut);
+                            if let Some(names) = names {
+                                if !names.iter().any(|n| n.as_str() == Some(reg.name.as_str())) {
+                                    names.push(json!(reg.name));
+                                }
+                            }
+                        }
+                        None => {
+                            keys.push(key);
+                            let mut v = entry_json(e, existing);
+                            v["registries"] = json!([reg.name]);
+                            v["registry"] = json!(reg.name);
+                            merged.push(v);
+                        }
+                    }
+                }
+            }
+            Err(err) => registries.push(json!({"id": reg.id, "name": reg.name, "ok": false, "error": err, "count": 0})),
+        }
+    }
+    json!({"entries": merged, "registries": registries})
+}
+
+/// Search every enabled registry at once for the player's search word: all of them
+/// asked together, each within `SEARCH_TIMEOUT_SECS`, so one slow or broken
+/// registry is reported in its own line and never blocks or blanks the others.
+/// A registry that is off is left out entirely — never fetched, as in `browse` —
+/// and with none on the answer is simply empty.
+pub async fn search_all(http: &reqwest::Client, registries: &[Registry], query: &str, existing: &[String]) -> Value {
+    let enabled: Vec<Registry> = registries.iter().filter(|r| r.enabled).cloned().collect();
+    if enabled.is_empty() {
+        return merge_search_results(&[], existing);
+    }
+    let asked = enabled.iter().map(|reg| async move {
+        let out = tokio::time::timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS), browse_entries(http, reg, query)).await;
+        let result = match out {
+            Ok(Ok(entries)) => Ok(entries),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("That registry didn't answer in time.".to_string()),
+        };
+        (reg.clone(), result)
+    });
+    let per_registry = futures_util::future::join_all(asked).await;
+    merge_search_results(&per_registry, existing)
 }
 
 #[cfg(test)]
@@ -600,5 +676,86 @@ mod tests {
         assert!(!reg.enabled);
         let err = browse(&reqwest::Client::new(), &reg, "", &[]).await.unwrap_err();
         assert!(err.to_string().contains("off"), "{err}");
+    }
+
+    fn reg(id: &str, name: &str, enabled: bool) -> Registry {
+        Registry { id: id.to_string(), name: name.to_string(), kind: "custom".to_string(), url: format!("https://{id}.example/api"), enabled }
+    }
+
+    fn entry(name: &str, url: &str) -> Entry {
+        Entry { name: name.to_string(), url: url.to_string(), description: None, games_count: None, status: vec![] }
+    }
+
+    #[test]
+    fn search_merge_dedupes_by_normalized_link_and_keeps_every_provenance() {
+        let first = reg("r1", "First Directory", true);
+        let second = reg("r2", "Second Directory", true);
+        let mut shared = entry("Shared (second listing)", "https://Example.COM:443/list.json/");
+        shared.description = Some("The second listing's words.".to_string());
+        shared.games_count = Some(99);
+        shared.status = vec!["Use At Your Own Risk".to_string()];
+        let mut winner = entry("Shared Sources", "https://example.com/list.json");
+        winner.description = Some("The first listing's words.".to_string());
+        winner.games_count = Some(7);
+        winner.status = vec!["Trusted".to_string()];
+        let merged = merge_search_results(&[
+            (first, Ok(vec![winner, entry("Only First", "https://example.com/only-first.json")])),
+            (second, Ok(vec![shared, entry("Only Second", "https://example.com/only-second.json")])),
+        ], &[]);
+        let entries = merged["entries"].as_array().unwrap();
+        // First listing wins its fields; order is the order first seen, registry by registry.
+        let names: Vec<&str> = entries.iter().map(|e| e["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Shared Sources", "Only First", "Only Second"]);
+        let shared = &entries[0];
+        assert_eq!(shared["description"], "The first listing's words.");
+        assert_eq!(shared["gamesCount"], 7);
+        assert_eq!(shared["status"], json!(["Trusted"]));
+        assert_eq!(shared["registries"], json!(["First Directory", "Second Directory"]));
+        assert_eq!(shared["registry"], "First Directory");
+        assert_eq!(entries[1]["registries"], json!(["First Directory"]));
+        assert_eq!(entries[2]["registry"], "Second Directory");
+        let registries = merged["registries"].as_array().unwrap();
+        assert_eq!(registries.len(), 2);
+        assert_eq!(registries[0]["count"], 2);
+        assert_eq!(registries[0]["ok"], true);
+        assert!(registries[0]["error"].is_null());
+        assert_eq!(registries[1]["name"], "Second Directory");
+    }
+
+    #[test]
+    fn search_merge_marks_what_the_player_already_has() {
+        let one = reg("r1", "Only Directory", true);
+        let merged = merge_search_results(&[
+            (one, Ok(vec![entry("Have It", "https://example.com/have.json"), entry("Want It", "https://example.com/want.json")])),
+        ], &["https://Example.com:443/have.json/".to_string()]);
+        let entries = merged["entries"].as_array().unwrap();
+        assert_eq!(entries[0]["alreadyAdded"], true);
+        assert_eq!(entries[1]["alreadyAdded"], false);
+    }
+
+    #[test]
+    fn search_merge_reports_a_failed_registry_without_losing_the_rest() {
+        let down = reg("r1", "Down Directory", true);
+        let up = reg("r2", "Up Directory", true);
+        let merged = merge_search_results(&[
+            (down, Err("The registry answered 403.".to_string())),
+            (up, Ok(vec![entry("Still There", "https://example.com/still.json")])),
+        ], &[]);
+        let registries = merged["registries"].as_array().unwrap();
+        assert_eq!(registries[0]["ok"], false);
+        assert_eq!(registries[0]["error"], "The registry answered 403.");
+        assert_eq!(registries[0]["count"], 0);
+        assert_eq!(registries[1]["ok"], true);
+        let entries = merged["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["name"], "Still There");
+        assert_eq!(entries[0]["registry"], "Up Directory");
+    }
+
+    #[tokio::test]
+    async fn search_all_with_no_registry_on_answers_empty() {
+        let off = [default_registry(), reg("r2", "Also Off", false)];
+        let out = search_all(&reqwest::Client::new(), &off, "anything", &[]).await;
+        assert_eq!(out, json!({"entries": [], "registries": []}));
     }
 }

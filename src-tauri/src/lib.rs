@@ -6784,6 +6784,19 @@ async fn registry_browse(st: State<'_, App>, id: String, query: Option<String>) 
     Ok(Value::Array(registry::browse(&st.http, &reg, query.as_deref().unwrap_or(""), &existing).await?))
 }
 
+/// Search every enabled registry at once, for the player's search word when there is
+/// one: the merged sources (each with the registries that listed it) and one line
+/// per registry asked, so a registry that did not answer is shown beside the
+/// partial answer instead of blanking it. Off registries are never fetched, and
+/// adding a found source stays `source_add`'s own road, confirm press included.
+#[tauri::command(async)]
+async fn registry_search_all(st: State<'_, App>, query: Option<String>) -> Res<Value> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let list = registry::listed(&ui);
+    let existing = sources::urls(&ui);
+    Ok(registry::search_all(&st.http, &list, query.as_deref().unwrap_or(""), &existing).await)
+}
+
 /// Source games whose titles resemble a recomp's original game, ranked. Nothing here downloads
 /// anything or matches a recomp; the player chooses a source title, then `source_match` checks
 /// the downloaded files against the recomp manifest (or offers explicit manual setup).
@@ -14349,7 +14362,7 @@ pub fn run() {
             android_log,
             add_github,
             source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
-            source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse,
+            source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse, registry_search_all,
             github_lookup,
             github_art,
             update_mine,
