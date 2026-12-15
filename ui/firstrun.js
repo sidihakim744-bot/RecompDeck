@@ -171,7 +171,7 @@
       }
       case 'welcome': {
         const tv = !!S.settings.start_in_tv;
-        return `<div class="oob-logo big">${LOGO}</div><h1>${esc(t('Welcome to RecompDeck'))}</h1><p class="oob-lead">${esc(t('Your own games, rebuilt for PC. A minute of setup and you\'re in.'))}</p>
+        return `<div class="oob-logo big">${LOGO}</div><h1>${esc(t('Welcome to RecompDeck Launcher'))}</h1><p class="oob-lead">${esc(t('Your own games, rebuilt for PC. A minute of setup and you\'re in.'))}</p>
           <div class="oob-three">
             <div class="oob-card">${ICON.find}<b>${esc(t('Finds your games'))}</b><span>${esc(t('Point it at your game backups and it spots the ones with recomps.'))}</span></div>
             <div class="oob-card">${ICON.disc}<b>${esc(t('Sets them up from your copy'))}</b><span>${esc(t('Your disc image or ROM is checked once. After that, you just press Play.'))}</span></div>

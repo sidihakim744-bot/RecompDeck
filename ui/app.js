@@ -6489,7 +6489,7 @@ function pageSettings() {
       break;
     }
     default:
-      body = group(t('About'), `<p style="margin:0 0 8px">RecompDeck ${esc(verName(S.version))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
+      body = group(t('About'), `<p style="margin:0 0 8px">RecompDeck Launcher ${esc(verName(S.version))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
         <p class="muted" style="margin:0">${esc(t('RecompDeck has no game files and never downloads any. Every recomp comes from its developer\'s own GitHub, and you set it up with your own copy of the game.'))}</p>`, `<button type="button" class="btn sm" data-act="about">${esc(t('More about it'))}</button>`)
         + starBanner()
         + group(t('Support'), row(t('Support RecompDeck'), t('Help keep it running and growing'), `<button type="button" class="btn" data-act="url" data-url="${SUPPORT}">${HEART}${esc(t('Support Us'))}</button>`))
@@ -10297,7 +10297,7 @@ function resetModal(what) {
 }
 
 function aboutModal() {
-  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompDeck</h2><div class="about-wm">Recomp<b>Deck</b></div>
+  modal(`<div class="about"><img src="img/mark.svg" alt="" width="72" height="72"><h2 class="sr">RecompDeck Launcher</h2><div class="about-wm">Recomp<b>Deck</b> Launcher</div>
     <p class="muted">${esc(tf('Version {v}', { v: verName(S.version) }))} · ${OS_NAME[S.os]} ${esc(S.arch)}</p>
     <p>${esc(t('Recompiled and decompiled PC games: find, install, update and play them, straight from each developer\'s own GitHub.'))}</p>
     <p class="muted" style="font-size:14px">${esc(t('RecompDeck has no game files and never downloads any. Every recomp runs with your own copy of the game. RecompDeck is free software under the GPL-3.0; each recomp has its own license, set by its developer.'))}</p>
@@ -10310,7 +10310,7 @@ function aboutModal() {
     if (x.dataset.x === 'me') invoke('open_url', { url: 'https://www.elripalda.com' }).catch(fail);
     if (x.dataset.x === 'support') invoke('open_url', { url: SUPPORT }).catch(fail);
     if (x.dataset.x === 'update') checkLauncher(x);
-  }, t('About RecompDeck'));
+  }, t('About RecompDeck Launcher'));
 }
 
 async function loadPads() {

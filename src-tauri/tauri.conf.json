@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "RecompDeck",
+        "title": "RecompDeck Launcher",
         "width": 1360,
         "height": 860,
         "minWidth": 560,
