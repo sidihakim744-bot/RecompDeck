@@ -13,6 +13,21 @@
 //! to ask for its metadata; the tests build their own sessions with both off and a loopback
 //! peer instead (see `download_only_options`).
 //!
+//! The shared session also persists its torrents to a fixed folder beside this module's
+//! diagnostics file (`torrent-session`, see `session_state_folder`) with librqbit's
+//! `fastresume` on, so a paused download resumes after a restart without re-hashing every
+//! piece it already has — the full recheck cost a plain restart pays, every time. Two
+//! guards make that safe. Only a paused download is left persisted: `download_with` forgets
+//! a torrent (`session.delete(id, false)`, files kept) as soon as its run ends in success,
+//! verified, or in definitive failure, so a finished torrent never resurrects at the next
+//! launch. And because librqbit 9.1's fastresume validation samples only a few pieces and
+//! treats a hash mismatch as a pass (its `check_piece` answers `Ok(false)` where the
+//! validation looks for an error), a resumed file can be silently corrupt while librqbit
+//! reports it finished: so before any path is returned, every piece covering the selected
+//! files is re-hashed here against the metadata and any mismatch fails the download
+//! (`verify_selected_pieces`). That final pass runs once per download and only over the
+//! selection, instead of a full pass over the selected bytes on every resume.
+//!
 //! A download takes only the files `select_files` picks (see there): when the game's archive
 //! is essentially the whole torrent, the loose files packed beside it — samples, posters,
 //! notes — never land on disk; for a loose folder only the obvious sample/trailer junk is
@@ -28,10 +43,12 @@ use serde::Serialize;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, ListOnlyResponse, Magnet, ManagedTorrent,
-    Session, SessionOptions, TorrentStats, TorrentStatsState,
+    Session, SessionOptions, SessionPersistenceConfig, TorrentStats, TorrentStatsState,
 };
+use sha1::{Digest, Sha1};
 use std::borrow::Cow;
 use std::future::Future;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -680,18 +697,124 @@ fn shared_options() -> SessionOptions {
     opts
 }
 
+/// Turn persistence and fastresume on together for `folder`. They are one choice, not two:
+/// persistence without fastresume restores the torrents at the next launch but makes each
+/// one re-hash everything it has (librqbit's non-persistent bitfield factory), while
+/// fastresume without persistence has nothing to resume from.
+fn with_fast_resume(mut opts: SessionOptions, folder: PathBuf) -> SessionOptions {
+    opts.fastresume = true;
+    opts.persistence = Some(SessionPersistenceConfig::Json { folder: Some(folder) });
+    opts
+}
+
+/// The shared session's options with persistence and fastresume on in `folder`: the same
+/// download-only, listener-less, DHT-on session as `shared_options`, plus resume after a
+/// restart (see the module doc for the guards that assumption needs).
+fn persistent_shared_options(folder: PathBuf) -> SessionOptions {
+    with_fast_resume(shared_options(), folder)
+}
+
+/// Where the shared session's persisted state lives: `torrent-session` inside the same
+/// data folder the diagnostics file sits in (see `diagnostics_path`), never a temp folder —
+/// a resume only survives a restart if the state does. `None` when that folder cannot be
+/// worked out, in which case the shared session simply runs unpersisted.
+fn session_state_folder() -> Option<PathBuf> {
+    crate::data_dir_early().map(|d| d.join("torrent-session"))
+}
+
+/// Move an unreadable `session.json` in `folder` aside (`session.json.bad-<secs>-<pid>`),
+/// keeping it for a later look instead of deleting it, and say whether one was moved.
+///
+/// A corrupt state file otherwise takes the whole session down at creation (librqbit
+/// propagates its JSON error out of `Session::new_with_opts`), so no torrent could ever be
+/// downloaded again until somebody found and removed the file by hand. The restart that
+/// follows starts from empty state — a paused download rechecks its files in full, which
+/// `verify_selected_pieces` makes safe — and the moved file is simply lost resume state,
+/// never data. Only a state that actually failed to parse is moved: a creation error for
+/// another reason (a network bind, say) leaves a good state file where it is.
+fn quarantine_unreadable_state(folder: &Path, err_text: &str) -> bool {
+    let state = folder.join("session.json");
+    if !state.is_file() {
+        return false;
+    }
+    let unreadable = err_text.contains("deserializing session database")
+        || std::fs::read_to_string(&state)
+            .map(|text| serde_json::from_str::<serde_json::Value>(&text).is_err())
+            .unwrap_or(true);
+    if !unreadable {
+        return false;
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let aside = folder.join(format!("session.json.bad-{secs}-{}", std::process::id()));
+    match std::fs::rename(&state, &aside) {
+        Ok(()) => {
+            eprintln!(
+                "Torrent session state {} was unreadable; moved aside to {}.",
+                state.display(),
+                aside.display()
+            );
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// The error a session that would not start is reported as, with librqbit's context chain.
+fn session_start_error<E: std::fmt::Display>(e: &E) -> Error {
+    Error::Msg(format!("Couldn't start torrent downloads: {e:#}"))
+}
+
+/// Create a session through `make_opts`, quarantining an unreadable persisted state file
+/// and retrying once with empty state when there is one (see
+/// `quarantine_unreadable_state`); any other failure is reported as it stands. `make_opts`
+/// is called per attempt because a failed creation consumes the options it was given.
+async fn new_session_with_quarantine(
+    default_folder: PathBuf,
+    make_opts: impl Fn() -> SessionOptions,
+    state_folder: Option<&Path>,
+) -> Res<Arc<Session>> {
+    match Session::new_with_opts(default_folder.clone(), make_opts()).await {
+        Ok(session) => Ok(session),
+        Err(e) => {
+            let quarantined = state_folder.is_some_and(|f| quarantine_unreadable_state(f, &format!("{e:#}")));
+            if !quarantined {
+                return Err(session_start_error(&e));
+            }
+            Session::new_with_opts(default_folder, make_opts())
+                .await
+                .map_err(|e| session_start_error(&e))
+        }
+    }
+}
+
 static SESSION: OnceLock<Arc<Session>> = OnceLock::new();
 
 /// The one session every download through this module shares, started on first use. Its
-/// default folder is never written to: every download names its own output folder.
+/// default folder is never written to: every download names its own output folder. Its
+/// persisted state, when a data folder is available, lives in `session_state_folder`;
+/// without one it runs unpersisted rather than in a temp folder a restart would lose.
 async fn session() -> Res<Arc<Session>> {
     if let Some(s) = SESSION.get() {
         return Ok(s.clone());
     }
     let folder = std::env::temp_dir().join("recompdeck-torrent");
-    let made = Session::new_with_opts(folder, shared_options())
-        .await
-        .map_err(|e| Error::Msg(format!("Couldn't start torrent downloads: {e:#}")))?;
+    let made = match session_state_folder() {
+        Some(state_folder) => {
+            let make_folder = state_folder.clone();
+            new_session_with_quarantine(
+                folder,
+                move || persistent_shared_options(make_folder.clone()),
+                Some(&state_folder),
+            )
+            .await?
+        }
+        None => Session::new_with_opts(folder, shared_options())
+            .await
+            .map_err(|e| Error::Msg(format!("Couldn't start torrent downloads: {e:#}")))?,
+    };
     // Two callers racing first use may each build a session; the loser is dropped unused.
     let _ = SESSION.set(made);
     Ok(SESSION.get().unwrap().clone())
@@ -753,16 +876,43 @@ fn check_relative(path: &Path) -> Res<()> {
     }
 }
 
+/// The per-piece SHA-1 hashes a torrent's metadata declares, and the piece length they
+/// were taken over. Kept beside `TorrentMeta` (whose public shape stays file-and-size
+/// only) so the final integrity recheck (`verify_selected_pieces`) compares exactly what
+/// the torrent itself declares.
+#[derive(Debug, Clone, PartialEq)]
+struct PieceHashes {
+    piece_length: u64,
+    hashes: Vec<[u8; 20]>,
+}
+
+fn piece_hashes_of(listed: &ListOnlyResponse) -> PieceHashes {
+    let info = listed.info.info();
+    let hashes = info
+        .pieces
+        .as_ref()
+        .chunks(20)
+        .filter(|chunk| chunk.len() == 20)
+        .map(|chunk| {
+            let mut hash = [0u8; 20];
+            hash.copy_from_slice(chunk);
+            hash
+        })
+        .collect();
+    PieceHashes { piece_length: u64::from(info.piece_length), hashes }
+}
+
 /// The list-only core behind `metadata`, against a caller-supplied session (the tests seed and
 /// leech locally with their own sessions). Also returns the .torrent bytes, so a download that
-/// follows does not resolve a magnet link a second time.
+/// follows does not resolve a magnet link a second time, and the metadata's piece hashes
+/// for `download_with`'s final recheck.
 async fn metadata_with(
     session: &Arc<Session>,
     source: &TorrentSource,
     timeout: Duration,
     cancel: &AtomicBool,
     initial_peers: Option<Vec<SocketAddr>>,
-) -> Res<(TorrentMeta, Vec<u8>)> {
+) -> Res<(TorrentMeta, Vec<u8>, PieceHashes)> {
     if cancelled(cancel) {
         return Err(Error::Cancelled);
     }
@@ -776,7 +926,7 @@ async fn metadata_with(
                 check_relative(&f.filename.to_pathbuf())?;
             }
             let torrent_bytes = listed.torrent_bytes.to_vec();
-            Ok((meta_from(&listed), torrent_bytes))
+            Ok((meta_from(&listed), torrent_bytes, piece_hashes_of(&listed)))
         }
         _ => Err(Error::Msg("Couldn't read that torrent's information.".into())),
     }
@@ -784,6 +934,7 @@ async fn metadata_with(
 
 /// What a finished download leaves behind: the files on disk, and how many bytes were uploaded
 /// getting them (zero for a download-only client; the tests assert exactly that).
+#[derive(Debug)]
 struct Outcome {
     paths: Vec<PathBuf>,
     uploaded_bytes: u64,
@@ -811,9 +962,160 @@ async fn add_selected(
     Ok(handle)
 }
 
+/// Forget a torrent from the (persisted) session, keeping its files, so it cannot come
+/// back at the next launch (see the module doc). Best-effort: a torrent that is not in
+/// the session — the add that was being forgiven never landed, say — is already forgotten.
+async fn forget_persisted(session: &Arc<Session>, infohash: &str) {
+    if let Ok(id) = torrent_id(infohash) {
+        let _ = session.delete(id, false).await;
+    }
+}
+
+/// The error a piece that does not match the torrent's declared hash is reported as:
+/// `relative` is the first selected file the piece touches.
+fn integrity_error(out_dir: &Path, relative: &Path) -> Error {
+    Error::Msg(format!(
+        "Downloaded file {} failed its integrity check.",
+        out_dir.join(relative).display()
+    ))
+}
+
+/// The file behind the cached handle in `verify_selected_pieces`: reopens only when the
+/// piece walk moves to a different file, which for long runs inside one file is most
+/// pieces not opening anything at all.
+fn cached_file<'a>(
+    open: &'a mut Option<(usize, std::fs::File)>,
+    index: usize,
+    path: &Path,
+) -> Res<&'a mut std::fs::File> {
+    let stale = !matches!(open, Some((i, _)) if *i == index);
+    if stale {
+        *open = Some((index, std::fs::File::open(path)?));
+    }
+    Ok(&mut open.as_mut().expect("just opened or still open").1)
+}
+
+/// The final integrity recheck every finished download goes through before its paths are
+/// handed back: re-hash, piece by piece in bounded reads, each piece that covers any of
+/// the selected files, against the hashes the metadata declares. A piece straddling a
+/// selected and an unselected file is hashed whole — both segments are on disk (the
+/// unselected file is still the placeholder librqbit wrote the piece into; its removal
+/// happens in the caller, after this) — while a piece covering only unselected files is
+/// never read. Any mismatch or short read fails with the integrity error naming the
+/// first selected file the piece touches, and the caller returns no paths.
+///
+/// This pass is what makes fastresume safe to use (see the module doc): it is the only
+/// check that sees a corrupt-but-readable piece a resumed torrent believes it has.
+/// Pieces are walked in torrent order, files strictly forward, so only the current
+/// file is ever open and a piece's bytes are hashed as they stream past.
+fn verify_selected_pieces(
+    out_dir: &Path,
+    meta: &TorrentMeta,
+    selected: &[usize],
+    pieces: &PieceHashes,
+) -> Res<()> {
+    // A selection of nothing (or only empty files) has no pieces to check.
+    let selected_total: u64 = selected.iter().fold(0u64, |acc, &i| acc.saturating_add(meta.files[i].len));
+    if selected_total == 0 {
+        return Ok(());
+    }
+    let piece_length = pieces.piece_length;
+    if piece_length == 0 {
+        return Err(Error::Msg("That torrent's information couldn't be read.".into()));
+    }
+    // Each file's offset in the torrent stream (the concatenation of every file, selected
+    // or not): a piece's bytes may come from several files, so this is the map from a
+    // piece to the on-disk segments that compose it.
+    let mut offsets: Vec<u64> = Vec::with_capacity(meta.files.len());
+    let mut at = 0u64;
+    for f in &meta.files {
+        offsets.push(at);
+        at = at.saturating_add(f.len);
+    }
+    let total_stream = at;
+    let chosen: std::collections::HashSet<usize> = selected.iter().copied().collect();
+    // The piece ranges the selection touches, merged: neighbouring files sharing a
+    // boundary piece (or abutting pieces) become one range walked once.
+    let mut order: Vec<usize> = selected.to_vec();
+    order.sort_unstable();
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    for &i in &order {
+        let len = meta.files[i].len;
+        if len == 0 {
+            continue;
+        }
+        let first = offsets[i] / piece_length;
+        let past_last = offsets[i].saturating_add(len).div_ceil(piece_length);
+        match ranges.last_mut() {
+            Some((_, last)) if first <= *last => *last = (*last).max(past_last),
+            _ => ranges.push((first, past_last)),
+        }
+    }
+    let mut first_file = 0usize;
+    let mut open: Option<(usize, std::fs::File)> = None;
+    for &(first_piece, past_last) in &ranges {
+        for piece in first_piece..past_last {
+            let Some(expected) = pieces.hashes.get(piece as usize) else {
+                return Err(Error::Msg("That torrent's information couldn't be read.".into()));
+            };
+            let stream_start = piece.saturating_mul(piece_length);
+            let stream_end = stream_start.saturating_add(piece_length).min(total_stream);
+            while first_file < meta.files.len()
+                && offsets[first_file].saturating_add(meta.files[first_file].len) <= stream_start
+            {
+                first_file += 1;
+            }
+            let mut hasher = Sha1::new();
+            let mut named: Option<&Path> = None;
+            let mut fi = first_file;
+            while fi < meta.files.len() && offsets[fi] < stream_end {
+                let file_start = offsets[fi];
+                let file_len = meta.files[fi].len;
+                let file_end = file_start.saturating_add(file_len);
+                if file_len > 0 && file_end > stream_start {
+                    if chosen.contains(&fi) && named.is_none() {
+                        named = Some(&meta.files[fi].relative_path);
+                    }
+                    let seg_start = file_start.max(stream_start);
+                    let seg_end = file_end.min(stream_end);
+                    let path = out_dir.join(&meta.files[fi].relative_path);
+                    let file = cached_file(&mut open, fi, &path)?;
+                    file.seek(SeekFrom::Start(seg_start - file_start))?;
+                    let mut remaining = seg_end - seg_start;
+                    let mut buf = [0u8; 64 * 1024];
+                    while remaining > 0 {
+                        let want = remaining.min(buf.len() as u64) as usize;
+                        let read = file.read(&mut buf[..want])?;
+                        if read == 0 {
+                            break;
+                        }
+                        hasher.update(&buf[..read]);
+                        remaining -= read as u64;
+                    }
+                    if remaining > 0 {
+                        let relative = named.unwrap_or(&meta.files[fi].relative_path);
+                        return Err(integrity_error(out_dir, relative));
+                    }
+                }
+                fi += 1;
+            }
+            if hasher.finalize().as_slice() != expected.as_slice() {
+                return Err(match named {
+                    Some(relative) => integrity_error(out_dir, relative),
+                    None => Error::Msg("A downloaded file failed its integrity check.".into()),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The download core behind `download`, against a caller-supplied session. Cancelling pauses
-/// the torrent and leaves its files in place, so a later run resumes from them; deleting
-/// anything is the install wiring's call, not this spike's.
+/// the torrent and leaves its files (and its persisted entry) in place, so a later run
+/// resumes from them. A run that ends any other way forgets the torrent — verified
+/// success, a download error, a given-up stall — so nothing finished resurrects from the
+/// persisted session at the next launch; deleting its files stays the install wiring's
+/// call, exactly as before.
 async fn download_with(
     session: &Arc<Session>,
     source: &TorrentSource,
@@ -830,7 +1132,7 @@ async fn download_with(
     }
     // Resolve first: the file list to verify against is known before any byte lands, and for a
     // magnet link the peers are asked once, not twice.
-    let (meta, torrent_bytes) = metadata_with(
+    let (meta, torrent_bytes, pieces) = metadata_with(
         session,
         source,
         DEFAULT_METADATA_TIMEOUT,
@@ -867,7 +1169,16 @@ async fn download_with(
         ratelimits: torrent_limits(download_limit_bps),
         ..Default::default()
     };
-    let mut handle = add_selected(session, &torrent_bytes, make_opts()).await?;
+    let mut handle = match add_selected(session, &torrent_bytes, make_opts()).await {
+        Ok(handle) => handle,
+        Err(e) => {
+            // The add may have landed in the persisted session before failing; a retry
+            // re-adds from the files (rechecking them), so forgetting costs time, never
+            // correctness.
+            forget_persisted(session, &meta.infohash).await;
+            return Err(e);
+        }
+    };
 
     let started = std::time::Instant::now();
     let mut watch = StallWatch::new();
@@ -879,12 +1190,15 @@ async fn download_with(
     loop {
         if cancelled(cancel) {
             persist_diagnostics(diag_path, &diag, &meta.infohash, "cancelled", started.elapsed().as_secs(), last_done_bytes, selected_total);
+            // Paused, not forgotten: the persisted entry (and the files) are what a later
+            // run resumes from after a restart.
             let _ = session.pause(&handle).await;
             return Err(Error::Cancelled);
         }
         let stats = handle.stats();
         if let Some(e) = &stats.error {
             persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
+            forget_persisted(session, &meta.infohash).await;
             return Err(Error::Msg(format!("The torrent download failed: {e}")));
         }
         // librqbit's own totals change meaning between its initializing state (the whole
@@ -930,12 +1244,14 @@ async fn download_with(
                     Ok(h) => handle = h,
                     Err(e) => {
                         persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
+                        forget_persisted(session, &meta.infohash).await;
                         return Err(e);
                     }
                 }
             }
             StallAction::GiveUp => {
                 persist_diagnostics(diag_path, &diag, &meta.infohash, "failed", started.elapsed().as_secs(), last_done_bytes, selected_total);
+                forget_persisted(session, &meta.infohash).await;
                 return Err(Error::Msg(
                     "The torrent download stopped making progress, and restarting it didn't help.".into(),
                 ));
@@ -949,31 +1265,51 @@ async fn download_with(
     persist_diagnostics(diag_path, &diag, &meta.infohash, "finished", started.elapsed().as_secs(), last_done_bytes, selected_total);
     let uploaded_bytes = handle.stats().uploaded_bytes;
     // Only the selected files are verified and returned: they are what was downloaded, and
-    // what the caller may place. The rest of the torrent was never asked for.
-    let mut paths = Vec::new();
-    for &i in &selected {
-        let f = &meta.files[i];
-        let path = out_dir.join(&f.relative_path);
-        let on_disk = std::fs::metadata(&path)?.len();
-        if on_disk != f.len {
-            return Err(Error::Msg(format!(
-                "Downloaded file {} has the wrong size.",
-                path.display()
-            )));
+    // what the caller may place. The rest of the torrent was never asked for. Verification
+    // is the size check that was already here, plus the final piece-hash recheck
+    // (`verify_selected_pieces`) a fastresumed torrent needs before its files may be
+    // served: either failing forgets the torrent like any other definitive failure, and
+    // no path is returned for a file that did not verify.
+    let verified: Res<Vec<PathBuf>> = (|| {
+        let mut paths = Vec::new();
+        for &i in &selected {
+            let f = &meta.files[i];
+            let path = out_dir.join(&f.relative_path);
+            let on_disk = std::fs::metadata(&path)?.len();
+            if on_disk != f.len {
+                return Err(Error::Msg(format!(
+                    "Downloaded file {} has the wrong size.",
+                    path.display()
+                )));
+            }
+            paths.push(path);
         }
-        paths.push(path);
-    }
-    paths.sort();
+        verify_selected_pieces(out_dir, &meta, &selected, &pieces)?;
+        paths.sort();
+        Ok(paths)
+    })();
+    let paths = match verified {
+        Ok(paths) => paths,
+        Err(e) => {
+            forget_persisted(session, &meta.infohash).await;
+            return Err(e);
+        }
+    };
     // librqbit's storage creates a file for every declared torrent file before downloading
     // any of them, selected or not: take the unselected ones away again, so a skipped
     // sample is absent from the folder (and from any whole-folder placing of it), not an
     // empty namesake. Every path here is a checked torrent-relative one inside `out_dir`.
+    // This runs after the hash recheck on purpose: a piece straddling a selected and an
+    // unselected file is hashed from both on-disk segments.
     let chosen: std::collections::HashSet<usize> = selected.iter().copied().collect();
     for (i, f) in meta.files.iter().enumerate() {
         if !chosen.contains(&i) {
             let _ = std::fs::remove_file(out_dir.join(&f.relative_path));
         }
     }
+    // Verified: forget the torrent (files kept) before handing its paths back, so the
+    // persisted session cannot resurrect a download that is already on disk complete.
+    forget_persisted(session, &meta.infohash).await;
     Ok(Outcome { paths, uploaded_bytes })
 }
 
@@ -987,15 +1323,18 @@ pub async fn metadata(
     if cancelled(cancel) {
         return Err(Error::Cancelled);
     }
-    let (meta, _) = metadata_with(&session().await?, source, timeout, cancel, None).await?;
+    let (meta, _, _) = metadata_with(&session().await?, source, timeout, cancel, None).await?;
     Ok(meta)
 }
 
 /// Downloads the selected files of a torrent (see `select_files`) into `out_dir`, reporting
 /// progress over those files' bytes as it goes. Existing files are reused, so an interrupted
 /// download resumes with the same selection. Cancelling pauses the torrent and keeps its
-/// files; a finished download is checked file by file (selected files only) against the
-/// metadata and returns their absolute paths, sorted.
+/// files (and, in the shared session, its persisted entry, so the next launch resumes it);
+/// a finished download is checked file by file (selected files only) and re-hashed piece
+/// by piece against the metadata (see `verify_selected_pieces`) before its absolute
+/// paths, sorted, are returned — and the torrent is then forgotten from the session,
+/// files kept, so it does not come back at the next launch.
 ///
 /// `download_limit_bps` is the caller's download-speed limit in bytes a second (0 for
 /// none), snapshotted here at the start and applied to this torrent for its whole run;
@@ -1195,6 +1534,230 @@ mod tests {
         (session, addr)
     }
 
+    /// A seeder that announces its real port to the test tracker: librqbit falls back to
+    /// port 4240 in tracker announces when its listener was asked for an ephemeral port
+    /// on loopback, so the port is probed first (bind, read, drop) and then given to the
+    /// listener both as its bind and its announced port. The probe-to-bind race that
+    /// leaves is retried a few times; a seeder that cannot bind simply tries another port.
+    async fn seeder_with_announce() -> (Arc<Session>, SocketAddr) {
+        for _ in 0..16 {
+            let probe = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let port = probe.local_addr().unwrap().port();
+            drop(probe);
+            let listen = ListenerOptions {
+                mode: ListenerMode::TcpOnly,
+                listen_addr: (Ipv4Addr::LOCALHOST, port).into(),
+                announce_port: Some(port),
+                ..Default::default()
+            };
+            let opts = SessionOptions {
+                dht: None,
+                disable_local_service_discovery: true,
+                listen: Some(listen),
+                ..Default::default()
+            };
+            let folder = std::env::temp_dir().join("recompdeck-torrent-test-seed");
+            if let Ok(session) = Session::new_with_opts(folder, opts).await {
+                let addr = session.listen_addr().unwrap();
+                assert_eq!(addr.port(), port);
+                return (session, addr);
+            }
+        }
+        panic!("no seeder could bind a probed loopback port");
+    }
+
+    /// A minimal UDP tracker on loopback (connect + announce, nothing else), running
+    /// on its own thread for the life of the test process. The restart tests need it:
+    /// a torrent a new session restores from persisted state gets no `initial_peers`
+    /// (librqbit returns the already-managed handle without applying the new add's
+    /// peer options), so the tracker the torrent itself announces to is the only way
+    /// back to the seeder — exactly like DHT or a real tracker in production.
+    fn start_udp_tracker() -> SocketAddr {
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = socket.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut peers: std::collections::HashMap<[u8; 20], Vec<(u32, u16)>> = std::collections::HashMap::new();
+            let mut buf = [0u8; 2048];
+            loop {
+                let Ok((len, src)) = socket.recv_from(&mut buf) else { continue };
+                let req = &buf[..len];
+                if req.len() < 16 {
+                    continue;
+                }
+                let action = u32::from_be_bytes(req[8..12].try_into().unwrap());
+                let txn: [u8; 4] = req[12..16].try_into().unwrap();
+                let mut resp: Vec<u8> = Vec::new();
+                match action {
+                    0 => {
+                        resp.extend_from_slice(&0u32.to_be_bytes());
+                        resp.extend_from_slice(&txn);
+                        resp.extend_from_slice(&0x1a2b_3c4d_5e6f_7788u64.to_be_bytes());
+                    }
+                    1 if req.len() >= 98 => {
+                        let mut infohash = [0u8; 20];
+                        infohash.copy_from_slice(&req[16..36]);
+                        let announced_ip = u32::from_be_bytes(req[84..88].try_into().unwrap());
+                        let ip = if announced_ip == 0 {
+                            match src.ip() {
+                                std::net::IpAddr::V4(v4) => u32::from(v4),
+                                std::net::IpAddr::V6(_) => continue,
+                            }
+                        } else {
+                            announced_ip
+                        };
+                        let announced_port = u16::from_be_bytes(req[96..98].try_into().unwrap());
+                        let port = if announced_port == 0 { src.port() } else { announced_port };
+                        let known = peers.entry(infohash).or_default();
+                        if !known.contains(&(ip, port)) {
+                            known.push((ip, port));
+                        }
+                        resp.extend_from_slice(&1u32.to_be_bytes());
+                        resp.extend_from_slice(&txn);
+                        resp.extend_from_slice(&60u32.to_be_bytes());
+                        resp.extend_from_slice(&0u32.to_be_bytes());
+                        resp.extend_from_slice(&(known.len() as u32).to_be_bytes());
+                        for (peer_ip, peer_port) in known.iter() {
+                            resp.extend_from_slice(&peer_ip.to_be_bytes());
+                            resp.extend_from_slice(&peer_port.to_be_bytes());
+                        }
+                    }
+                    _ => continue,
+                }
+                let _ = socket.send_to(&resp, src);
+            }
+        });
+        addr
+    }
+
+    /// A seeded pack on loopback, ready to leech: the seed folder (kept alive by the
+    /// caller), the .torrent bytes, the magnet, the infohash, the seeder's handle (for
+    /// its uploaded-bytes counter), its session and its address. The files are given in
+    /// `files` as (relative path, bytes); the caller decides the piece length, which
+    /// the boundary-sensitive tests below rely on. The torrent announces to a local UDP
+    /// tracker (see `start_udp_tracker`) and the seeder announces to it, so a leech
+    /// session restarted over persisted state finds the seeder again on its own.
+    async fn seeded_pack(
+        name: &str,
+        files: &[(&str, Vec<u8>)],
+        piece_length: u32,
+    ) -> (TempDir, Vec<u8>, String, String, Arc<ManagedTorrent>, Arc<Session>, SocketAddr) {
+        let seed_dir = TempDir::new(name);
+        let pack = seed_dir.path().join("pack");
+        for (path, bytes) in files {
+            write_file(&pack.join(path), bytes);
+        }
+        let tracker_addr = start_udp_tracker();
+        let created = create_torrent(
+            &pack,
+            CreateTorrentOptions {
+                piece_length: Some(piece_length),
+                trackers: vec![format!("udp://{tracker_addr}")],
+                ..Default::default()
+            },
+            &BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+        let magnet = created.as_magnet().to_string();
+        let infohash = created.info_hash().as_string();
+        let (seed_session, seed_addr) = seeder_with_announce().await;
+        let seed_opts = AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(pack.to_str().unwrap().to_string()),
+            disable_trackers: false,
+            ..Default::default()
+        };
+        let seed_handle = seed_session
+            .add_torrent(AddTorrent::TorrentFileBytes(torrent_bytes.clone().into()), Some(seed_opts))
+            .await
+            .unwrap()
+            .into_handle()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(30), seed_handle.wait_until_completed())
+            .await
+            .unwrap()
+            .unwrap();
+        // Let the seeder's first tracker announce land before any leech asks.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        (seed_dir, torrent_bytes, magnet, infohash, seed_handle, seed_session, seed_addr)
+    }
+
+    /// The loopback leech counterpart of the shared session's persistence: download-only
+    /// like `download_only_options`, with fastresume over `state_folder`, so a test can
+    /// let one session die and resume from a new one over the same state.
+    async fn persistent_leech(state_folder: &Path, default_folder: &Path) -> Arc<Session> {
+        let opts = with_fast_resume(download_only_options(), state_folder.to_path_buf());
+        Session::new_with_opts(default_folder.to_path_buf(), opts).await.unwrap()
+    }
+
+    /// Download at `limit_bps` until at least `cancel_after` selected bytes are reported
+    /// done, then cancel: the run ends paused with its files (and any persisted entry)
+    /// in place, exactly like a player cancelling mid-download. Returns the progress
+    /// reported at the cancel.
+    async fn partially_download(
+        session: Arc<Session>,
+        source: TorrentSource,
+        out_dir: PathBuf,
+        seed_addr: SocketAddr,
+        limit_bps: u64,
+        cancel_after: u64,
+    ) -> u64 {
+        let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let done_seen = done.clone();
+        let report = move |p: BtProgress| done_seen.store(p.done_bytes, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_seen = cancel.clone();
+        let task = tokio::spawn(async move {
+            download_with(
+                &session,
+                &source,
+                &out_dir,
+                &cancel_seen,
+                &report,
+                Some(vec![seed_addr]),
+                false,
+                limit_bps,
+                None,
+            )
+            .await
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while done.load(Ordering::Relaxed) < cancel_after {
+            assert!(std::time::Instant::now() < deadline, "download never reached {cancel_after} bytes");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        cancel.store(true, Ordering::Relaxed);
+        let r = task.await.unwrap();
+        assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
+        done.load(Ordering::Relaxed)
+    }
+
+    /// A full download from `seed_addr`, asserting it ends within the usual bound.
+    async fn full_download(
+        session: &Arc<Session>,
+        source: &TorrentSource,
+        out_dir: &Path,
+        seed_addr: SocketAddr,
+    ) -> Outcome {
+        let cancel = AtomicBool::new(false);
+        let report = |_p: BtProgress| {};
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            download_with(session, source, out_dir, &cancel, &report, Some(vec![seed_addr]), false, 0, None),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    }
+
+    /// Flip every bit of the byte at `offset` in `path`, size unchanged.
+    fn flip_byte(path: &Path, offset: usize) {
+        let mut bytes = std::fs::read(path).unwrap();
+        bytes[offset] ^= 0xFF;
+        std::fs::write(path, &bytes).unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn magnet_downloads_seeded_files_without_uploading() {
         // Seed tree: three files, one in a subfolder, sizes that cross piece boundaries.
@@ -1254,7 +1817,7 @@ mod tests {
         let source = TorrentSource::Magnet(magnet);
         let peers = Some(vec![seed_addr]);
 
-        let (meta, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
+        let (meta, _, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
             .await
             .unwrap();
         assert_eq!(meta.infohash, infohash);
@@ -1294,9 +1857,18 @@ mod tests {
         // Download-only held: the leech uploaded nothing to get its copies.
         assert_eq!(outcome.uploaded_bytes, 0);
 
-        // The infohash helpers work against this session: pause, resume, then forget the
-        // torrent (keeping its files, which the asserts above already read).
-        let handle = handle_of(&leech, &infohash).await.unwrap();
+        // The finished download already forgot the torrent (see `download_with`): it is
+        // not handled any more, files kept on disk as read above.
+        assert!(handle_of(&leech, &infohash).await.is_err());
+        // The session operations the install wiring pauses and resumes with still work
+        // on a torrent this session is handling: re-add from the same bytes and files,
+        // pause, unpause, then forget it again.
+        let re_opts = AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(out_dir.path().to_str().unwrap().to_string()),
+            ..Default::default()
+        };
+        let handle = add_selected(&leech, &torrent_bytes, re_opts).await.unwrap();
         leech.pause(&handle).await.unwrap();
         leech.unpause(&handle).await.unwrap();
         let id = torrent_id(&infohash).unwrap();
@@ -1454,7 +2026,7 @@ mod tests {
         let peers = Some(vec![seed_addr]);
 
         // Metadata still describes the whole torrent; the selection is the archive alone.
-        let (meta, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
+        let (meta, _, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
             .await
             .unwrap();
         assert_eq!(meta.total_bytes, 21_000);
@@ -1554,6 +2126,19 @@ mod tests {
         assert!(test.disable_local_service_discovery);
         assert!(test.listen.is_none());
         assert!(test.disable_upload);
+        // The persistent shared session keeps all of that and adds fastresume over the
+        // given folder — they come as a pair (see `with_fast_resume`), and the test
+        // sessions stay unpersisted unless a test asks otherwise.
+        let folder = std::env::temp_dir().join("recompdeck-torrent-test-state");
+        let persistent = persistent_shared_options(folder.clone());
+        assert!(persistent.fastresume);
+        assert!(matches!(&persistent.persistence, Some(SessionPersistenceConfig::Json { folder: Some(f) }) if *f == folder));
+        assert!(persistent.dht.is_some());
+        assert!(!persistent.disable_local_service_discovery);
+        assert!(persistent.listen.is_none());
+        assert!(persistent.disable_upload);
+        assert!(!test.fastresume);
+        assert!(test.persistence.is_none());
     }
 
     #[test]
@@ -1970,5 +2555,245 @@ mod tests {
         assert_eq!(capped.upload_bps, std::num::NonZeroU32::new(1));
         // An absurd limit clamps into librqbit's range instead of wrapping around.
         assert_eq!(torrent_limits(u64::MAX).download_bps, std::num::NonZeroU32::new(u32::MAX));
+    }
+
+    fn sha1_of(bytes: &[u8]) -> [u8; 20] {
+        let mut hash = [0u8; 20];
+        hash.copy_from_slice(&Sha1::digest(bytes));
+        hash
+    }
+
+    #[test]
+    fn the_final_hash_guard_covers_only_pieces_touching_selected_files() {
+        // Two 6-byte files over 4-byte pieces: piece 0 is a's, piece 1 straddles a's
+        // tail and b's head, piece 2 is b's alone. Selecting a alone must verify pieces
+        // 0-1 (whole, straddle included) and ignore piece 2 entirely.
+        let dir = TempDir::new("guard");
+        let path_a = dir.path().join("a.bin");
+        let path_b = dir.path().join("b.bin");
+        std::fs::write(&path_a, b"abcdef").unwrap();
+        std::fs::write(&path_b, b"ghijkl").unwrap();
+        let meta = meta_of(&[("a.bin", 6), ("b.bin", 6)]);
+        let pieces = PieceHashes {
+            piece_length: 4,
+            hashes: vec![sha1_of(b"abcd"), sha1_of(b"efgh"), sha1_of(b"ijkl")],
+        };
+        verify_selected_pieces(dir.path(), &meta, &[0], &pieces).unwrap();
+        // Corruption inside an unselected-only piece: still fine for this selection.
+        std::fs::write(&path_b, b"ghijkL").unwrap();
+        verify_selected_pieces(dir.path(), &meta, &[0], &pieces).unwrap();
+        // Corruption in the unselected segment of a straddling piece: the piece is
+        // hashed whole, so this fails — naming the selected file it touches.
+        std::fs::write(&path_b, b"GhijkL").unwrap();
+        let err = verify_selected_pieces(dir.path(), &meta, &[0], &pieces).unwrap_err();
+        assert!(err.to_string().contains("a.bin"), "{err}");
+        assert!(err.to_string().contains("failed its integrity check"), "{err}");
+        // And corruption in the selected file itself fails the same way.
+        std::fs::write(&path_b, b"ghijkl").unwrap();
+        std::fs::write(&path_a, b"Abcdef").unwrap();
+        let err = verify_selected_pieces(dir.path(), &meta, &[0], &pieces).unwrap_err();
+        assert!(err.to_string().contains("a.bin"), "{err}");
+    }
+
+    #[test]
+    fn an_unreadable_session_state_is_moved_aside_only_when_it_is_unreadable() {
+        let dir = TempDir::new("quarantine");
+        let state = dir.path().join("session.json");
+        // Garbage: moved aside, original gone, copy kept under the bad- name.
+        std::fs::write(&state, "not json{{{").unwrap();
+        assert!(quarantine_unreadable_state(dir.path(), "error deserializing session database: expected value"));
+        assert!(!state.exists());
+        let aside: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("session.json.bad-"))
+            .collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+        // An empty file is just as unreadable.
+        std::fs::write(&state, "").unwrap();
+        assert!(quarantine_unreadable_state(dir.path(), "EOF while parsing a value"));
+        // A readable state file behind an unrelated creation error stays put.
+        std::fs::write(&state, "{}").unwrap();
+        assert!(!quarantine_unreadable_state(dir.path(), "could not bind a port"));
+        // No state file at all: nothing to quarantine.
+        std::fs::remove_file(&state).unwrap();
+        assert!(!quarantine_unreadable_state(dir.path(), "error deserializing session database: x"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fastresumed_download_resumes_without_redownloading_what_it_has() {
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("a.bin", content(b'a', 100_000)),
+            ("b.bin", content(b'b', 80_000)),
+            ("c.bin", content(b'c', 60_000)),
+        ];
+        let total: u64 = files.iter().map(|(_, b)| b.len() as u64).sum();
+        let (_seed_dir, _bytes, magnet, infohash, seed_handle, _seed_session, seed_addr) =
+            seeded_pack("seed-resume", &files, 16_384).await;
+        let source = TorrentSource::Magnet(magnet);
+        let state = TempDir::new("state-resume");
+        let default_dir = TempDir::new("default-resume");
+        let out_dir = TempDir::new("out-resume");
+
+        // First run, at a trickle, cancelled about a third in: paused, files partial,
+        // persisted entry in place.
+        let session_a = persistent_leech(state.path(), default_dir.path()).await;
+        let done_at_cancel = partially_download(
+            session_a.clone(),
+            source.clone(),
+            out_dir.path().to_path_buf(),
+            seed_addr,
+            48 * 1024,
+            72_000,
+        )
+        .await;
+        assert!(done_at_cancel >= 72_000, "{done_at_cancel}");
+        let uploaded_before = seed_handle.stats().uploaded_bytes;
+        // The session dies; a new one over the same state folder restores the paused
+        // torrent on its own (the entry a cancel deliberately keeps).
+        drop(session_a);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let session_b = persistent_leech(state.path(), default_dir.path()).await;
+        assert!(handle_of(&session_b, &infohash).await.is_ok(), "paused torrent was not restored");
+
+        // Resume to completion through `download_with` like any other run.
+        let outcome = full_download(&session_b, &source, out_dir.path(), seed_addr).await;
+        assert_eq!(outcome.uploaded_bytes, 0);
+        for (name, bytes) in &files {
+            assert_eq!(&std::fs::read(out_dir.path().join(name)).unwrap(), bytes, "{name} differs");
+        }
+        // What the seeder had to send again is at most what was left at the cancel,
+        // plus generous slack for the bitfield flush window and the metadata — and
+        // strictly less than the whole torrent, which is what a downloaded-again
+        // resume would cost.
+        let re_sent = seed_handle.stats().uploaded_bytes - uploaded_before;
+        let remaining = total - done_at_cancel;
+        assert!(re_sent <= remaining + 256 * 1024, "re-sent {re_sent}, remaining was {remaining}");
+        assert!(re_sent < total, "re-sent {re_sent} of {total}");
+        // Success forgets the torrent in this session too.
+        assert!(handle_of(&session_b, &infohash).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn corruption_librqbit_misses_on_fastresume_is_caught_by_the_final_guard() {
+        let files: Vec<(&str, Vec<u8>)> = vec![("a.bin", content(b'a', 100_000)), ("b.bin", content(b'b', 80_000))];
+        let (_seed_dir, _bytes, magnet, infohash, _seed_handle, _seed_session, seed_addr) =
+            seeded_pack("seed-corrupt", &files, 16_384).await;
+        let source = TorrentSource::Magnet(magnet);
+        let state = TempDir::new("state-corrupt");
+        let default_dir = TempDir::new("default-corrupt");
+        let out_dir = TempDir::new("out-corrupt");
+
+        // Partial download, session dies, one byte of an already-held piece flips:
+        // librqbit's fastresume validation lets this straight through (see the module
+        // doc), so only the final guard can catch it.
+        let session_a = persistent_leech(state.path(), default_dir.path()).await;
+        partially_download(session_a.clone(), source.clone(), out_dir.path().to_path_buf(), seed_addr, 48 * 1024, 40_000).await;
+        drop(session_a);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        flip_byte(&out_dir.path().join("a.bin"), 5);
+
+        let session_b = persistent_leech(state.path(), default_dir.path()).await;
+        let cancel = AtomicBool::new(false);
+        let report = |_p: BtProgress| {};
+        let r = tokio::time::timeout(
+            Duration::from_secs(60),
+            download_with(&session_b, &source, out_dir.path(), &cancel, &report, Some(vec![seed_addr]), false, 0, None),
+        )
+        .await
+        .unwrap();
+        let err = r.unwrap_err();
+        assert!(err.to_string().contains("failed its integrity check"), "{err}");
+        // A failed verification is a definitive failure: no paths were returned (the
+        // Err above) and the torrent is forgotten, not left to resurrect.
+        assert!(handle_of(&session_b, &infohash).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_finished_torrent_does_not_resurrect_in_a_new_session() {
+        let files: Vec<(&str, Vec<u8>)> = vec![("a.bin", content(b'a', 30_000)), ("b.bin", content(b'b', 20_000))];
+        let (_seed_dir, _bytes, magnet, infohash, _seed_handle, _seed_session, seed_addr) =
+            seeded_pack("seed-noresurrect", &files, 8192).await;
+        let source = TorrentSource::Magnet(magnet);
+        let state = TempDir::new("state-noresurrect");
+        let default_dir = TempDir::new("default-noresurrect");
+        let out_dir = TempDir::new("out-noresurrect");
+
+        let session_a = persistent_leech(state.path(), default_dir.path()).await;
+        let outcome = full_download(&session_a, &source, out_dir.path(), seed_addr).await;
+        assert_eq!(outcome.uploaded_bytes, 0);
+        assert_eq!(outcome.paths.len(), files.len());
+        drop(session_a);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+
+        // A new session over the same state starts with no torrent at all: the finished
+        // download was forgotten when it verified, entry and state files purged.
+        let session_b = persistent_leech(state.path(), default_dir.path()).await;
+        assert!(handle_of(&session_b, &infohash).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_corrupt_session_file_is_quarantined_and_downloads_still_work() {
+        let state = TempDir::new("state-quarantine");
+        std::fs::write(state.path().join("session.json"), "garbage{{{").unwrap();
+        let default_dir = TempDir::new("default-quarantine");
+        let state_folder = state.path().to_path_buf();
+        let session = new_session_with_quarantine(
+            default_dir.path().to_path_buf(),
+            move || with_fast_resume(download_only_options(), state_folder.clone()),
+            Some(state.path()),
+        )
+        .await
+        .unwrap();
+        // The unreadable file was moved aside, not deleted, and a fresh state began.
+        assert!(!state.path().join("session.json").exists());
+        let aside: Vec<String> = std::fs::read_dir(state.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("session.json.bad-"))
+            .collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+
+        // And the session is fully usable.
+        let files: Vec<(&str, Vec<u8>)> = vec![("a.bin", content(b'a', 30_000))];
+        let (_seed_dir, _bytes, magnet, _infohash, _seed_handle, _seed_session, seed_addr) =
+            seeded_pack("seed-quarantine", &files, 8192).await;
+        let source = TorrentSource::Magnet(magnet);
+        let out_dir = TempDir::new("out-quarantine");
+        let outcome = full_download(&session, &source, out_dir.path(), seed_addr).await;
+        assert_eq!(outcome.uploaded_bytes, 0);
+        assert_eq!(std::fs::read(out_dir.path().join("a.bin")).unwrap(), files[0].1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn corruption_in_an_unselected_file_is_ignored_by_the_final_guard() {
+        // Piece-aligned sizes in any file order: the archive's pieces and the sample's
+        // piece never share a piece, so corrupting the sample — downloaded by nobody —
+        // cannot fail a guard that only covers the selection.
+        let archive = content(b'g', 32_768);
+        let sample = content(b's', 4_096);
+        let files: Vec<(&str, Vec<u8>)> = vec![("game.zip", archive.clone()), ("sample.mp4", sample.clone())];
+        let (_seed_dir, _bytes, magnet, _infohash, _seed_handle, _seed_session, seed_addr) =
+            seeded_pack("seed-unselected", &files, 4096).await;
+        let source = TorrentSource::Magnet(magnet);
+        let leech = Session::new_with_opts(
+            std::env::temp_dir().join("recompdeck-torrent-test-leech-unselected"),
+            download_only_options(),
+        )
+        .await
+        .unwrap();
+        let out_dir = TempDir::new("out-unselected");
+        partially_download(leech.clone(), source.clone(), out_dir.path().to_path_buf(), seed_addr, 16 * 1024, 8_192).await;
+        // Corrupt the sample file at its declared size (librqbit pre-created it empty,
+        // having never been asked to write its piece): one flipped byte.
+        let mut corrupted = sample;
+        corrupted[10] ^= 0xFF;
+        std::fs::write(out_dir.path().join("sample.mp4"), &corrupted).unwrap();
+
+        let outcome = full_download(&leech, &source, out_dir.path(), seed_addr).await;
+        assert_eq!(outcome.uploaded_bytes, 0);
+        assert_eq!(outcome.paths, vec![out_dir.path().join("game.zip")]);
+        assert_eq!(std::fs::read(out_dir.path().join("game.zip")).unwrap(), archive);
+        assert!(!out_dir.path().join("sample.mp4").exists());
     }
 }
