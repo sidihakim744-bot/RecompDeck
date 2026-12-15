@@ -88,7 +88,8 @@ test('Settings shows Simultaneous Downloads with the stored count selected, 1 by
 });
 
 // The Simultaneous Downloads change handler, as written: it persists the clamped count like
-// dl_limit_kbps and pumps the line, so raising it starts a waiting download straight away.
+// dl_limit_kbps and tells the core's queue, whose pump applies the new count and starts a
+// waiting download straight away when it is raised.
 function simultaneousChange(value) {
   const line = app.match(/^ {2}if \(el\.matches\('\[data-act="dl-simultaneous"\]'\)\) \{ .* \}$/m)[0].replace(/^ {2}if \(el\.matches\('\[data-act="dl-simultaneous"\]'\)\) \{ /, '').replace(/ \}$/, '');
   const saved = [];
@@ -96,13 +97,13 @@ function simultaneousChange(value) {
   const c = vm.createContext({
     el: { matches: () => true, value },
     saveUi: (patch) => { saved.push(patch); return Promise.resolve(); },
-    pumpDlQ: () => { pumped += 1; },
+    dlBuildsNotify: () => { pumped += 1; },
   });
   vm.runInContext(`${fn(app, 'dlSlots')}\n(function () { ${line} })();`, c);
   return Promise.resolve().then(() => ({ saved, pumped }));
 }
 
-test('changing Simultaneous Downloads persists the clamped count and pumps the line', async () => {
+test('changing Simultaneous Downloads persists the clamped count and tells the core queue', async () => {
   for (const [value, stored] of [['3', 3], ['99', 4], ['0', 1]]) {
     const r = await simultaneousChange(value);
     assert.deepEqual(JSON.parse(JSON.stringify(r.saved)), [{ dl_simultaneous: stored }]);

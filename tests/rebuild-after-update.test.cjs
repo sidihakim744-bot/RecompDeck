@@ -11,14 +11,21 @@ const app = read('ui/app.js');
 function harness(library, setup, due) {
   const block = app.slice(app.indexOf('// Builds after an update:'), app.indexOf('async function toggleRebuildAfterUpdate'));
   const updateGame = app.match(/^function updateGame\([^]*?^}/m)[0];
-  const log = { runs: [], toasts: [], windows: [], downloads: [] };
+  const log = { runs: [], toasts: [], windows: [], downloads: [], buildGate: [], cancels: [] };
   const S = { library, setup, setupJobs: {}, running: new Set(), uninstalling: new Set(), jobs: {}, updates: {} };
   const SU = { stage: 'steps' };
   const startInstall = (id) => { log.downloads.push(id); S.jobs[id] = { id, phase: 'download' }; return Promise.resolve(); };
   const names = ['S', 'SU', 'loadSetup', 'updateBuildDue', 'prepBlocked', 'newPrepOpts', 'invoke', 'toast', 'tf', 't', 'esc', 'cleanMsg', 'byId', 'render', 'updateBuildModal', 'parentId', 'startInstall', 'window'];
   const make = new Function(...names, `${block}\n${updateGame}; return { queueBuild, pumpBuilds, afterUpdate, buildWaits, updateGame, nextInLine, cancelDownload };`);
   const api = make(S, SU, async () => {}, (id) => due.has(id), () => false, (su) => (su.prepare_options || []).filter((o) => o.new),
-    (cmd, args) => { log.runs.push([cmd, args.id]); return Promise.resolve(); }, (msg, bad, html) => log.toasts.push(html || msg),
+    (cmd, args) => {
+      // The core queue is told whether a build is in the way (dl_queue_builds) and asked to
+      // cancel a waiting job: recorded apart from the build runs this file is about.
+      if (cmd === 'dl_queue_builds') log.buildGate.push(args.busy);
+      else if (cmd === 'cancel') log.cancels.push(args.id);
+      else log.runs.push([cmd, args.id]);
+      return Promise.resolve();
+    }, (msg, bad, html) => log.toasts.push(html || msg),
     (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]), (x) => x, (x) => x, (x) => x, () => null, () => {}, (id) => log.windows.push(id),
     (id) => id, startInstall, {});
   // Its download is in: as the install event does, the job goes and afterUpdate runs.
@@ -73,21 +80,22 @@ test('two updates landing at once still build one at a time', async () => {
   assert.ok(api.buildWaits('b'));
 });
 
-test('the next update that builds waits, download and all, for the build before it', async () => {
+test('the next update that builds is asked for at once, and the core is told a build is in its way', async () => {
   const lib = { a: { rebuild_after_update: true }, b: { rebuild_after_update: true } };
-  const { api, log, S } = harness(lib, { a: copy('/g/a'), b: copy('/g/b') }, new Set(['a', 'b']));
+  const { api, log } = harness(lib, { a: copy('/g/a'), b: copy('/g/b') }, new Set(['a', 'b']));
   api.updateGame('a');
   api.updateGame('b');
   await settle();
-  assert.deepEqual(log.downloads, ['a']);
-  assert.equal(S.jobs.b.held, true);
+  // Both are asked for straight away: whether the second may start while the first's build is
+  // in the way is the core queue's decision now (covered in Rust), told through dl_queue_builds.
+  assert.deepEqual(log.downloads, ['a', 'b']);
   await api.landed('a');
   await settle();
   assert.deepEqual(log.runs, [['setup_copy', 'a']]);
-  assert.deepEqual(log.downloads, ['a']);
+  assert.ok(log.buildGate.includes(true), 'a build in the way is told to the core');
   api.built('a');
   await settle();
-  assert.deepEqual(log.downloads, ['a', 'b']);
+  assert.ok(log.buildGate.includes(false), 'the way clear is told too, so the next update may go');
 });
 
 test('a game that builds on Play downloads its update at once', async () => {
@@ -99,7 +107,7 @@ test('a game that builds on Play downloads its update at once', async () => {
   assert.deepEqual(log.downloads, ['a', 'c']);
 });
 
-test('the next update goes as soon as the one before turns out to need the player', async () => {
+test('an update whose build turns out to need the player leaves the way clear for the next', async () => {
   const lib = { a: { rebuild_after_update: true }, b: { rebuild_after_update: true } };
   const gone = { copy: null, kept: false, inputs: [] };
   const { api, log } = harness(lib, { a: gone, b: copy('/g/b') }, new Set(['a', 'b']));
@@ -110,20 +118,24 @@ test('the next update goes as soon as the one before turns out to need the playe
   await settle();
   assert.deepEqual(log.runs, []);
   assert.deepEqual(log.downloads, ['a', 'b']);
+  assert.ok(log.buildGate.includes(false), 'no build is in the way, and the core is told so');
 });
 
-test('Cancel takes an update waiting its turn out of line', async () => {
+test('Cancel on an update waiting in the core queue asks the core to take it out', async () => {
   const lib = { a: { rebuild_after_update: true }, b: { rebuild_after_update: true } };
   const { api, log, S } = harness(lib, { a: copy('/g/a'), b: copy('/g/b') }, new Set(['a', 'b']));
   api.updateGame('a');
   api.updateGame('b');
   await settle();
   await api.cancelDownload('b');
-  assert.equal(S.jobs.b, undefined);
+  // Asked of the core (which takes it out of its queue; its journal entry goes with it).
+  assert.deepEqual(log.cancels, ['b']);
+  // And no build of b ever runs, whatever a's build does.
+  delete S.jobs.b;
   await api.landed('a');
   api.built('a');
   await settle();
-  assert.deepEqual(log.downloads, ['a']);
+  assert.deepEqual(log.runs, [['setup_copy', 'a']]);
 });
 
 test('a queued build waits while another setup runs', async () => {

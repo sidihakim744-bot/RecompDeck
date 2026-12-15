@@ -1056,8 +1056,10 @@ function installContext(opts) {
     dlArgs: (id, args) => { calls.dlArgs.push({ id, args }); },
     srcTwinReset: () => {},
     render: () => {},
+    window: {},
+    buildsAfterUpdate: () => false,
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlSlots') + topFn('dlMovingCount') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('sourceInstallArgs') + topFn('enqueueDl') + topFn('applyDlQueue') + topFn('startSourceInstall') + topFn('resumeDl'), c);
   return { c, calls };
 }
 
@@ -1070,8 +1072,11 @@ test('startSourceInstall downloads the recommended option and says where from', 
   await c.startSourceInstall('src-1');
   assert.deepEqual(calls.toast, [{ text: 'Downloading from best.example.', bad: undefined }]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.dlArgs)), [{ id: 'src-1', args: { id: 'src-1', srcOption: 1 } }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1 } }]);
-  assert.equal(c.S.jobs['src-1'].phase, 'prepare');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, waitsBuild: false, group: null } }]);
+  // The window shows no job of its own: the core's queue (dlqueue) is what draws it waiting.
+  c.applyDlQueue({ jobs: [{ id: 'src-1', kind: 'source' }] });
+  assert.equal(c.S.jobs['src-1'].phase, 'queued');
+  assert.equal(c.S.jobs['src-1'].held, true);
 });
 
 test('startSourceInstall with a chosen host downloads that option from that host and remembers it', async () => {
@@ -1083,7 +1088,7 @@ test('startSourceInstall with a chosen host downloads that option from that host
   await c.startSourceInstall('src-1', 'recomp-1', 'pixeldrain.com');
   assert.deepEqual(calls.toast, [{ text: 'Downloading from pixeldrain.com.', bad: undefined }]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.dlArgs)), [{ id: 'src-1', args: { id: 'src-1', srcOption: 1, srcHost: 'pixeldrain.com' } }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com' } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com', waitsBuild: false, group: 'recomp-1' } }]);
 });
 
 test('startSourceInstall says Torrent, not the torrent hash, when a torrent was chosen', async () => {
@@ -1092,7 +1097,7 @@ test('startSourceInstall says Torrent, not the torrent hash, when a torrent was 
   const { c, calls } = installContext(opts);
   await c.startSourceInstall('src-1', 'recomp-1', hash);
   assert.deepEqual(calls.toast, [{ text: 'Downloading from Torrent.', bad: undefined }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 0, host: hash } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 0, host: hash, waitsBuild: false, group: 'recomp-1' } }]);
 });
 
 test('resumeDl passes the host saved in dlArgs back to install_source', async () => {
@@ -1100,7 +1105,7 @@ test('resumeDl passes the host saved in dlArgs back to install_source', async ()
   c.S.dlArgs = { 'src-1': { id: 'src-1', srcOption: 1, srcHost: 'pixeldrain.com' } };
   c.S.paused = { 'src-1': { id: 'src-1' } };
   await c.resumeDl('src-1');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com' } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com', waitsBuild: false, group: null } }]);
 });
 
 test('resumeDl without a saved host passes only the option, as before', async () => {
@@ -1108,7 +1113,7 @@ test('resumeDl without a saved host passes only the option, as before', async ()
   c.S.dlArgs = { 'src-1': { id: 'src-1', srcOption: 1 } };
   c.S.paused = { 'src-1': { id: 'src-1' } };
   await c.resumeDl('src-1');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1 } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, waitsBuild: false, group: null } }]);
 });
 
 test('startSourceInstall with no options says so and downloads nothing', async () => {

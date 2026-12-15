@@ -139,15 +139,15 @@ function installContext() {
       if (cmd === 'source_options') return [{ index: 0, sites: 1, hosts: [{ host: 'h.example' }] }];
       return null;
     },
-    startDl: (id, run) => { run(); },
     srcTwinReset: () => {},
     render: () => {},
     fail: (e) => { throw e; },
     toast: () => {},
     fmtB: String,
+    buildsAfterUpdate: () => false,
     calls,
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('dlArgs') + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('resumeDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('dlArgs') + topFn('sourceInstallArgs') + topFn('enqueueDl') + topFn('startSourceInstall') + topFn('resumeDl'), c);
   return { c, calls };
 }
 
@@ -155,22 +155,21 @@ test('the built-in pick reaches install_source as torrentNative and Resume keeps
   const { c, calls } = installContext();
   await c.startSourceInstall('src1', 'recomp', `torrent:${HASH}`, true);
   const started = calls.invoke.find((x) => x.cmd === 'install_source');
-  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, waitsBuild: false, group: 'recomp' });
   assert.equal(c.S.dlArgs.src1.srcTorrentNative, true);
-  assert.equal(c.S.jobs.src1.torrentNative, true);
 
   calls.invoke.length = 0;
   c.S.jobs = {};
   c.resumeDl('src1');
   const resumed = calls.invoke.find((x) => x.cmd === 'install_source');
-  assert.deepEqual(JSON.parse(JSON.stringify(resumed.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, waitsBuild: false, group: null });
 });
 
 test('a plain host pick reaches install_source with no torrentNative at all', async () => {
   const { c, calls } = installContext();
   await c.startSourceInstall('src1', 'recomp', 'h.example');
   const started = calls.invoke.find((x) => x.cmd === 'install_source');
-  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: 'h.example' });
+  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: 'h.example', waitsBuild: false, group: 'recomp' });
   assert.equal('srcTorrentNative' in c.S.dlArgs.src1, false);
 });
 
@@ -178,14 +177,14 @@ test('a per-torrent limit reaches install_source and Resume keeps it', async () 
   const { c, calls } = installContext();
   await c.startSourceInstall('src1', 'recomp', `torrent:${HASH}`, true, 512);
   const started = calls.invoke.find((x) => x.cmd === 'install_source');
-  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512 });
+  assert.deepEqual(JSON.parse(JSON.stringify(started.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512, waitsBuild: false, group: 'recomp' });
   assert.equal(c.S.dlArgs.src1.srcTorrentLimitKbps, 512);
 
   calls.invoke.length = 0;
   c.S.jobs = {};
   c.resumeDl('src1');
   const resumed = calls.invoke.find((x) => x.cmd === 'install_source');
-  assert.deepEqual(JSON.parse(JSON.stringify(resumed.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512 });
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.args)), { id: 'src1', option: 0, host: `torrent:${HASH}`, torrentNative: true, torrentLimitKbps: 512, waitsBuild: false, group: null });
 });
 
 test('no per-torrent limit pick reaches install_source with no torrentLimitKbps at all', async () => {
@@ -202,7 +201,7 @@ function downloadsContext(job) {
   const c = vm.createContext({
     S: {
       jobs: job ? { g1: job } : {}, paused: {}, recent: [], updates: {}, library: {},
-      dlHist: [], settings: { ui: {} }, building: null, buildQ: [], setupJobs: {}, dlQ: [], updQ: [], twinOf: {}, dlArgs: {},
+      dlHist: [], settings: { ui: {} }, building: null, buildQ: [], setupJobs: {}, queue: [], queueBlocked: false, twinOf: {}, dlArgs: {},
     },
     t, tf, tn, esc,
     byId: (id) => ({ id, name: 'Game ' + id }),

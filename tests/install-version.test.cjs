@@ -109,10 +109,12 @@ function pickedInstall(setup) {
     dlArgs: (id, args) => { c.S.dlArgs[id] = args; },
     invoke: (cmd, args) => { sent.push([cmd, args]); return Promise.resolve(); },
     byId: () => null,
+    buildsAfterUpdate: () => false,
+    fail: () => {},
   });
   c.window.tvPickBuild = (id, builds, current, go) => { go('Longshot.AppImage'); return true; };
   setup(c.S);
-  vm.runInContext(fn('pickBuild') + fn('dlSlots') + fn('dlMovingCount') + fn('dlMoving') + fn('holdDl') + fn('startDl'), c);
+  vm.runInContext(fn('pickBuild') + fn('enqueueDl'), c);
   c.pickBuild('longshot', [{ name: 'Longshot.AppImage' }], '');
   return sent[0][1];
 }

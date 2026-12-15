@@ -4603,114 +4603,80 @@ async function suBegin(path, anyway) {
 // Finish the Update window.
 S.buildQ = [];
 S.building = null;
-// Their downloads take turns the same way: the next such update starts downloading only once the
-// one before it has built (or turned out to need the player). Games that build on Play download
-// as before.
-S.updQ = [];
-// Ordinary installs too, from now on: while every simultaneous slot is taken (Settings →
-// Downloads, 1 by default), the next installs wait here (held jobs with their start kept), and
-// the core is only asked when pumpDlQ starts one — so the order on Downloads (↑/↓ there) is the
-// order they really start in. The core's own queue is first come, first served, and can't be
-// reordered once a job is in it. Updates that build after downloading keep S.updQ above: their
-// turn also waits for the build before them.
-S.dlQ = [];
-S.dlPauseAll = false;
-S.updStarting = new Set();
+// Their downloads take turns the same way, in the core's download queue: asking for an install
+// puts it in that queue with its arguments, the core starts the next one when a slot frees, and
+// ↑/↓ on Downloads asks the core to swap it — so the order shown is the order they really start
+// in, on every window (desktop, Big Picture, phone), and it is still the order after a restart
+// (the queue is journaled in the core). The window only ever shows the queue it is told about
+// (applyDlQueue, from the dlqueue events and download_queue at startup): a waiting job is
+// drawn as a held queued job of S.jobs, which is display state, never the line itself.
+S.queue = [];
+S.queueBlocked = false;
 S.afterUpd = new Set();
 const buildsAfterUpdate = (id) => !!(S.library[parentId(id)] || {}).rebuild_after_update;
-// An update that builds after it downloads is on its way: starting, downloading, just in, or building.
-function updateChainBusy() {
-  const downloading = Object.values(S.jobs).some((j) => !j.held && buildsAfterUpdate(j.id));
-  const building = !!S.building || !!S.pumping || S.buildQ.length > 0;
-  return downloading || building || S.updStarting.size > 0 || S.afterUpd.size > 0;
+// Whether a build is in the way of an update that builds after it downloads. The build queue
+// itself is still the window's (builds are setup work, not downloads), so the window tells the
+// core when that changes and the core decides which waiting update it stops.
+function dlBuildsBusy() {
+  return !!S.building || !!S.pumping || S.buildQ.length > 0 || S.afterUpd.size > 0;
 }
-// Waiting its turn: shown with the downloads waiting on Downloads, and the core isn't asked yet.
-function holdUpdate(id) {
-  if (S.updQ.includes(id)) return;
-  S.updQ.push(id);
-  S.jobs[id] = { id, phase: 'queued', held: true, done: 0, total: 0, at: Date.now() };
-  render(true);
+function dlBuildsNotify() {
+  invoke('dl_queue_builds', { busy: dlBuildsBusy() }).catch(() => {});
 }
-function pumpUpdates() {
-  if (updateChainBusy()) return;
-  const id = S.updQ.shift();
-  if (!id) return;
-  delete S.jobs[id];
-  updateGame(id);
-}
-// How many downloads are moving now (held ones in the line don't count), and is every
-// simultaneous slot taken? Either way the line waits. The core counts the same way for jobs
-// started any other way (an auto-update, a resumed journal entry), so the two never pass
-// the setting's number together.
-function dlMovingCount() {
-  return Object.values(S.jobs).filter((j) => !j.held && !j.plug).length;
-}
-function dlMoving() {
-  return dlMovingCount() >= dlSlots(S.settings && S.settings.ui);
-}
-function holdDl(id, run) {
-  if (!(S.dlQ || []).some((q) => q.id === id)) (S.dlQ = S.dlQ || []).push({ id, run });
-  S.jobs[id] = { id, phase: 'queued', held: true, done: 0, total: 0, at: Date.now() };
-  render(true);
-}
-// Start now, or wait in line behind what's moving (or already waiting): the run kept is the
-// job-creating, core-asking half of starting, so holding it here is what lets ↑/↓ decide.
-function startDl(id, run) {
-  if (dlMoving() || (S.dlQ || []).length) { holdDl(id, run); return null; }
-  return run();
-}
-function pumpDlQ() {
-  // Pause all holds the line too, until a resume (or cancelling every paused download).
-  if (S.dlPauseAll) {
-    if (Object.keys(S.paused || {}).length) return;
-    S.dlPauseAll = false;
+// The core queue as it stands: its waiting jobs, in starting order, become held queued jobs on
+// Downloads, and one no longer waiting (started, cancelled in the queue) leaves that shape —
+// a job already told about as running is never touched here.
+function applyDlQueue(q) {
+  if (!q) return;
+  const jobs = q.jobs || [];
+  const ids = new Set(jobs.map((j) => j.id));
+  for (const id of Object.keys(S.jobs)) if (S.jobs[id] && S.jobs[id].held && !ids.has(id)) delete S.jobs[id];
+  S.queue = jobs;
+  S.queueBlocked = !!(q.builds_busy || q.awaiting_build);
+  for (const j of jobs) {
+    const cur = S.jobs[j.id];
+    if (!cur || cur.held) S.jobs[j.id] = { id: j.id, phase: 'queued', held: true, done: cur ? cur.done || 0 : 0, total: cur ? cur.total || 0 : 0, at: Date.now() };
   }
-  // Fill every free slot (with the setting at its default 1, that's the one head, as before):
-  // run() puts its job in S.jobs as it starts, so the count above sees it at once.
-  while ((S.dlQ || []).length && !dlMoving()) {
-    // An update that builds after downloading keeps its chain's rule even in this line: it doesn't
-    // start while the build before it (or another such update) is still going.
-    if (buildsAfterUpdate(S.dlQ[0].id) && updateChainBusy()) return;
-    const next = S.dlQ.shift();
-    delete S.jobs[next.id];
-    next.run();
-  }
+  render(true);
+  if (window.tvRedraw) window.tvRedraw();
 }
-// ↑/↓ on a waiting row: whichever line it's in (these installs, or the updates above).
+// Asks the core for one install, now: it joins the core's queue with its arguments, and the
+// core starts it at its turn. The arguments are also kept here, so Resume carries on with the
+// same version and folder (see dlArgs).
+function enqueueDl(job) {
+  const id = job.id;
+  if (job.kind === 'source') {
+    const picked = { id, srcOption: job.option };
+    if (job.host) picked.srcHost = job.host;
+    if (job.torrentNative) picked.srcTorrentNative = true;
+    if (job.torrentLimitKbps) picked.srcTorrentLimitKbps = job.torrentLimitKbps;
+    dlArgs(id, picked);
+    return invoke('install_source', Object.assign(sourceInstallArgs(id, picked), { waitsBuild: !!job.waitsBuild, group: job.group || null })).catch((e) => { fail(e); render(true); });
+  }
+  const args = { id, dir: job.dir || null, tag: job.tag || null, file: job.file || null };
+  dlArgs(id, args);
+  return invoke('install', Object.assign({}, args, { waitsBuild: !!job.waitsBuild, group: job.group || null })).catch((e) => { fail(e); render(true); });
+}
+// ↑/↓ on a waiting row: the core swaps it in the queue (and journals the new order); the
+// dlqueue event that follows redraws the line.
 function moveDlWait(id, dir) {
-  const dlPos = (S.dlQ || []).findIndex((q) => q.id === id);
-  const list = dlPos >= 0 ? S.dlQ : S.updQ || [];
-  const i = dlPos >= 0 ? dlPos : list.indexOf(id), j = i + dir;
-  if (i < 0 || j < 0 || j >= list.length) return;
-  [list[i], list[j]] = [list[j], list[i]];
-  render(true);
+  invoke('dl_queue_move', { id, dir }).catch(() => {});
 }
-// Pause all on Downloads: the waiting ones first, so none of them starts when the moving one stops.
+// Pause all on Downloads: the core holds its line first, so nothing starts when the moving
+// download stops, and pauses every running one.
 async function pauseAll() {
-  // The held line waits too (pumpDlQ checks this), instead of starting when the moving one stops.
-  S.dlPauseAll = true;
-  const ids = Object.keys(S.jobs).filter(canPause);
-  const waiting = ids.filter((id) => S.jobs[id].phase === 'queued');
-  const moving = ids.filter((id) => S.jobs[id].phase !== 'queued');
-  for (const id of waiting.concat(moving)) await invoke('pause', { id }).catch(() => {});
+  await invoke('dl_pause_all').catch(() => {});
 }
-// Cancel on a download: one waiting its turn here leaves the line; the rest the core stops.
+// Cancel on a download: the core stops it — one still waiting its turn leaves the queue there,
+// with no journal entry left behind. A waiting copy in a Download chain never started and gets
+// no end event from the core, so cancelling it here also ends the chain (the recomp does not
+// start by itself), and says the slot held for it is free.
 function cancelDownload(id) {
-  if ((S.jobs[id] || {}).held) {
-    S.dlQ = (S.dlQ || []).filter((q) => q.id !== id);
-    S.updQ = S.updQ.filter((x) => x !== id);
-    delete S.jobs[id];
-    // A held copy in a Download chain never started and gets no end event from the core:
-    // cancelling it here ends the chain (the recomp does not start by itself).
-    if (typeof twinChainRecomp === 'function' && typeof abortTwinChain === 'function') {
-      const chainRecomp = twinChainRecomp(id);
-      if (chainRecomp) abortTwinChain(chainRecomp, id, { phase: 'cancelled' });
-    }
-    render(true);
-    if (window.tvRedraw) window.tvRedraw();
-    return Promise.resolve();
+  if ((S.queue || []).some((q) => q.id === id) && typeof twinChainRecomp === 'function' && typeof abortTwinChain === 'function') {
+    const chainRecomp = twinChainRecomp(id);
+    if (chainRecomp) abortTwinChain(chainRecomp, id, { phase: 'cancelled' });
   }
-  if ((S.paused || {})[id]) { delete S.paused[id]; render(true); setTimeout(pumpDlQ, 0); }
+  if ((S.paused || {})[id]) delete S.paused[id];
   return invoke('cancel', { id });
 }
 // Built in the background as it is: nothing to ask the player first.
@@ -4728,8 +4694,10 @@ function noteBuilt(id) {
   const built = Object.assign({}, (S.settings.ui || {}).built_after, { [pid]: tag });
   saveUi({ built_after: built }, true);
 }
-// A build started or ended: Downloads (the desktop's and Big Picture's) and the sidebar's count.
+// A build started or ended: Downloads (the desktop's and Big Picture's) and the sidebar's count,
+// and the core's queue told whether a build is now in the way of a waiting update.
 function buildsChanged() {
+  dlBuildsNotify();
   renderSide();
   if (S.view === 'downloads') render(true);
   if (window.tvRedraw) window.tvRedraw();
@@ -4747,10 +4715,12 @@ function queueBuild(id) {
   // the build after the update, shown building on Downloads, not queued behind itself.
   if ((S.setupJobs || {})[id]) {
     if (!S.building) S.building = id;
+    dlBuildsNotify();
     if (S.view === 'downloads') render(true);
     return;
   }
   S.buildQ.push(id);
+  dlBuildsNotify();
   pumpBuilds();
 }
 // The next one in the queue, when nothing else is setting up. A game whose build isn't due any
@@ -4763,7 +4733,7 @@ async function pumpBuilds() {
   // One pass at a time: while it reads the next game's setup, a second update landing (Update
   // All) would otherwise find nothing building yet and start its own build beside it.
   S.pumping = true;
-  try { await startNextBuild(); } finally { S.pumping = false; pumpDlQ(); pumpUpdates(); }
+  try { await startNextBuild(); } finally { S.pumping = false; dlBuildsNotify(); }
 }
 async function startNextBuild() {
   while (S.buildQ.length) {
@@ -4771,6 +4741,7 @@ async function startNextBuild() {
     await loadSetup(id);
     if (S.running.has(id) || !buildsQuietly(id)) continue;
     S.building = id;
+    dlBuildsNotify();
     if (S.view === 'downloads') render(true);
     const su = S.setup[id];
     const named = (su.inputs || []).length > 0;
@@ -4797,15 +4768,13 @@ async function afterUpdate(id, name) {
     if (buildsQuietly(id)) queueBuild(id);
   } finally {
     S.afterUpd.delete(id);
-    pumpDlQ();
-    pumpUpdates();
+    dlBuildsNotify();
   }
 }
-// A setup ended: the next build, and then the next update's download.
+// A setup ended: the next build, and the core's queue told whether a build is still in the way.
 function nextInLine() {
   pumpBuilds();
-  pumpDlQ();
-  pumpUpdates();
+  dlBuildsNotify();
 }
 async function toggleRebuildAfterUpdate(id) {
   const on = !(S.library[id] || {}).rebuild_after_update;
@@ -5453,7 +5422,7 @@ document.addEventListener('change', (e) => {
   if (el.matches('[data-act="dl-limit"]')) { saveUi({ dl_limit: Number(el.value) || 0 }).then(sendLimits); return; }
   if (el.matches('[data-act="dl-limit-preset"]')) { const kbps = dlPresetKbps(el.value); if (kbps != null) saveUi({ dl_limit_kbps: kbps }); return; }
   if (el.matches('[data-act="dl-limit-kbps"]')) { const v = Math.max(0, Math.floor(Number(el.value) || 0)); saveUi({ dl_limit_kbps: v }); const sel = el.closest('.acts') && el.closest('.acts').querySelector('[data-act="dl-limit-preset"]'); if (sel) sel.value = dlLimitPreset(v); return; }
-  if (el.matches('[data-act="dl-simultaneous"]')) { saveUi({ dl_simultaneous: dlSlots({ dl_simultaneous: el.value }) }).then(() => pumpDlQ()); return; }
+  if (el.matches('[data-act="dl-simultaneous"]')) { saveUi({ dl_simultaneous: dlSlots({ dl_simultaneous: el.value }) }).then(() => dlBuildsNotify()); return; }
   if (el.matches('[data-act="proxy-mode"]')) { if (el.value === 'custom') { S.proxyMode = 'custom'; setSection('network', false); } else saveProxy(el.value); return; }
   if (el.matches('[data-lk-amount]')) {
     const id = el.dataset.lkAmount, v = Number(el.value);
@@ -6057,13 +6026,11 @@ function pageDownloads() {
   const quietRow = (id, sub, act, extra = '') => { const a = appOf(id);
     return `<div class="dl-row dl-q">${wide(id)}<div class="mid"><b>${esc(a.name)}</b><span class="dl-sub"><span>${sub}</span>${pillOf(id, nextTag(id))}</span></div><span class="dl-state">${esc(t('Queued'))}</span>${extra}${xBtn(id, act)}</div>`; };
   // An update held back for the build before it says so; any other waiting download says what
-  // it'll be. One held here (S.dlQ, or the updates' S.updQ) can be moved up or down its line:
-  // only held rows get the arrows, since a download already in the core's queue starts when
-  // the core says, whatever order its row sits in.
-  const waitingRow = (id) => { const sub = (S.updQ || []).includes(id) ? `${dlTarget(id)} · ${esc(t('Waiting for the build before it'))}` : dlTarget(id);
-    const dlPos = (S.dlQ || []).findIndex((q) => q.id === id), updPos = (S.updQ || []).indexOf(id);
-    const pos = dlPos >= 0 ? dlPos : updPos, len = dlPos >= 0 ? S.dlQ.length : updPos >= 0 ? S.updQ.length : 0;
-    const move = pos >= 0 ? `<button type="button" class="btn sm sq" data-act="dl-up" data-id="${esc(id)}" aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}"${pos === 0 ? ' disabled' : ''}>↑</button><button type="button" class="btn sm sq" data-act="dl-down" data-id="${esc(id)}" aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}"${pos === len - 1 ? ' disabled' : ''}>↓</button>` : '';
+  // it'll be. One still in the core's queue can be moved up or down its line: only waiting rows
+  // get the arrows, since a download already started goes when it goes.
+  const waitingRow = (id) => { const qpos = (S.queue || []).findIndex((q) => q.id === id), qentry = qpos >= 0 ? S.queue[qpos] : null;
+    const sub = qentry && qentry.waits_build && S.queueBlocked ? `${dlTarget(id)} · ${esc(t('Waiting for the build before it'))}` : dlTarget(id);
+    const move = qentry ? `<button type="button" class="btn sm sq" data-act="dl-up" data-id="${esc(id)}" aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}"${qpos === 0 ? ' disabled' : ''}>↑</button><button type="button" class="btn sm sq" data-act="dl-down" data-id="${esc(id)}" aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}"${qpos === S.queue.length - 1 ? ' disabled' : ''}>↓</button>` : '';
     return quietRow(id, sub, 'cancel', move); };
   const waits = (id) => !!S.jobs[id] && S.jobs[id].phase === 'queued';
   // A queued game whose build is already running (started from its page) shows as building.
@@ -6084,9 +6051,9 @@ function pageDownloads() {
     seenDl.add(id); seenDl.add(recompId); if (twinId) seenDl.add(twinId);
     movingRows.push(movingRow(recompId, twinId));
   }
-  // Waiting rows in the order they'll start: what's already in the core first, then the held
-  // line (S.dlQ), then the updates waiting for a build (S.updQ) — each line in its own order.
-  const waitRank = (id) => { const d = (S.dlQ || []).findIndex((q) => q.id === id); if (d >= 0) return 1000 + d; const u = (S.updQ || []).indexOf(id); return u >= 0 ? 2000 + u : 0; };
+  // Waiting rows in the order they'll start: what's already started first, then the core's
+  // queue in its own order (a started job waiting for its slot is already told about by the core).
+  const waitRank = (id) => { const qi = (S.queue || []).findIndex((q) => q.id === id); return qi >= 0 ? 1000 + qi : 0; };
   const waiting = act.filter(waits).sort((a, b) => waitRank(a) - waitRank(b));
   const dlRows = movingRows.concat(building.map(buildRow), waiting.map(waitingRow), buildWaiting.map((id) => quietRow(id, esc(t('Waiting to build')), 'build-cancel'))).join('');
   // The count is the rows shown: a recomp and its original game are one moving row, not two jobs.
@@ -9296,6 +9263,8 @@ function twinChainRecomp(sourceId) {
 // install handler, so only a cancellation is said here.
 function abortTwinChain(recompId, sourceId, p) {
   if (S.twinChain) delete S.twinChain[recompId];
+  // The slot the core held for this chain's recomp is free for the rest of its queue.
+  if (typeof invoke === 'function') invoke('dl_queue_release_group', { group: recompId }).catch(() => {});
   const cancelled = !!p && (p.phase === 'cancelled' || String(p.msg || '') === 'Cancelled');
   if (!cancelled || typeof toast !== 'function') return;
   const name = (typeof byId === 'function' && (byId(recompId) || {}).name) || (S.library[recompId] || {}).name || recompId;
@@ -9337,7 +9306,8 @@ async function chainAfterCopy(sourceId, recompId) {
   if (ch) ch.copyDone = true;
   try { await chainConfigureCopy(recompId, sourceId); } catch (e) { /* configuring never blocks the recomp */ }
   if (S.twinChain) delete S.twinChain[recompId];
-  try { await startInstall(recompId); } catch (e) { if (typeof fail === 'function') fail(e); }
+  // Chained with its copy in the core's queue, whose finishing held the slot for it.
+  try { await startInstall(recompId, undefined, undefined, undefined, recompId); } catch (e) { if (typeof fail === 'function') fail(e); }
 }
 // One install ended (the install handler's terminal phases): if its copy belongs to a chain,
 // the chain moves on (done) or ends (anything else). Pausing never reaches here — a paused
@@ -9485,7 +9455,7 @@ async function downloadGame(id) {
     }
     (S.twinChain = S.twinChain || {})[recompId] = { sourceId: picked.copy };
     await startSourceInstall(picked.copy, recompId, hostPicked.host, hostPicked.torrentNative === true, torrentLimitKbps);
-    const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.dlQ || []).some((q) => q.id === picked.copy);
+    const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.queue || []).some((q) => q.id === picked.copy);
     if (!started && S.twinChain) delete S.twinChain[recompId];
     return undefined;
   }
@@ -9547,22 +9517,14 @@ async function startSourceInstall(id, recompId, hostOpt, torrentNative, torrentL
   if (sites) toast(tf('Downloading from {sites}.', { sites }));
   // The recomp this copy was confirmed for, so Downloads can group the two jobs on one line.
   if (recompId && recompId !== id) (S.twinOf = S.twinOf || {})[id] = recompId;
-  // Waiting its turn like any other install (S.dlQ): the copy being downloaded is no longer an
-  // offer once it starts, and the note on the recomp's page is asked for again then.
-  startDl(id, () => {
-    const pickedArgs = { id, srcOption: pick };
-    if (hostOpt) pickedArgs.srcHost = hostOpt;
-    if (torrentNative) pickedArgs.srcTorrentNative = true;
-    if (torrentLimitKbps) pickedArgs.srcTorrentLimitKbps = torrentLimitKbps;
-    dlArgs(id, pickedArgs);
-    S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now(), ...(torrentNative ? { torrentNative: true } : {}) };
-    srcTwinReset();
-    render(true);
-    invoke('install_source', sourceInstallArgs(id, pickedArgs)).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
-  });
+  // Waiting its turn in the core's queue like any other install: the copy being downloaded is
+  // no longer an offer once it is asked for, and the note on the recomp's page is asked for
+  // again then. A copy asked for with its recomp is chained with it in the queue (group).
+  if (typeof srcTwinReset === 'function') srcTwinReset();
+  enqueueDl({ id, kind: 'source', option: pick, host: hostOpt || null, torrentNative: !!torrentNative, torrentLimitKbps: torrentLimitKbps || null, group: recompId && recompId !== id ? recompId : null });
 }
 
-async function startInstall(id, dir, tag, anyway) {
+async function startInstall(id, dir, tag, anyway, group) {
   if (byId(id) && byId(id).source) return startSourceInstall(id);
   // A game of a recomp that carries several: the recomp installs (once), whichever game it's from.
   const from = subOf(id) ? id : '';
@@ -9610,39 +9572,20 @@ async function startInstall(id, dir, tag, anyway) {
   // Android: the launcher must be allowed to install apps before anything downloads. Android's page
   // for it is offered, and the install carries on by itself once the player comes back allowed.
   if (S.os === 'android' && window.droidInstallGate && !(await window.droidInstallGate(() => startInstall(id, dir, tag, true)))) return;
-  const run = async () => {
-    S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
-    render(true);
-    dlArgs(id, { id, dir: dir || null, tag: tag || null });
-    // The original game from a source is asked for before this starts, on the game's page
-    // (downloadGame's chain: the copy first, then this install). An install started any other
-    // way — a row, a retry, an update — is the recomp alone, and Easy Setup asks for the copy.
-    try { await invoke('install', { id, dir: dir || null, tag: tag || null }); } catch (err) { delete S.jobs[id]; fail(err); render(true); return; }
-  };
-  // Another download moving: this one waits in the Downloads line (held here, the core is only
-  // asked when its turn comes — see S.dlQ). pumpDlQ runs it when the way is clear.
-  const started = startDl(id, run);
-  if (!started) return;
-  await started;
+  // The original game from a source is asked for before this starts, on the game's page
+  // (downloadGame's chain: the copy first, then this install). An install started any other
+  // way — a row, a retry, an update — is the recomp alone, and Easy Setup asks for the copy.
+  // Asking for it puts it in the core's queue with these arguments; the core starts it at its
+  // turn (an update that builds again after it downloads waits for its build there).
+  await enqueueDl({ id, kind: 'release', dir: dir || null, tag: tag || null, waitsBuild: buildsAfterUpdate(id), group: group || null });
 }
 // An update to the version the update check found (S.updates), by name: an install with no
 // version goes to the one the store let out, which isn't always it (#393). One that builds right
-// after it downloads waits while another such update downloads or builds (pumpUpdates).
+// after it downloads waits in the core's queue while another such update downloads or builds.
 function updateGame(id) {
-  // Its folder is being deleted: an update waiting its turn (pumpUpdates) mustn't download into it.
+  // Its folder is being deleted: an update waiting its turn in the queue mustn't download into it.
   if (S.uninstalling.has(parentId(id))) return Promise.resolve();
-  const go = () => startInstall(id, undefined, S.updates[parentId(id)] || undefined);
-  if (!buildsAfterUpdate(id) || S.jobs[id]) return go();
-  if (updateChainBusy()) {
-    holdUpdate(id);
-    return Promise.resolve();
-  }
-  // Its turn from now: asked about first (a crashing release), then its download shows as a job.
-  S.updStarting.add(id);
-  return go().finally(() => {
-    S.updStarting.delete(id);
-    pumpUpdates();
-  });
+  return startInstall(id, undefined, S.updates[parentId(id)] || undefined);
 }
 // What each download was started with, so Resume carries on with the same version and folder.
 function dlArgs(id, args) { (S.dlArgs = S.dlArgs || {})[id] = args; }
@@ -9658,18 +9601,16 @@ function sourceInstallArgs(id, a) {
   if (a.srcTorrentLimitKbps) args.torrentLimitKbps = a.srcTorrentLimitKbps;
   return args;
 }
-// Carries on a paused download from where it stopped (the part file is still there).
+// Carries on a paused download from where it stopped (the part file is still there): asked for
+// again with the arguments it was first asked with, which also lifts a Pause all that was
+// holding the core's line.
 function resumeDl(id) {
   const args = (S.dlArgs || {})[id] || { id, dir: null, tag: null };
   delete S.paused[id];
-  // Resuming one download lets the line move behind it again (pause all held it: see pumpDlQ).
-  S.dlPauseAll = false;
-  startDl(id, () => {
-    S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
-    render(true);
-    const call = args.srcOption != null ? invoke('install_source', sourceInstallArgs(id, args)) : invoke('install', args);
-    call.catch((e) => { delete S.jobs[id]; fail(e); render(true); });
-  });
+  const job = args.srcOption != null
+    ? { id, kind: 'source', option: args.srcOption, host: args.srcHost || null, torrentNative: !!args.srcTorrentNative, torrentLimitKbps: args.srcTorrentLimitKbps || null, waitsBuild: buildsAfterUpdate(id) }
+    : { id, kind: 'release', dir: args.dir || null, tag: args.tag || null, file: args.file || null, waitsBuild: buildsAfterUpdate(id) };
+  enqueueDl(job);
 }
 
 // Play, closing another game first if one is running (after asking).
@@ -9688,7 +9629,7 @@ function pickBuild(id, builds, current) {
   const was = (S.dlArgs || {})[id] || {};
   const tag = S.library[id] ? S.library[id].tag || null : was.tag || null;
   const dir = S.library[id] ? null : was.dir || null;
-  const go = (file) => startDl(id, () => { S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() }; render(true); dlArgs(id, { id, dir, tag, file }); invoke('install', { id, dir, tag, file }).catch((e) => { delete S.jobs[id]; fail(e); render(true); }); });
+  const go = (file) => enqueueDl({ id, kind: 'release', dir, tag, file, waitsBuild: buildsAfterUpdate(id) });
   if (window.tvPickBuild && window.tvPickBuild(id, builds, current, go)) return;
   // Kinds of build to choose from (a portable zip, an installer): each shows its kind, and the usual
   // one is marked. Builds of one kind (one per region): just their names, none suggested.
@@ -13535,6 +13476,11 @@ function onInstall(fn) { INSTALL_FNS.push(fn); }
 window.onInstall = onInstall;
 function tellInstall(p) { for (const fn of INSTALL_FNS) { try { fn({ payload: p }); } catch (e) { console.error(e); } } }
 T.event.listen('install', ({ payload: p }) => tellInstall(p));
+// The core's download queue, told the same way: the waiting jobs in starting order. Asked once
+// at startup, so a queue restored after a restart is there from the first drawing.
+function loadDlQueue() { return invoke('download_queue').then(applyDlQueue).catch(() => {}); }
+T.event.listen('dlqueue', ({ payload }) => applyDlQueue(payload));
+loadDlQueue();
 // A page can miss what the core says (Big Picture in Steam's Game Mode, #716): an install it has
 // heard nothing about for a few seconds is asked after, and whatever it missed is told as it would
 // have been. One that has ended and been forgotten is let go, and the library read again.
@@ -13620,8 +13566,7 @@ onInstall(({ payload: p }) => {
     for (const k of ['live_peers', 'live_seeders', 'seen_peers', 'eta_secs', 'file_progress', 'bt_infohash']) if (j[k] != null) btKept[k] = j[k];
     (S.paused = S.paused || {})[id] = { id, phase: 'paused', done: j.done || 0, total: j.total || 0, ...(j.torrentNative ? { torrentNative: true, ...btKept } : {}) };
     refreshState().then(() => render(true));
-    // Pausing frees the way: the next held install starts (unless Pause all is holding the line).
-    setTimeout(pumpDlQ, 0);
+    // Pausing freed its slot: the core starts the next waiting install itself.
     return;
   }
   if (['done', 'error', 'cancelled'].includes(p.phase)) {
@@ -13638,9 +13583,8 @@ onInstall(({ payload: p }) => {
       const endItem = endNotifItem(p, (byId(id) || {}).name || (S.library[id] || {}).name || '');
       if (endItem) { if (!endItem.ok) endItem.msg = cleanMsg(p.msg); noteEndNotif(endItem); }
     }
-    // Over, one way or another: the next in line may go now — a held install first (the player's
-    // own order on Downloads), then an update waiting its turn.
-    setTimeout(() => { pumpDlQ(); pumpUpdates(); }, 0);
+    // Over, one way or another: its slot is free, and the core starts the next waiting install
+    // itself — this handler only says what ended.
     S.recent = [p].concat(S.recent.filter((r) => r.id !== id)).slice(0, 20);
     // Read again, keeping the old list until the new one is in, so Recent doesn't blink away.
     if (p.phase === 'done') loadDlHist();

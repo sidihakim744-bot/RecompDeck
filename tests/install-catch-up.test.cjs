@@ -11,7 +11,10 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'ui', 'app.js'), 'utf8');
 const from = app.indexOf('const INSTALL_FNS = [];');
 const to = app.indexOf('setInterval(catchUpInstalls, 2000);');
 assert.ok(from > 0 && to > from, 'the catch-up block is in app.js');
-const src = app.slice(from, to) + '\nthis.catchUpInstalls = catchUpInstalls; this.onInstall = onInstall;';
+// The dlqueue startup ask between the listener and the catch-up is the queue's, not this
+// block's: seeking the missed installs only.
+const src = (app.slice(from, to) + '\nthis.catchUpInstalls = catchUpInstalls; this.onInstall = onInstall;')
+  .replace(/\/\/ The core's download queue, told the same way:[\s\S]*?loadDlQueue\(\);\n/, '');
 
 function page(jobs, answer) {
   const asked = [], heard = [], notes = [], c = { refreshed: 0 };
