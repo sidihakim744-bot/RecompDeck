@@ -9,9 +9,9 @@
 //!
 //! The client never uploads: the session is built with librqbit's `disable-upload` enforcement
 //! on top of a 1 byte/s upload ratelimit, and it listens on no port. The shared session runs
-//! DHT, which a magnet link with no initial peers needs to find anyone to ask for its
-//! metadata; the tests build their own sessions with DHT off and a loopback peer instead
-//! (see `download_only_options`).
+//! DHT and local discovery, which a magnet link with no initial peers needs to find anyone
+//! to ask for its metadata; the tests build their own sessions with both off and a loopback
+//! peer instead (see `download_only_options`).
 //!
 //! A download takes only the files `select_files` picks (see there): when the game's archive
 //! is essentially the whole torrent, the loose files packed beside it — samples, posters,
@@ -274,10 +274,15 @@ fn download_only_options() -> SessionOptions {
 /// Options for the shared session every real download goes through: download-only like
 /// above, plus DHT on — a magnet link carries no peers of its own, and without DHT the
 /// launcher would have nobody to ask for its metadata. Still no listener (no incoming
-/// port) and no uploads.
+/// port) and no uploads. Local service discovery is on (the test sessions keep it off,
+/// being pointed at their loopback peer directly): another launcher on the same home
+/// network seeding or leeching the same torrent is found over the LAN instead of being
+/// missed until DHT or a tracker answers — discovery only announces and listens for
+/// announcements, it opens no incoming port of its own.
 fn shared_options() -> SessionOptions {
     let mut opts = download_only_options();
     opts.dht = Some(Default::default());
+    opts.disable_local_service_discovery = false;
     opts
 }
 
@@ -1059,15 +1064,18 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_session_runs_dht_but_the_test_sessions_do_not() {
-        // Real downloads need DHT to find peers for a magnet's metadata; the loopback tests
-        // seed and leech with DHT off, and neither session listens or uploads.
+    fn the_shared_session_runs_dht_and_discovery_but_the_test_sessions_do_not() {
+        // Real downloads need DHT to find peers for a magnet's metadata and local
+        // discovery to find peers on the same network; the loopback tests seed and leech
+        // with both off, and neither session listens or uploads.
         let shared = shared_options();
         assert!(shared.dht.is_some());
+        assert!(!shared.disable_local_service_discovery);
         assert!(shared.listen.is_none());
         assert!(shared.disable_upload);
         let test = download_only_options();
         assert!(test.dht.is_none());
+        assert!(test.disable_local_service_discovery);
         assert!(test.listen.is_none());
         assert!(test.disable_upload);
     }
