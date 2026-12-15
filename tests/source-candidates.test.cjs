@@ -292,6 +292,47 @@ test('an unavailable host answered for starts nothing', async () => {
   assert.equal(c.S.twinChain, undefined);
 });
 
+test('a host the core confirmed dead is shown off with its reason, and an unknown one stays selectable', async () => {
+  const opts = {
+    a: [{
+      index: 0, sites: 3, recommended: true, fileSize: '700 MB',
+      hosts: [
+        { host: 'pixeldrain.com', links: 1, needsDebrid: false, available: true, recommended: true, state: 'valid' },
+        { host: 'gofile.io', links: 1, needsDebrid: false, available: true, recommended: false, state: 'unknown' },
+        { host: 'send.cm', links: 2, needsDebrid: false, available: false, recommended: false, state: 'dead', stateCode: 404 },
+      ],
+    }],
+  };
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const host = buttons.find((b) => b.v && b.v.host === 'send.cm');
+    if (host) return host.v;
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy && copy.v;
+  }, undefined, opts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  const buttons = calls.ask[1].buttons;
+  const byHost = (h) => buttons.find((b) => b.v && b.v.host === h);
+  const dead = byHost('send.cm');
+  assert.equal(dead.off, true);
+  assert.match(dead.sub, /Dead link · 404/);
+  assert.match(dead.sub, /2 links/);
+  assert.equal(dead.tag, '');
+  assert.equal(dead.focus, false);
+  // Unknown is probed-but-unproven, not condemned: offered, pickable, no dead reason.
+  const unknown = byHost('gofile.io');
+  assert.equal(unknown.off, false);
+  assert.doesNotMatch(unknown.sub || '', /Dead link/);
+  const valid = byHost('pixeldrain.com');
+  assert.equal(valid.off, false);
+  assert.equal(valid.tag, 'Recommended');
+  assert.equal(valid.focus, true);
+  // Even answered for, the dead host starts nothing.
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.equal(c.S.twinChain, undefined);
+});
+
 test('Back on the hosts step returns to the copies, and cancelling there starts nothing', async () => {
   let step = 0;
   const { c, calls } = sourceContext(hostHit, (buttons) => {

@@ -442,5 +442,6 @@
   "Epic is limiting requests right now. Try again in a few minutes.": "Epic is limiting requests right now. Try again in a few minutes.",
   "Epic sent something unexpected.": "Epic sent something unexpected.",
   "That doesn't look like an Epic code. Paste the code, or the full text Epic shows after signing in, and try again.": "That doesn't look like an Epic code. Paste the code, or the full text Epic shows after signing in, and try again.",
- "Popular on {os}": "Popular on {os}"
+ "Popular on {os}": "Popular on {os}",
+ "Dead link": "Dead link"
 }

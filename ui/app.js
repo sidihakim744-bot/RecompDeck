@@ -9152,6 +9152,9 @@ async function downloadGame(id) {
       const off = h.available === false;
       const parts = [];
       if (typeof h.links === 'number' && h.links > 1) parts.push(tf('{n} links', { n: h.links }));
+      // A host the core probed and the server itself said is gone: shown off
+      // (available is false) with the reason on its row, never just grey.
+      if (h.state === 'dead') parts.push(t('Dead link') + (typeof h.stateCode === 'number' && h.stateCode > 0 ? ` · ${h.stateCode}` : ''));
       if (h.needsDebrid === true) parts.push(t('Needs Debrid'));
       const line = parts.join(' · ');
       hostButtons.push({ label: srcHostLabel(h.host), sub: line, lines: line ? [line] : [], tag: !off && h.recommended === true ? t('Recommended') : '', off, v: { host: h.host }, focus: h === focusHost });
