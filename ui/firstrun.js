@@ -3,11 +3,13 @@
 // or controller.
 (() => {
   'use strict';
-  const STEPS = ['lang', 'welcome', 'play', 'games', 'library', 'choices', 'data', 'account', 'cloud', 'done'];
+  const STEPS = ['lang', 'welcome', 'play', 'games', 'library', 'appearance', 'choices', 'sources', 'env', 'data', 'account', 'cloud', 'done'];
   // Cloud saves for every game is only a question once they're signed in, and no account (hence no
   // sign-in) is offered to a player who isn't: both steps are for a session that already exists.
   const steps = () => STEPS.filter((k) => !['account', 'cloud'].includes(k) || (S.account && S.account.signedIn));
-  const O = { el: null, step: 0, scanning: false, scanned: false, dir: 1 };
+  // Detected on this PC for the storage, sources and environment steps: undefined until asked,
+  // null while asking, 'error' when the core has no answer (the step then says so and goes on).
+  const O = { el: null, step: 0, scanning: false, scanned: false, dir: 1, storageInfo: undefined, storageDefaults: {}, srcData: undefined, srcSel: new Set(), srcImported: [], srcResult: null, runtime: undefined, importing: false, initialLibrary: '' };
   const LOGO = '<svg viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="oobg" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F0C868"/><stop offset="1" stop-color="#D8A63A"/></linearGradient></defs><g stroke-linecap="round" stroke-linejoin="round"><path d="M223.8 93.1A102 102 0 1 1 162.9 32.2" fill="none" stroke="url(#oobg)" stroke-width="16"/><path fill="url(#oobg)" d="M191.1 42.4 161.9 11.6 148.9 47.3Z"/><path d="M84 96V160M53 128H115" fill="none" stroke="url(#oobg)" stroke-width="20"/></g><g fill="url(#oobg)"><circle cx="171" cy="101" r="11"/><circle cx="196" cy="128" r="11"/><circle cx="171" cy="155" r="11"/><circle cx="146" cy="128" r="11"/></g></svg>';
   const ICON = {
     desk: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
@@ -41,7 +43,20 @@
     document.body.append(O.el);
     O.el.addEventListener('click', onClick);
     O.el.addEventListener('keydown', onKey);
+    O.el.addEventListener('change', onChange);
+    O.el.addEventListener('input', onInput);
+    // A fresh run: detections are asked again, and what was imported last time is another session's.
+    O.storageInfo = undefined; O.srcData = undefined; O.runtime = undefined;
+    O.srcSel = new Set(); O.srcImported = []; O.srcResult = null; O.importing = false;
+    O.initialLibrary = S.settings.library_dir || '';
     O.step = 0;
+    // Interrupted last time: the step that was reached is remembered in the ui settings (see go),
+    // the same place every other choice in setup is kept. Finishing clears it (see finish).
+    const savedStep = (S.settings.ui || {}).oob_step;
+    if (savedStep) {
+      const at = steps().indexOf(savedStep);
+      if (at > 0) O.step = at;
+    }
     // A Steam Deck is mostly played with its controls: Big Picture mode is the way it starts.
     if (S.deck && !(S.settings.ui || {}).deck_seen) save({ start_in_tv: true, ui: Object.assign({}, S.settings.ui || {}, { deck_seen: true }) }).then(draw);
     draw();
@@ -58,6 +73,90 @@
   };
   const sw = (k, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${S.settings[k] !== false}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
   const covers = (list) => `<div class="oob-covers">${list.slice(0, 6).map((a) => `<div class="oob-cover" title="${esc(a.name)}">${a.cover ? pic(a.cover) : `<span>${esc(a.name)}</span>`}</div>`).join('')}</div>`;
+  // The ui settings with a patch on them, the shape Settings' saveUi writes (saveSettings merges
+  // the patch into ui the same way), so setup and Settings always read one another's choices.
+  const uiWith = (patch) => Object.assign({}, S.settings.ui || {}, patch);
+  // Where setup got to, kept across a close that wasn't a finish: every choice made along the way
+  // is already saved by its own control, this only says which screen was showing.
+  async function persistStep(k) {
+    await save({ ui: uiWith({ oob_step: k }) });
+  }
+  const paintThemeSafe = () => { try { if (typeof paintTheme === 'function') paintTheme(); } catch (e) { /* fine */ } };
+  // Language, the way the first step always did it: load the words, keep the choice in ui, redraw.
+  async function applyLang(c) {
+    await loadLang(c === 'auto' ? systemLang() : c);
+    await save({ ui: uiWith({ lang: c }) });
+    tDom();
+    draw();
+    render(true);
+  }
+  const lightLabel = () => (typeof tc === 'function' ? tc('Light|theme') : t('Light'));
+  // The three detections setup asks the core for, each kept in one place here: asked once when
+  // their step is drawn (and again on purpose), an error kept as 'error' so the step can say the
+  // answer isn't there instead of inventing one. Nothing here is shown as found unless it was.
+  async function loadStorage(force) {
+    if (!force && O.storageInfo !== undefined) return;
+    O.storageInfo = null;
+    try {
+      const v = await invoke('setup_storage_info');
+      O.storageInfo = Array.isArray(v) ? v : [];
+      // The defaults "Use Defaults" goes back to: what the core reported before any change here.
+      for (const e of O.storageInfo) if (e && e.key && !(e.key in O.storageDefaults)) O.storageDefaults[e.key] = e.path;
+    } catch (e) { O.storageInfo = 'error'; }
+    if (O.el && steps()[O.step] === 'library') draw();
+  }
+  async function loadSources(force) {
+    if (!force && O.srcData !== undefined) return;
+    O.srcData = null;
+    try { O.srcData = await invoke('setup_sources_detect'); } catch (e) { O.srcData = 'error'; }
+    if (O.el && steps()[O.step] === 'sources') draw();
+  }
+  async function loadRuntime(force) {
+    if (!force && O.runtime !== undefined) return;
+    O.runtime = null;
+    try { O.runtime = await invoke('setup_runtime_detect'); } catch (e) { O.runtime = 'error'; }
+    if (O.el && steps()[O.step] === 'env') draw();
+  }
+  // The source links the launcher already has, as Settings lists them: from the ui copy the
+  // add-source flow keeps in step, and from the list it read off disk when one was read.
+  const knownSourceUrls = () => {
+    const out = new Set();
+    for (const s of (S.settings.ui || {}).sources || []) { const u = typeof s === 'string' ? s : s && s.url; if (u) out.add(u); }
+    for (const s of S.sources || []) if (s && s.url) out.add(s.url);
+    return out;
+  };
+  // The one road a typed or linked source already travels (app.js): fetched, refused and added
+  // exactly as in Settings, duplicates included. Undefined only where that file isn't loaded.
+  const addSourceFn = () => {
+    if (typeof addSourceByUrl === 'function') return addSourceByUrl;
+    return typeof window !== 'undefined' && typeof window.addSourceByUrl === 'function' ? window.addSourceByUrl : null;
+  };
+  const srcHost = (url) => { try { return new URL(url).host || url; } catch (e) { return url; } };
+  // The system's own way to get Wine, shown as text to copy: the launcher never runs a package
+  // manager. One line per family of distributions, labelled, so the wrong one is never implied.
+  const WINE_CMDS = [['Debian / Ubuntu', 'sudo apt install wine'], ['Fedora', 'sudo dnf install wine'], ['Arch', 'sudo pacman -S wine']];
+  // The storage rows: a key the core reports, the words Settings use for it where there are any.
+  const storageLabel = (k) => ({ library: t('Recomp Library'), downloads: t('Downloads'), temp: t('Temporary'), cache: t('Cache'), backups: t('Backups') })[k] || k;
+  // The folder a row shows: the choice made here for folders the launcher has no setting of its
+  // own for yet (kept in ui, where dl_limit and friends live), else the one the core reported.
+  const storageShown = (e) => (((S.settings.ui || {}).storage_dirs || {})[e.key]) || e.path || '';
+  const storageMeta = (e) => {
+    const bits = [];
+    if (e.exists === false) bits.push(t('Not found'));
+    if (e.is_dir === false) bits.push(t('Not a folder'));
+    if (e.writable === false) bits.push(t('Read-only'));
+    if (typeof fmtB === 'function' && e.free_bytes != null) bits.push(e.total_bytes != null ? tf('{free} of {total} free', { free: fmtB(e.free_bytes), total: fmtB(e.total_bytes) }) : tf('{free} free on this drive', { free: fmtB(e.free_bytes) }));
+    return bits.join(' · ');
+  };
+  const storageRow = (e) => {
+    const path = storageShown(e);
+    const meta = storageMeta(e);
+    // The library row keeps its original button: the handler below it is the one setup always had.
+    const acts = e.key === 'library'
+      ? `<button type="button" class="btn sm" data-o="lib">${esc(t('Change'))}</button>`
+      : `<button type="button" class="btn sm" data-o="storage-pick" data-k="${esc(e.key)}">${esc(t('Change'))}</button>`;
+    return `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(storageLabel(e.key))}</b><span class="oob-path" title="${esc(path)}">${esc(path)}</span>${meta ? `<span class="oob-meta">${esc(meta)}</span>` : ''}</div>${acts}</div>`;
+  };
 
   function body(k) {
     switch (k) {
@@ -105,19 +204,101 @@
       case 'library': {
         const lib = S.settings.library_dir || '';
         const info = (S.libs || []).find((l) => l.path === lib);
-        return `<h1>${esc(t('Where should games go?'))}</h1><p class="oob-lead">${esc(t('Recomps install here. You can add more places, on other drives, in Settings.'))}</p>
-          <div class="oob-box"><div class="oob-dir big"><span title="${esc(lib)}">${esc(lib)}</span><button type="button" class="btn sm" data-o="lib">${esc(t('Change'))}</button></div>
-          ${info && info.free ? `<p class="oob-free">${esc(tf('{free} free on this drive', { free: fmtB(info.free) }))}</p>` : ''}${sharedLibraryNote([lib])}</div>
+        // What the core reports about this PC's folders; asked once, on the way in, like the
+        // emulator folders above. Without an answer the library row still works as it always did.
+        if (O.storageInfo === undefined) loadStorage();
+        const entries = Array.isArray(O.storageInfo) ? O.storageInfo : [];
+        const haveLib = entries.some((e) => e && e.key === 'library');
+        const libRow = haveLib ? '' : `<div class="oob-dir big"><span title="${esc(lib)}">${esc(lib)}</span><button type="button" class="btn sm" data-o="lib">${esc(t('Change'))}</button></div>
+          ${info && info.free && typeof fmtB === 'function' ? `<p class="oob-free">${esc(tf('{free} free on this drive', { free: fmtB(info.free) }))}</p>` : ''}`;
+        const head = O.storageInfo === 'error'
+          ? `<p class="oob-status">${esc(t("Storage info isn't available right now."))}</p>`
+          : !entries.length ? `<p class="oob-status"><span class="spinr"></span>${esc(t('Checking…'))}</p>` : '';
+        return `<h1>${esc(t('Storage'))}</h1><p class="oob-lead">${esc(t('Where games and downloads go. These are the folders this PC reported.'))}</p>
+          <div class="oob-box">${entries.map((e) => e && e.key ? storageRow(e) : '').join('')}${libRow}${head}
+          ${sharedLibraryNote([lib])}<div class="oob-srow-acts"><button type="button" class="btn sm" data-o="storage-defaults">${esc(t('Use Defaults'))}</button></div></div>
           <div class="oob-deck"><div><b>${esc(t('Already have recomps?'))}</b><span>${esc(t('Bring in the ones you installed yourself, with another launcher or in Steam. They keep updating from here, where they are.'))}</span></div><button type="button" class="btn" data-o="adopt">${esc(t('Bring Your Recomps'))}</button></div>`;
       }
-      case 'choices':
-        return `<h1>${esc(t('A few choices'))}</h1><p class="oob-lead">${esc(t('All of these are in Settings later.'))}</p>
+      case 'appearance': {
+        const ui = S.settings.ui || {};
+        const theme = ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark';
+        const accent = /^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B';
+        const seg = (act, opts, cur) => `<div class="seg oob-seg" role="radiogroup">${opts.map(([k, n, v]) => `<button type="button" role="radio" aria-checked="${cur === k}" data-o="${act}" data-k="${v !== undefined ? v : k}">${esc(n)}</button>`).join('')}</div>`;
+        // The same three rows as Settings → Appearance, writing the same ui keys it writes:
+        // theme/oled, accent, radius — and painted at once by the same paintTheme Settings calls.
+        return `<h1>${esc(t('Appearance'))}</h1><p class="oob-lead">${esc(t('Changes apply right away.'))}</p>
           <div class="oob-box rows">
+            <div class="oob-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div>${seg('theme', [['dark', t('Dark')], ['oled', t('OLED')], ['light', lightLabel()]], theme)}</div>
+            <div class="oob-row"><div class="k"><b>${esc(t('Accent colour'))}</b><span>${esc(t('The one thing to do, links and highlights. Empty: the theme\'s own.'))}</span></div><span class="acts oob-acts"><input type="color" class="src-color oob-accent" data-o="accent" value="${esc(accent)}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-o="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-o="accent-reset">${esc(t('Default'))}</button></span></div>
+            <div class="oob-row"><div class="k"><b>${esc(t('Corner roundness'))}</b><span>${esc(t('How round buttons, cards and panels are.'))}</span></div>${seg('radius', [[4, t('Sharp'), 4], [8, t('Normal'), 8], [12, t('Round'), 12]], Number(ui.radius) || 12)}</div>
+          </div><p class="oob-free">${esc(t('All of these are in Settings later.'))}</p>`;
+      }
+      case 'choices': {
+        // The choices step, grown into Preferences: the same switches it always had, plus the
+        // language, Big Picture, starting with the PC and the speed limit — each writing the
+        // same key Settings writes (see the handlers in onClick/onChange below).
+        const ui = S.settings.ui || {};
+        const langOpts = [['auto', tf('Same as your computer ({lang})', { lang: (typeof LANGS !== 'undefined' && (LANGS.find((x) => x[0] === systemLang()) || ['', 'English (US)']))[1] })]].concat(typeof LANGS !== 'undefined' ? LANGS : []).map(([c, n]) => `<option value="${c}"${(ui.lang || 'auto') === c ? ' selected' : ''}>${esc(n)}</option>`).join('');
+        const dlLimits = typeof DL_LIMITS !== 'undefined' && DL_LIMITS.length ? DL_LIMITS : [0, 1, 2, 5, 10, 25, 50];
+        const dlOpts = dlLimits.map((n) => `<option value="${n}"${Number(ui.dl_limit || 0) === n ? ' selected' : ''}>${esc(n ? tf('{n} MB/s', { n }) : t('No Limit'))}</option>`).join('');
+        const swOn = (k, on, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
+        const loginNote = typeof startAtLoginNote === 'function' ? startAtLoginNote() : '';
+        return `<h1>${esc(t('Preferences'))}</h1><p class="oob-lead">${esc(t('All of these are in Settings later.'))}</p>
+          <div class="oob-box rows">
+            <div class="oob-row"><div class="k"><b>${esc(t('Language'))}</b><span>${esc(t('The launcher and its quick menu over your games.'))}</span></div><select class="sel oob-sel" data-o="pref-lang" aria-label="${esc(t('Language'))}">${langOpts}</select></div>
             ${sw('check_updates', t('Look for updates'), t('Checks for new versions of your games when the launcher opens.'))}
             ${sw('backup_before_update', t('Back up your saves'), t('Before every update, so you can always go back.'))}
             ${sw('notify', t('Notifications'), t('RecompDeck updates, new versions from developers you follow, and games you saved from Coming Soon.'))}
             ${sw('discord', t('Discord'), t('Shows the game you\'re playing on your profile.'))}
+            ${swOn('start_in_tv', S.settings.start_in_tv, t('Start in Big Picture mode'), t('Opens full screen, ready for a controller. Good for a TV or a handheld.'))}
+            ${S.canStartAtLogin ? swOn('start_at_login', S.settings.start_at_login, t('Start with your PC'), loginNote) : ''}
+            <div class="oob-row"><div class="k"><b>${esc(t('Speed Limit'))}</b><span>${esc(t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'))}</span></div><select class="sel oob-sel" data-o="dl-limit" aria-label="${esc(t('Speed Limit'))}">${dlOpts}</select></div>
           </div>`;
+      }
+      case 'sources': {
+        if (O.srcData === undefined) loadSources();
+        const head = `<h1>${esc(t('Download sources'))}</h1><p class="oob-lead">${esc(t('Sources found on this PC, in Hydra and Ascendara. Tick the ones to import.'))}</p>`;
+        if (O.srcData === 'error') return `${head}<p class="oob-status">${esc(t("Source detection isn't available right now."))}</p><button type="button" class="btn" data-o="src-recheck">${esc(t('Check again'))}</button>`;
+        if (!O.srcData) return `${head}<p class="oob-status"><span class="spinr"></span>${esc(t('Checking…'))}</p>`;
+        const known = knownSourceUrls();
+        const apps = Array.isArray(O.srcData.apps) ? O.srcData.apps : [];
+        const anySource = apps.some((a) => a && Array.isArray(a.sources) && a.sources.length);
+        if (!anySource) return `${head}<div class="oob-box"><p class="oob-lead">${esc(t('No sources were found on this PC.'))}</p><button type="button" class="btn" data-o="next">${esc(t('Continue without importing'))}</button></div>`;
+        const srcRow = (s) => {
+          const url = s && s.url ? String(s.url) : '';
+          const usable = !!(url && s.compatible);
+          const added = !!url && known.has(url);
+          const checked = added || O.srcSel.has(url);
+          const meta = [s && s.format ? String(s.format) : '', s && s.entries != null ? tf('{n} games', { n: s.entries }) : ''].filter(Boolean).join(' · ');
+          const tag = added ? `<em class="tag">${esc(t('Already added'))}</em>` : s && s.compatible ? `<em class="tag ok">${esc(t('Compatible'))}</em>` : `<em class="tag">${esc(t('Not compatible'))}</em>`;
+          return `<label class="oob-src-row"><input type="checkbox" data-o="src-check" data-url="${esc(url)}"${checked ? ' checked' : ''}${usable && !added ? '' : ' disabled'}><span class="oob-src-k"><b>${esc((s && s.name) || srcHost(url))}</b><span class="oob-path" title="${esc(url)}">${esc(url ? srcHost(url) : '')}</span>${meta ? `<span class="oob-meta">${esc(meta)}</span>` : ''}${s && s.note ? `<span class="oob-meta">${esc(s.note)}</span>` : ''}</span>${tag}</label>`;
+        };
+        const appBox = (a) => (a ? `<div class="oob-appsub"><h3>${esc(a.name || a.id || '')}</h3>${(a.config_paths || []).map((p) => `<span class="oob-path" title="${esc(p)}">${esc(p)}</span>`).join('')}</div>${(a.sources || []).map(srcRow).join('')}` : '');
+        const summary = O.srcResult ? `<p class="oob-status">${esc([tn(O.srcResult.imported.length, '1 source imported', '{n} sources imported'), tn(O.srcResult.skipped.length, '1 source skipped', '{n} sources skipped'), tn(O.srcResult.failed.length, '1 source failed', '{n} sources failed')].join(' · '))}</p>` : '';
+        const nonePicked = !O.srcSel.size;
+        return `${head}<div class="oob-box rows">${apps.map(appBox).join('')}</div>${summary}
+          <button type="button" class="btn main" data-o="src-import"${nonePicked || O.importing ? ' disabled' : ''}>${esc(t('Import Selected'))}</button>`;
+      }
+      case 'env': {
+        if (O.runtime === undefined) loadRuntime();
+        const head = `<h1>${esc(t('Gaming Environment'))}</h1><p class="oob-lead">${esc(t('What this PC has for running Windows recomps.'))}</p>`;
+        if (O.runtime === 'error') return `${head}<p class="oob-status">${esc(t("Runtime detection isn't available right now."))}</p><button type="button" class="btn" data-o="env-recheck">${esc(t('Check again'))}</button>`;
+        if (!O.runtime) return `${head}<p class="oob-status"><span class="spinr"></span>${esc(t('Checking…'))}</p>`;
+        const r = O.runtime, os = r.os || S.os || '';
+        const recs = (r.recommendations || []).map((x) => `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(x && x.id ? String(x.id).charAt(0).toUpperCase() + String(x.id).slice(1) : '')}</b>${x && x.detail ? `<span class="oob-meta">${esc(x.detail)}</span>` : ''}</div><em class="tag${x && x.status === 'ok' ? ' ok' : ''}">${esc(x && x.status === 'missing' ? t('Missing') : x && x.status === 'ok' ? t('OK') : t('Unknown'))}</em></div>`).join('');
+        // Windows runs recomps as they are: no Proton or Wine is offered, whatever was reported.
+        if (os === 'windows') return `${head}<div class="oob-box rows"><p class="oob-lead">${esc(t("On Windows, recomps run as they are. Proton and Wine aren't needed."))}</p>${recs}</div>`;
+        const list = (items, fmt) => (items || []).map(fmt).join('');
+        const steam = r.steam || {}, proton = r.proton || {}, wine = r.wine || {};
+        const cmds = os !== 'linux' || wine.found ? '' : `<div class="oob-cmds"><b>${esc(t('Wine'))}</b>${WINE_CMDS.map(([who, cmd]) => `<div class="oob-cmd-row"><span class="oob-meta">${esc(who)}</span><code class="oob-cmd" tabindex="0">${esc(cmd)}</code><button type="button" class="btn sm" data-o="copy-cmd" data-cmd="${esc(cmd)}">${esc(t('Copy'))}</button></div>`).join('')}</div>`;
+        const protonRow = os === 'linux' ? `<div class="oob-row"><div class="k"><b>${esc(t('Play Windows recomps with Proton'))}</b><span>${esc(t("Recomps that only have a Windows version install that one and play through Proton. Steam's Proton, GE-Proton, umu-launcher and Wine are found on their own."))}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings.proton}" aria-label="${esc(t('Play Windows recomps with Proton'))}" data-o="sw" data-k="proton"></button></div>` : '';
+        return `${head}<div class="oob-box rows">
+          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Steam'))}</b><span class="oob-meta">${steam.found ? (steam.paths || []).map((p) => esc(p)).join('<br>') : esc(t('Not found'))}</span></div>${steam.found ? `<button type="button" class="btn sm" data-o="open-steam">${esc(t('Open Steam'))}</button>` : `<em class="tag">${esc(t('Not found'))}</em>`}</div>
+          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Proton'))}</b><span class="oob-meta">${proton.found ? list(proton.versions, (v) => `${esc(v.name || '')}${v.source ? ' · ' + esc(v.source) : ''}<br><span class="oob-path">${esc(v.path || '')}</span>`) : esc(t('Not found'))}</span></div><em class="tag${proton.found ? ' ok' : ''}">${esc(proton.found ? t('OK') : t('Not found'))}</em></div>
+          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Wine'))}</b><span class="oob-meta">${wine.found ? list(wine.versions, (v) => `${esc(v.name || '')}<br><span class="oob-path">${esc(v.path || '')}</span>`) + ((wine.prefixes || []).length ? `<br>${esc(tn(wine.prefixes.length, '1 prefix', '{n} prefixes'))}` : '') : esc(t('Not found'))}</span></div><em class="tag${wine.found ? ' ok' : ''}">${esc(wine.found ? t('OK') : t('Not found'))}</em></div>
+          ${protonRow}${recs}${cmds}</div>
+          <button type="button" class="btn" data-o="env-recheck">${esc(t('Check again'))}</button>`;
+      }
       case 'data': {
         // Off unless the player turns them on.
         const sw2 = (k, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings[k]}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
@@ -142,9 +323,30 @@
           <div class="oob-two" role="radiogroup" aria-label="${esc(t('Back up your saves?'))}">${pick(every, ICON.all, all)}${pick(mine, ICON.pick, !all)}</div>`;
       }
       default: {
+        // The last screen is the review: everything read back from the settings as they now
+        // stand (the same keys Settings reads), with a way back to the step that sets each one.
         const found = games();
+        const ui = S.settings.ui || {};
+        const themeName = ui.theme === 'light' ? lightLabel() : ui.oled ? t('OLED') : t('Dark');
+        const look = [themeName, /^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '', ([4, 8, 12].includes(Number(ui.radius)) ? { 4: t('Sharp'), 8: t('Normal'), 12: t('Round') } : {})[Number(ui.radius)] || ''].filter(Boolean).join(' · ');
+        const langName = (typeof LANGS !== 'undefined' && LANGS.find((l) => l[0] === (ui.lang || 'auto'))) || null;
+        const langShown = ui.lang && ui.lang !== 'auto' ? (langName ? langName[1] : ui.lang) : (typeof LANGS !== 'undefined' && (LANGS.find((l) => l[0] === systemLang()) || [])[1]) || 'English (US)';
+        const srcVal = O.srcResult ? [tn(O.srcResult.imported.length, '1 source imported', '{n} sources imported'), O.srcResult.failed.length ? tn(O.srcResult.failed.length, '1 source failed', '{n} sources failed') : ''].filter(Boolean).join(' · ') : '—';
+        const rt = O.runtime && O.runtime !== 'error' ? O.runtime : null;
+        const envVal = !rt ? t('Not available.') : [t('Steam'), t('Proton'), t('Wine')].map((n, i) => {
+          const part = [rt.steam, rt.proton, rt.wine][i];
+          return `${n}: ${part && part.found ? t('OK') : t('Not found')}`;
+        }).join(' · ');
+        const rev = (label, value, k) => `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(label)}</b><span class="oob-path" title="${esc(value)}">${esc(value)}</span></div><button type="button" class="btn sm" data-o="goto" data-k="${k}">${esc(t('Change'))}</button></div>`;
         return `<div class="oob-logo big done">${LOGO}</div><h1>${esc(t('You\'re all set'))}</h1>
-          <p class="oob-lead">${esc(found.length ? tn(found.length, 'One of your games has a recomp. It\'s in your Library, ready to install.', '{n} of your games have recomps. They\'re in your Library, ready to install.') : t('Find something to play in the Catalog.'))}</p>${found.length ? covers(found) : ''}`;
+          <p class="oob-lead">${esc(found.length ? tn(found.length, 'One of your games has a recomp. It\'s in your Library, ready to install.', '{n} of your games have recomps. They\'re in your Library, ready to install.') : t('Find something to play in the Catalog.'))}</p>
+          <div class="oob-box rows">
+            ${rev(t('Storage'), S.settings.library_dir || '', 'library')}
+            ${rev(t('Appearance'), look, 'appearance')}
+            ${rev(t('Preferences'), langShown, 'choices')}
+            ${rev(t('Download sources'), srcVal, 'sources')}
+            ${rev(t('Gaming Environment'), envVal, 'env')}
+          </div>${found.length ? covers(found) : ''}`;
       }
     }
   }
@@ -157,7 +359,7 @@
     const last = O.step === steps().length - 1;
     $o('.oob-foot').innerHTML = `<div class="oob-side">${O.step > 0 ? `<button type="button" class="btn" data-o="back">${esc(t('Back'))}</button>` : ''}</div>
       <div class="oob-dots" aria-hidden="true">${steps().map((s, i) => `<i class="${i === O.step ? 'on' : i < O.step ? 'past' : ''}"></i>`).join('')}</div>
-      <div class="oob-side r">${k === 'games' && !(S.settings.rom_dirs || []).length ? `<button type="button" class="btn" data-o="next">${esc(t('Skip'))}</button>` : ''}<button type="button" class="btn main" data-o="${last ? 'finish' : 'next'}"${O.scanning ? ' disabled' : ''}>${esc(last ? t('Start playing') : t('Continue'))}</button></div>`;
+      <div class="oob-side r">${k === 'games' && !(S.settings.rom_dirs || []).length ? `<button type="button" class="btn" data-o="next">${esc(t('Skip'))}</button>` : ''}<button type="button" class="btn main" data-o="${last ? 'finish' : 'next'}"${O.scanning || O.importing ? ' disabled' : ''}>${esc(last ? t('Finish Setup') : t('Continue'))}</button></div>`;
     O.el.setAttribute('aria-label', t('Set up RecompDeck'));
     const f = $o('.oob-step [aria-checked="true"]') || $o('.oob-step .btn.main') || $o('.oob-foot .btn.main');
     if (f) f.focus({ preventScroll: true });
@@ -187,13 +389,9 @@
       case 'w-close': return win().close();
       case 'lang': {
         const c = b.dataset.c;
-        await loadLang(c === 'auto' ? systemLang() : c);
-        await save({ ui: Object.assign({}, S.settings.ui || {}, { lang: c }) });
-        tDom();
-        draw();
+        await applyLang(c);
         const again = $o(`[data-c="${c}"]`);
         if (again) again.focus({ preventScroll: true });
-        render(true);
         return;
       }
       case 'deck-steam': {
@@ -234,14 +432,111 @@
       case 'lib': {
         const p = await pickFile({ title: t('Where new games install'), directory: true, defaultPath: S.settings.library_dir }).catch(fail);
         if (!p) return;
-        await save({ library_dir: p, asked_location: true });
+        await save({ library_dir: typeof p === 'string' ? p : p.path, asked_location: true });
         try { S.libs = await invoke('libraries'); } catch (err) { /* fine */ }
         return draw();
       }
       case 'sw': {
         const k = b.dataset.k, on = b.getAttribute('aria-checked') !== 'true';
+        // Starting with the PC changes the system's own list first (Settings' startAtLogin,
+        // the same function its switch calls) and shows what the system took.
+        if (k === 'start_at_login' && typeof startAtLogin === 'function') {
+          b.setAttribute('aria-checked', String(on));
+          await startAtLogin(on);
+          b.setAttribute('aria-checked', String(!!S.settings.start_at_login));
+          return;
+        }
         b.setAttribute('aria-checked', String(on));
         return save({ [k]: on });
+      }
+      // Appearance, painted at once: the aria-checked follows the press in place (like Play
+      // above) so the preview is the wizard itself changing, with no redraw in between.
+      case 'theme': {
+        const k = b.dataset.k;
+        await save({ ui: uiWith({ theme: k === 'light' ? 'light' : '', oled: k === 'oled' }) });
+        paintThemeSafe();
+        $$o('[data-o="theme"]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+        return;
+      }
+      case 'radius':
+        await save({ ui: uiWith({ radius: Number(b.dataset.k) }) });
+        paintThemeSafe();
+        $$o('[data-o="radius"]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+        return;
+      case 'accent-save': {
+        const box = $o('[data-o="accent"]');
+        await save({ ui: uiWith({ accent: box ? box.value : '' }) });
+        paintThemeSafe();
+        return;
+      }
+      case 'accent-reset':
+        await save({ ui: uiWith({ accent: '' }) });
+        paintThemeSafe();
+        return draw();
+      case 'storage-pick': {
+        const k = b.dataset.k;
+        const reported = (Array.isArray(O.storageInfo) ? O.storageInfo.find((e) => e && e.key === k) : null) || {};
+        const p = await pickFile({ title: t('Where new games install'), directory: true, defaultPath: storageShown({ key: k, path: reported.path || '' }) }).catch(fail);
+        if (!p) return;
+        const path = typeof p === 'string' ? p : p.path;
+        if (!path) return;
+        // Folders with no setting of their own yet (downloads is the library's .downloads,
+        // temp/cache/backups are the launcher's own): kept beside dl_limit in ui, and only
+        // what the picker handed back — a cancelled or refused pick saves nothing.
+        await save({ ui: uiWith({ storage_dirs: Object.assign({}, (S.settings.ui || {}).storage_dirs || {}, { [k]: path }) }) });
+        return draw();
+      }
+      case 'storage-defaults': {
+        const libTo = O.storageDefaults.library || O.initialLibrary;
+        // One save at a time, like every other handler here: two in flight would each be
+        // built on the settings before the other landed, and the later would undo the first.
+        if (libTo && libTo !== S.settings.library_dir) await save({ library_dir: libTo, asked_location: true });
+        await save({ ui: uiWith({ storage_dirs: {} }) });
+        try { S.libs = await invoke('libraries'); } catch (err) { /* fine */ }
+        await loadStorage(true);
+        return draw();
+      }
+      case 'src-recheck': return loadSources(true);
+      case 'env-recheck': return loadRuntime(true);
+      case 'open-steam': return invoke('open_url', { url: 'steam://open/main' }).catch(fail);
+      case 'copy-cmd': {
+        const cmd = b.dataset.cmd || '';
+        let ok = false;
+        try {
+          if (typeof copyText === 'function') ok = await copyText(cmd);
+          else if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(cmd); ok = true; }
+        } catch (e) { ok = false; }
+        // Nothing copied: the line stays on screen selected-by-hand territory (tabindex code).
+        if (ok && typeof toast === 'function') toast(t('Copied.'));
+        return;
+      }
+      case 'src-import': {
+        if (O.importing) return;
+        const urls = [...new Set([...O.srcSel].filter(Boolean))];
+        if (!urls.length || !addSourceFn()) return;
+        O.importing = true;
+        draw();
+        const res = { imported: [], skipped: [], failed: [] };
+        for (const url of urls) {
+          const was = knownSourceUrls().has(url);
+          try { await addSourceFn()(url); } catch (e) { /* the existing flow reports its own errors */ }
+          if (knownSourceUrls().has(url)) {
+            if (was) res.skipped.push(url);
+            else { res.imported.push(url); if (!O.srcImported.includes(url)) O.srcImported.push(url); }
+          } else res.failed.push(url);
+          if (!res.failed.includes(url)) O.srcSel.delete(url);
+        }
+        O.srcResult = res;
+        O.importing = false;
+        return draw();
+      }
+      case 'goto': {
+        const at = steps().indexOf(b.dataset.k);
+        if (at < 0) return;
+        O.dir = -1;
+        O.step = at;
+        await persistStep(b.dataset.k);
+        return draw();
       }
       case 'adopt': return window.adoptAct && window.adoptAct('adopt', b);
       case 'what': e.preventDefault(); return invoke('open_url', { url: 'https://recompstore.com/privacy#launcher' }).catch(fail);
@@ -259,14 +554,20 @@
     if (leavingCloud && (S.settings.ui || {}).cloud_all == null) await window.setCloudAll(true);
     O.dir = d;
     O.step = n;
-    if (steps()[n] === 'library') invoke('libraries').then((l) => { S.libs = l; if (steps()[O.step] === 'library') draw(); }).catch(() => {});
+    const k = steps()[n];
+    if (k === 'library') invoke('libraries').then((l) => { S.libs = l; if (steps()[O.step] === 'library') draw(); }).catch(() => {});
+    if (k === 'library') loadStorage();
+    if (k === 'sources') loadSources();
+    if (k === 'env') loadRuntime();
+    await persistStep(k);
     draw();
   }
 
   async function finish() {
     if (O.finishing) return;
     O.finishing = true;
-    await save({ setup_done: true, asked_location: true, data_asked: true });
+    // The remembered step goes with completion: a later "run setup again" starts at the top.
+    await save({ setup_done: true, asked_location: true, data_asked: true, ui: Object.assign({}, S.settings.ui || {}, { oob_step: '' }) });
     if (!O.el) return;
     document.body.classList.remove('first-run');
     O.el.classList.add('out');
@@ -276,6 +577,39 @@
     S.anim = 'enter';
     render(true);
     if (tv && window.startTV) window.startTV();
+  }
+
+  // The selects and checkboxes setup draws: each writes the same key its Settings twin writes.
+  async function onChange(e) {
+    const el = e.target;
+    const k = el && el.dataset && el.dataset.o;
+    if (!k) return;
+    if (k === 'pref-lang') return applyLang(el.value);
+    if (k === 'dl-limit') {
+      await save({ ui: uiWith({ dl_limit: Number(el.value) || 0 }) });
+      try { if (typeof sendLimits === 'function') await sendLimits(); } catch (err) { /* fine */ }
+      return;
+    }
+    if (k === 'accent') {
+      await save({ ui: uiWith({ accent: el.value || '' }) });
+      paintThemeSafe();
+      return;
+    }
+    if (k === 'src-check') {
+      const url = el.dataset.url || '';
+      if (!url) return;
+      if (el.checked) O.srcSel.add(url); else O.srcSel.delete(url);
+      const btn = $o('[data-o="src-import"]');
+      if (btn) btn.disabled = !O.srcSel.size;
+    }
+  }
+  // The accent colour previews as it is picked (painted, not yet saved; the change saves it,
+  // the way Settings saves on its Save button).
+  function onInput(e) {
+    const el = e.target;
+    if (!el || !el.dataset || el.dataset.o !== 'accent') return;
+    S.settings.ui = uiWith({ accent: el.value || '' });
+    paintThemeSafe();
   }
 
   // Arrow keys and a controller's d-pad move between the things on screen.
@@ -300,7 +634,9 @@
     if (best) best.focus();
   }
   function onKey(e) {
-    if (e.target.matches('input')) return;
+    // Inside a field the arrows belong to the field (a select's own list, a colour picker's):
+    // only on the wizard's buttons do they move between controls.
+    if (e.target.matches('input, select, textarea')) return;
     const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
     if (dirs[e.key]) { e.preventDefault(); nearest(dirs[e.key]); }
     else if (e.key === 'Escape' && O.step > 0) { e.preventDefault(); go(-1); }
