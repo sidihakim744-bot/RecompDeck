@@ -129,7 +129,7 @@ function installContext() {
     srcTwinReset: () => {},
     render: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('startSourceInstall') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topFn('startSourceInstall') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
   return { c, calls };
 }
 
@@ -163,15 +163,15 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
       if (cmd === 'source_options') return [{ index: 0, sites: 1, recommended: true, hosts: [{ host: 'h.example' }] }];
       return null;
     },
-    ask: async (title, text, buttons) => { calls.ask++; return buttons[0].v; },
-    startSourceInstall: async (id, recompId) => { calls.started.push([id, recompId]); c.S.jobs[id] = { id, phase: 'prepare' }; },
+    ask: async (title, text, buttons) => { calls.ask++; const b = buttons.find((x) => !x.head && !x.off); return b && b.v; },
+    startSourceInstall: async (id, recompId, hostOpt) => { calls.started.push([id, recompId, hostOpt]); c.S.jobs[id] = { id, phase: 'prepare' }; },
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
   await c.downloadGame('recomp-1');
-  assert.equal(calls.ask, 1);
-  assert.deepEqual(calls.started, [['src-1', 'recomp-1']]);
+  assert.equal(calls.ask, 2);
+  assert.deepEqual(calls.started, [['src-1', 'recomp-1', 'h.example']]);
   assert.deepEqual(calls.installs, []);
 });
 

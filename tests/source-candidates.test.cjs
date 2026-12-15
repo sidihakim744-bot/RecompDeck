@@ -34,15 +34,15 @@ function sourceContext(hits, picked, recomp = { id: 'recomp', name: "Hell's Gate
       }
       return null;
     },
-    ask: async (title, text, buttons) => {
-      calls.ask.push({ title, text, buttons });
+    ask: async (title, text, buttons, cards, tvHead) => {
+      calls.ask.push({ title, text, buttons, cards, tvHead });
       return typeof picked === 'function' ? picked(buttons) : picked;
     },
-    startSourceInstall: async (id, recompId) => { calls.started.push([id, recompId]); c.S.jobs[id] = { id, phase: 'prepare' }; },
+    startSourceInstall: async (id, recompId, hostOpt) => { calls.started.push(hostOpt === undefined ? [id, recompId] : [id, recompId, hostOpt]); c.S.jobs[id] = { id, phase: 'prepare' }; },
     startInstall: async (id) => { calls.installs.push(id); },
     toast: (text, bad) => { calls.toasts.push({ text, bad }); },
   });
-  vm.runInContext(topFn('pickSourceOption') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
   return { c, calls };
 }
 
@@ -61,14 +61,15 @@ test('ambiguous candidates are all shown and only the explicitly picked id is do
     { id: 'b', name: 'Dantes Inferno Divine Edition', source: 'Two', score: 100 },
     { id: 'c', name: 'Dantes Inferno (PC)', source: 'Three', score: 90 },
   ];
-  const { c, calls } = sourceContext(hits, (buttons) => buttons[1].v);
+  const { c, calls } = sourceContext(hits, (buttons) => { const host = buttons.find((b) => b.v && b.v.host); return host ? host.v : buttons[1].v; });
   await c.downloadGame('recomp');
-  assert.equal(calls.ask.length, 1);
+  // The copies, then the hosts of the picked copy.
+  assert.equal(calls.ask.length, 2);
   // Choices + "Without the Original Game" + Cancel, and no recomp install yet.
   assert.equal(calls.ask[0].buttons.length, hits.length + 2);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.ask[0].buttons[hits.length].v)), { solo: true });
   assert.equal(calls.ask[0].buttons[hits.length + 1].v, null);
-  assert.deepEqual(calls.started, [['b', 'recomp']]);
+  assert.deepEqual(calls.started, [['b', 'recomp', 'h.example']]);
   assert.deepEqual(calls.installs, []);
   assert.deepEqual(JSON.parse(JSON.stringify(c.S.twinChain)), { recomp: { sourceId: 'b' } });
 });
@@ -123,7 +124,7 @@ test('chooser rows carry their console badge and group under their console heads
     { id: 'b', name: 'Alpha PS2', source: 'Two', score: 90, console: 'ps2' },
     { id: 'c', name: 'Alpha Genesis Alt', source: 'Three', score: 80, console: 'genesis' },
   ];
-  const { c, calls } = sourceContext(hits, (buttons) => buttons.find((b) => b.v && b.v.copy === 'c').v);
+  const { c, calls } = sourceContext(hits, (buttons) => { const host = buttons.find((b) => b.v && b.v.host); return host ? host.v : buttons.find((b) => b.v && b.v.copy === 'c').v; });
   await c.downloadGame('recomp');
   const buttons = calls.ask[0].buttons;
   // Core order inside each console, consoles in first-appearance order: a, c, then b.
@@ -141,7 +142,7 @@ test('chooser rows carry their console badge and group under their console heads
   assert.equal(buttons[4].tag, '');
   assert.deepEqual(JSON.parse(JSON.stringify(buttons[5].v)), { solo: true });
   assert.equal(buttons[6].v, null);
-  assert.deepEqual(calls.started, [['c', 'recomp']]);
+  assert.deepEqual(calls.started, [['c', 'recomp', 'h.example']]);
 });
 
 test('a copy with no console forms its own group under the neutral badge word', async () => {
@@ -177,11 +178,11 @@ test('an options fetch that fails shows the basic candidate instead of crashing'
     { id: 'a', name: 'Dantes Inferno', source: 'One', score: 100 },
     { id: 'b', name: 'Dantes Inferno (PC)', source: 'Two', score: 90 },
   ];
-  const { c, calls } = sourceContext(hits, (buttons) => buttons[1].v, undefined, { a: 'throw' });
+  const { c, calls } = sourceContext(hits, (buttons) => { const host = buttons.find((b) => b.v && b.v.host); return host ? host.v : buttons[1].v; }, undefined, { a: 'throw' });
   await c.downloadGame('recomp');
-  assert.equal(calls.ask.length, 1);
+  assert.equal(calls.ask.length, 2);
   assert.match(calls.ask[0].buttons[0].sub, /One.*100\/100/);
-  assert.deepEqual(calls.started, [['b', 'recomp']]);
+  assert.deepEqual(calls.started, [['b', 'recomp', 'h.example']]);
 });
 
 test('when every copy has disappeared, the recomp installs alone with a toast', async () => {
@@ -202,6 +203,282 @@ test('picking a copy with no download left starts nothing', async () => {
   assert.deepEqual(calls.installs, []);
   assert.equal(c.S.twinChain, undefined);
   assert.match(calls.toasts[0].text, /no download left/);
+});
+
+// The hosts step: after a copy, its host groups in the core's order, with the console badge
+// as the head, the size said once in the text, Recommended and Needs Debrid on their rows,
+// and a group nobody can use now shown off — never a choice.
+const hostHit = [{ id: 'a', name: 'Dantes Inferno', source: 'One', score: 100, console: 'genesis' }];
+const hostOpts = {
+  a: [{
+    index: 0, sites: 3, recommended: true, fileSize: '700 MB',
+    hosts: [
+      { host: 'mega.nz', links: 1, needsDebrid: true, available: false, recommended: false },
+      { host: 'gofile.io', links: 2, needsDebrid: false, available: true, recommended: true },
+      { host: 'torrent:0123456789abcdef0123456789abcdef01234567', links: 1, needsDebrid: false, available: true, recommended: false },
+      { host: 'pixeldrain.com', links: 1, needsDebrid: false, available: true, recommended: false },
+    ],
+  }],
+};
+test('the hosts step shows every group in core order, with its badges, and cancelling it starts nothing', async () => {
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy ? copy.v : null;
+  }, undefined, hostOpts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.equal(calls.ask[1].title, 'Dantes Inferno');
+  assert.match(calls.ask[1].text, /700 MB/);
+  assert.match(calls.ask[1].tvHead, /Dantes Inferno/);
+  assert.match(calls.ask[1].tvHead, /700 MB/);
+  const buttons = calls.ask[1].buttons;
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons.map((b) => b.head || b.label))), ['Genesis', 'mega.nz', 'gofile.io', 'Torrent', 'pixeldrain.com', 'Back', 'Cancel']);
+  assert.equal(buttons[0].con, '#1f6fd1');
+  const mega = buttons[1], gofile = buttons[2], torrent = buttons[3], pixeldrain = buttons[4];
+  assert.equal(mega.off, true);
+  assert.match(mega.sub, /Needs Debrid/);
+  assert.equal(mega.tag, '');
+  assert.equal(gofile.off, false);
+  assert.equal(gofile.tag, 'Recommended');
+  assert.equal(gofile.focus, true);
+  assert.match(gofile.sub, /2 links/);
+  assert.equal(torrent.off, false);
+  assert.equal(pixeldrain.off, false);
+  // The size is said once for the copy, in the text above the rows, not on every row.
+  for (const b of [mega, gofile, torrent, pixeldrain]) assert.doesNotMatch(b.sub || '', /700 MB/);
+  assert.deepEqual(JSON.parse(JSON.stringify(buttons[5].v)), { back: true });
+  assert.equal(buttons[6].v, null);
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.equal(c.S.twinChain, undefined);
+});
+
+test('choosing a host starts that copy from exactly that host', async () => {
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const host = buttons.find((b) => b.v && b.v.host === 'pixeldrain.com');
+    if (host) return host.v;
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy && copy.v;
+  }, undefined, hostOpts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.deepEqual(calls.started, [['a', 'recomp', 'pixeldrain.com']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.S.twinChain)), { recomp: { sourceId: 'a' } });
+  assert.deepEqual(calls.installs, []);
+});
+
+test('a torrent host is offered as Torrent and picked by its exact label', async () => {
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const host = buttons.find((b) => b.v && b.v.host && b.v.host.startsWith('torrent:'));
+    if (host) return host.v;
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy && copy.v;
+  }, undefined, hostOpts);
+  await c.downloadGame('recomp');
+  assert.deepEqual(calls.started, [['a', 'recomp', 'torrent:0123456789abcdef0123456789abcdef01234567']]);
+});
+
+test('an unavailable host answered for starts nothing', async () => {
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const host = buttons.find((b) => b.v && b.v.host === 'mega.nz');
+    if (host) return host.v;
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy && copy.v;
+  }, undefined, hostOpts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.equal(c.S.twinChain, undefined);
+});
+
+test('Back on the hosts step returns to the copies, and cancelling there starts nothing', async () => {
+  let step = 0;
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    step++;
+    if (step === 1) return buttons.find((b) => b.v && b.v.copy === 'a').v;
+    if (step === 2) return buttons.find((b) => b.v && b.v.back).v;
+    return null;
+  }, undefined, hostOpts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 3);
+  assert.ok(calls.ask[2].buttons.some((b) => b.v && b.v.copy === 'a'));
+  assert.ok(calls.ask[2].buttons.some((b) => b.v && b.v.solo));
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.equal(c.S.twinChain, undefined);
+});
+
+test('a copy with a single host group still shows its hosts step', async () => {
+  const opts = { a: [{ index: 0, sites: 1, recommended: true, hosts: [{ host: 'only.example', links: 1, needsDebrid: false, available: true, recommended: true }] }] };
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const host = buttons.find((b) => b.v && b.v.host);
+    if (host) return host.v;
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy && copy.v;
+  }, undefined, opts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.equal(calls.ask[1].buttons[1].label, 'only.example');
+  assert.deepEqual(calls.started, [['a', 'recomp', 'only.example']]);
+});
+
+test('when every host is unavailable the hosts step says so and offers no active host', async () => {
+  const opts = {
+    a: [{
+      index: 0, sites: 2, recommended: true, fileSize: '700 MB',
+      hosts: [
+        { host: 'mega.nz', links: 1, needsDebrid: true, available: false, recommended: false },
+        { host: '1fichier.com', links: 3, needsDebrid: true, available: false, recommended: false },
+      ],
+    }],
+  };
+  const { c, calls } = sourceContext(hostHit, (buttons) => {
+    const copy = buttons.find((b) => b.v && b.v.copy === 'a');
+    return copy ? copy.v : null;
+  }, undefined, opts);
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 2);
+  assert.match(calls.ask[1].text, /That game has no download left\./);
+  const buttons = calls.ask[1].buttons;
+  const hosts = buttons.filter((b) => b.v && b.v.host);
+  assert.equal(hosts.length, 2);
+  assert.ok(hosts.every((b) => b.off === true));
+  assert.ok(buttons.some((b) => b.v && b.v.back));
+  assert.ok(!buttons.some((b) => b.v && b.v.host && !b.off));
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.equal(c.S.twinChain, undefined);
+});
+
+test('picking a copy whose options failed keeps the plain refusal, with no hosts step', async () => {
+  const hits = [
+    { id: 'a', name: 'Dantes Inferno', source: 'One', score: 100 },
+    { id: 'b', name: 'Dantes Inferno (PC)', source: 'Two', score: 90 },
+  ];
+  const { c, calls } = sourceContext(hits, (buttons) => buttons[0].v, undefined, { a: 'throw' });
+  await c.downloadGame('recomp');
+  assert.equal(calls.ask.length, 1);
+  assert.deepEqual(calls.started, []);
+  assert.deepEqual(calls.installs, []);
+  assert.match(calls.toasts[0].text, /no download left/);
+});
+
+// ask() itself (account.js): an off row is disabled on the desktop and is not counted in
+// the index Big Picture answers with, exactly like a group head.
+const accountSrc = fs.readFileSync(path.join(__dirname, '../ui/account.js'), 'utf8');
+const topFnIn = (src, name) => src.match(new RegExp(`^(async )?function ${name}\\([^]*?^}`, 'm'))[0];
+
+function askContext({ tv, tvAnswer = 0 }) {
+  const calls = { tvAsk: [], html: '', onClick: null, closed: false, observer: null, box: null };
+  const box = { isConnected: true, querySelector: () => null };
+  calls.box = box;
+  const c = context({
+    inTV: () => tv,
+    window: { tvAsk: async (title, items, head) => { calls.tvAsk.push({ title, items, head }); return tvAnswer; } },
+    modal: (html, onClick) => { calls.html = html; calls.onClick = onClick; return box; },
+    document: { body: {} },
+    MutationObserver: class { constructor(cb) { calls.observer = cb; } observe() {} disconnect() {} },
+  });
+  vm.runInContext(topFnIn(accountSrc, 'ask'), c);
+  return { c, calls };
+}
+
+const askButtons = [
+  { head: 'Genesis', con: '#1f6fd1' },
+  { label: 'mega.nz', sub: 'Needs Debrid', off: true, v: { host: 'mega.nz' } },
+  { label: 'gofile.io', sub: '2 links', tag: 'Recommended', v: { host: 'gofile.io' } },
+  { label: 'pixeldrain.com', v: { host: 'pixeldrain.com' } },
+  { label: 'Back', v: { back: true } },
+  { label: 'Cancel', v: null },
+];
+
+test('ask in Big Picture does not count heads or off rows in its answer', async () => {
+  const { c, calls } = askContext({ tv: true, tvAnswer: 1 });
+  const picked = await c.ask('Dantes Inferno', '', askButtons, true, '<h3>Dantes Inferno</h3>');
+  assert.deepEqual(JSON.parse(JSON.stringify(picked)), { host: 'pixeldrain.com' });
+  assert.equal(calls.tvAsk[0].items[0].head, 'Genesis');
+  assert.equal(calls.tvAsk[0].items[1].off, true);
+  assert.equal(calls.tvAsk[0].items[2].label, 'gofile.io');
+});
+
+test('ask on the desktop renders an off row disabled and a click on it picks nothing', async () => {
+  const { c, calls } = askContext({ tv: false });
+  const pending = c.ask('Dantes Inferno', '<p>700 MB</p>', askButtons, true);
+  assert.match(calls.html, /pick-card pick-btn off" data-x="b1" disabled aria-disabled="true"/);
+  assert.equal((calls.html.match(/aria-disabled=/g) || []).length, 1);
+  const close = () => { calls.closed = true; calls.box.isConnected = false; };
+  calls.onClick({ dataset: { x: 'b1' } }, close);
+  assert.equal(calls.closed, false);
+  calls.onClick({ dataset: { x: 'b2' } }, close);
+  assert.equal(calls.closed, true);
+  calls.observer(null, { disconnect: () => {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(await pending)), { host: 'gofile.io' });
+});
+
+// Big Picture's sheet (tv.js): an off row is a disabled button with no focus and no run,
+// so the pad skips it and Back/Cancel stay reachable; tvAsk counts only the usable rows.
+function tvAskContext() {
+  const calls = { sheet: null };
+  const c = context({
+    TV: { on: true, sheet: {} },
+    setTimeout,
+    sheet: (title, items, cls, head) => { calls.sheet = { title, items, cls, head }; },
+  });
+  c.window = {};
+  const snippet = tvSrc.match(/window\.tvAsk = \(title, items, head\) => new Promise\(\(res\) => \{[^]*?\n  \}\);/)[0];
+  vm.runInContext(snippet, c);
+  return { c, calls };
+}
+
+test('tvAsk gives an off row no run and does not count it', async () => {
+  const { c, calls } = tvAskContext();
+  const pending = c.window.tvAsk('Dantes Inferno', [
+    { head: 'Genesis', con: '#1f6fd1' },
+    { label: 'mega.nz', off: true },
+    { label: 'gofile.io' },
+    { label: 'pixeldrain.com' },
+    { label: 'Back' },
+    { label: 'Cancel' },
+  ], '<h3>Dantes Inferno</h3>');
+  assert.equal(calls.sheet.cls, 'sreq');
+  assert.equal(calls.sheet.items[1].run, undefined);
+  calls.sheet.items[3].run();
+  assert.equal(await pending, 1);
+});
+
+test('the TV sheet renders an off row disabled, unfocused and without a sheet index', async () => {
+  const el = { className: '', innerHTML: '' };
+  const calls = { focused: 'unset' };
+  const c = context({
+    TV: {},
+    document: { createElement: () => el },
+    stage: () => ({ append: () => {} }),
+    focus: (node) => { calls.focused = node; },
+    focused: () => null,
+    sfx: () => {},
+    svg: (name) => `[${name}]`,
+    $: () => null,
+  });
+  const snippet = tvSrc.match(/function sheet\(title, items, cls, head\) \{[\s\S]*?\n  \}/)[0];
+  vm.runInContext(snippet, c);
+  c.sheet('Dantes Inferno', [
+    { head: 'Genesis', con: '#1f6fd1' },
+    { label: 'mega.nz', sub: 'Needs Debrid', off: true },
+    { label: 'gofile.io', tag: 'Recommended' },
+    { label: 'Back', icon: 'chevL' },
+  ], 'sreq', '<h3>Dantes Inferno</h3>');
+  assert.match(el.innerHTML, /tv-sh-head/);
+  const at = el.innerHTML.indexOf('mega.nz');
+  const offRow = el.innerHTML.slice(el.innerHTML.lastIndexOf('<button', at), el.innerHTML.indexOf('</button>', at));
+  assert.match(offRow, /class="tv-item off"/);
+  assert.match(offRow, /disabled aria-disabled="true"/);
+  assert.doesNotMatch(offRow, /data-f/);
+  assert.doesNotMatch(offRow, /data-sheet/);
+  const goAt = el.innerHTML.indexOf('gofile.io');
+  const goRow = el.innerHTML.slice(el.innerHTML.lastIndexOf('<button', goAt), el.innerHTML.indexOf('</button>', goAt));
+  assert.match(goRow, /data-f/);
+  assert.match(goRow, /data-sheet="2"/);
 });
 
 test('already installed or downloading source games are not offered again', async () => {
@@ -736,7 +1013,7 @@ function installContext(opts) {
     srcTwinReset: () => {},
     render: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('startSourceInstall') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
   return { c, calls };
 }
 
@@ -751,6 +1028,43 @@ test('startSourceInstall downloads the recommended option and says where from', 
   assert.deepEqual(JSON.parse(JSON.stringify(calls.dlArgs)), [{ id: 'src-1', args: { id: 'src-1', srcOption: 1 } }]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1 } }]);
   assert.equal(c.S.jobs['src-1'].phase, 'prepare');
+});
+
+test('startSourceInstall with a chosen host downloads that option from that host and remembers it', async () => {
+  const opts = [
+    { index: 0, sites: 9, hosts: [{ host: 'many.example', links: 5 }] },
+    { index: 1, sites: 2, recommended: true, hosts: [{ host: 'gofile.io', links: 2 }, { host: 'pixeldrain.com', links: 1 }] },
+  ];
+  const { c, calls } = installContext(opts);
+  await c.startSourceInstall('src-1', 'recomp-1', 'pixeldrain.com');
+  assert.deepEqual(calls.toast, [{ text: 'Downloading from pixeldrain.com.', bad: undefined }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.dlArgs)), [{ id: 'src-1', args: { id: 'src-1', srcOption: 1, srcHost: 'pixeldrain.com' } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com' } }]);
+});
+
+test('startSourceInstall says Torrent, not the torrent hash, when a torrent was chosen', async () => {
+  const hash = 'torrent:0123456789abcdef0123456789abcdef01234567';
+  const opts = [{ index: 0, sites: 1, recommended: true, hosts: [{ host: hash, links: 1 }] }];
+  const { c, calls } = installContext(opts);
+  await c.startSourceInstall('src-1', 'recomp-1', hash);
+  assert.deepEqual(calls.toast, [{ text: 'Downloading from Torrent.', bad: undefined }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 0, host: hash } }]);
+});
+
+test('resumeDl passes the host saved in dlArgs back to install_source', async () => {
+  const { c, calls } = installContext([]);
+  c.S.dlArgs = { 'src-1': { id: 'src-1', srcOption: 1, srcHost: 'pixeldrain.com' } };
+  c.S.paused = { 'src-1': { id: 'src-1' } };
+  await c.resumeDl('src-1');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1, host: 'pixeldrain.com' } }]);
+});
+
+test('resumeDl without a saved host passes only the option, as before', async () => {
+  const { c, calls } = installContext([]);
+  c.S.dlArgs = { 'src-1': { id: 'src-1', srcOption: 1 } };
+  c.S.paused = { 'src-1': { id: 'src-1' } };
+  await c.resumeDl('src-1');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.invoke.filter((x) => x.cmd === 'install_source'))), [{ cmd: 'install_source', args: { id: 'src-1', option: 1 } }]);
 });
 
 test('startSourceInstall with no options says so and downloads nothing', async () => {

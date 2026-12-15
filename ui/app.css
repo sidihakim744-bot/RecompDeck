@@ -4442,4 +4442,6 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 .pick-head{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:10px 0 0}
 .pick-head:first-child{margin-top:0}
 .pick-head::after{content:"";flex:1;height:1px;background:var(--line2)}
+/* A choice that can't be picked (ask's off rows, a host nobody can use now): shown dimmed, never a choice. */
+.pick-card:disabled{opacity:.45;cursor:default}
 @media (prefers-reduced-motion:reduce){.src-note{animation:none!important;transition:none!important}}

@@ -2175,7 +2175,7 @@
     const el = document.createElement('div');
     el.className = 'tv-sheet' + (cls ? ' ' + cls : '');
     const conBadge = (x) => `<span class="src-con tv-con${x.con ? '' : ' none'}"${x.con ? ` style="--con:${esc(x.con)}"` : ''}><i aria-hidden="true"></i>${esc(x.badge || x.head)}</span>`;
-    const row = (x, i) => x.head ? `<div class="tv-sh-head">${conBadge(x)}</div>` : `<button type="button" class="tv-item${x.cls ? ' ' + x.cls : ''}" data-f data-key="sheet:${i}" data-sheet="${i}">${x.icon ? svg(x.icon) : ''}<span class="k">${x.badge ? conBadge(x) : ''}${x.tag ? `<span>${esc(x.label)}<em class="tv-newer">${esc(x.tag)}</em></span>` : esc(x.label)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></button>`;
+    const row = (x, i) => x.head ? `<div class="tv-sh-head">${conBadge(x)}</div>` : `<button type="button" class="tv-item${x.cls ? ' ' + x.cls : ''}${x.off ? ' off' : ''}"${x.off ? ' disabled aria-disabled="true"' : ' data-f'} data-key="sheet:${i}"${x.off ? '' : ` data-sheet="${i}"`}>${x.icon ? svg(x.icon) : ''}<span class="k">${x.badge ? conBadge(x) : ''}${x.tag ? `<span>${esc(x.label)}<em class="tv-newer">${esc(x.tag)}</em></span>` : esc(x.label)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></button>`;
     el.innerHTML = `<div class="tv-sheet-in">${head || `<h3>${esc(title)}</h3>`}${items.map((x, i) => `${x.gap ? '<hr class="tv-sh-gap">' : ''}${row(x, i)}`).join('')}</div>`;
     stage().append(el);
     focus($('[data-sheet="0"]', el) || $('[data-f]', el), true);
@@ -2361,9 +2361,10 @@
     if (!TV.on) return res(null);
     let done = false;
     const fin = (v) => { if (!done) { done = true; res(v); } };
-    // Group heads ({head}) are not choices: the answer counts only the rest, in order.
+    // Group heads ({head}) and unavailable rows ({off}) are not choices: the answer counts
+    // only the rest, in order, and an off row carries no run and no focus.
     let pick = 0;
-    sheet(title, items.map((x) => { if (x.head) return x; const i = pick++; return { ...x, run: () => fin(i) }; }), head ? 'sreq' : '', head);
+    sheet(title, items.map((x) => { if (x.head || x.off) return x; const i = pick++; return { ...x, run: () => fin(i) }; }), head ? 'sreq' : '', head);
     TV.sheet.onClose = () => setTimeout(() => fin(-1), 0);
   });
   // Signing in from the couch: a QR code for a phone, and the code to type.

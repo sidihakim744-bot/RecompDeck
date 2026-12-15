@@ -998,26 +998,28 @@ window.cloudAllChoices = cloudAllChoices;
 // A button may carry `badge`+`con` (its console, a square badge on its card or sheet row),
 // and a `{head, con}` entry is a group head between the cards, not a choice: it takes no
 // `data-x` here and tvAsk does not count it in the index it answers with.
+// A button marked `off` is shown but cannot be picked (a host nobody can use right now):
+// disabled here, and not counted by tvAsk either, so the two surfaces answer alike.
 async function ask(title, text, buttons, cards, tvHead) {
   if (inTV() && window.tvAsk) {
     // A button marked last (one that changes things for good) goes to the end of the list, away from the first focus.
     const list = buttons.filter((b) => !b.last).concat(buttons.filter((b) => b.last));
-    const pickable = list.filter((b) => !b.head);
-    const i = await window.tvAsk(title, list.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon, badge: b.badge, con: b.con, head: b.head })), tvHead);
+    const pickable = list.filter((b) => !b.head && !b.off);
+    const i = await window.tvAsk(title, list.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon, badge: b.badge, con: b.con, head: b.head, off: b.off })), tvHead);
     return i == null || i < 0 ? null : pickable[i].v;
   }
   const conBadge = (name, con) => `<span class="src-con${con ? '' : ' none'}"${con ? ` style="--con:${esc(con)}"` : ''}><i aria-hidden="true"></i>${esc(name)}</span>`;
-  const card = (b, i) => b.head ? `<div class="pick-head">${conBadge(b.head, b.con)}</div>` : `<button type="button" class="pick-card pick-btn" data-x="b${i}">${b.badge ? conBadge(b.badge, b.con) : ''}<b>${esc(b.label)}${b.tag ? ` <em class="pick-newer">${esc(b.tag)}</em>` : ''}</b>${(b.lines || []).map((l) => `<span>${esc(l)}</span>`).join('')}</button>`;
-  const button = (b, i) => `<button type="button" class="btn${b.main ? ' main' : ''}${b.bad ? ' bad' : ''}" data-x="b${i}">${esc(b.label)}</button>`;
+  const card = (b, i) => b.head ? `<div class="pick-head">${conBadge(b.head, b.con)}</div>` : `<button type="button" class="pick-card pick-btn${b.off ? ' off' : ''}" data-x="b${i}"${b.off ? ' disabled aria-disabled="true"' : ''}>${b.badge ? conBadge(b.badge, b.con) : ''}<b>${esc(b.label)}${b.tag ? ` <em class="pick-newer">${esc(b.tag)}</em>` : ''}</b>${(b.lines || []).map((l) => `<span>${esc(l)}</span>`).join('')}</button>`;
+  const button = (b, i) => `<button type="button" class="btn${b.main ? ' main' : ''}${b.bad ? ' bad' : ''}${b.off ? ' off' : ''}" data-x="b${i}"${b.off ? ' disabled aria-disabled="true"' : ''}>${esc(b.label)}</button>`;
   const choices = cards ? `<div class="pick-two">${buttons.map(card).join('')}</div>` : `<div class="acts ${buttons.length === 3 ? 'grid3' : 'grid2'}">${buttons.map(button).join('')}</div>`;
   return new Promise((res) => {
     let picked = null;
     const box = modal(`<h2>${esc(title)}</h2>${text}${choices}`, (x, close) => {
       const i = Number(String(x.dataset.x).slice(1));
-      if (!isNaN(i) && buttons[i]) { picked = buttons[i].v; close(); }
+      if (!isNaN(i) && buttons[i] && !buttons[i].off) { picked = buttons[i].v; close(); }
     }, title);
     // The button marked focus starts focused (not one that changes things for good, which may come first).
-    const f = buttons.findIndex((b) => b.focus);
+    const f = buttons.findIndex((b) => b.focus && !b.off);
     if (f >= 0) { const el = box.querySelector(`[data-x="b${f}"]`); if (el) el.focus(); }
     new MutationObserver((m, o) => { if (!box.isConnected) { o.disconnect(); res(picked); } }).observe(document.body, { childList: true });
   });

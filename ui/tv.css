@@ -1343,3 +1343,5 @@ body.light .tv-sheet-in{background:var(--noise),#F7F2E7}
 .tv-con.none i{background:transparent;border:1px solid var(--tvdim,#ABA08E)}
 .tv-sh-head{display:flex;align-items:center;gap:14px;margin:12px 0 0}
 .tv-sh-head::after{content:"";flex:1;height:1px;background:rgba(var(--tvinkrgb,243,234,211),.14)}
+/* An unavailable row in a sheet (ask's off rows): dimmed, and never focused — it is no button to land on. */
+.tv-sheet .tv-item.off{cursor:default}

@@ -9057,17 +9057,62 @@ async function downloadGame(id) {
   }
   buttons.push({ label: t('Without the Original Game'), sub: '', lines: [], v: { solo: true }, icon: 'down' });
   buttons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
-  const tvHead = `<h3>${esc(a.name)}</h3><p class="tv-sreq-p">${esc(sub0)}</p>`;
-  const picked = await ask(a.name, `<p>${esc(sub0)}</p>`, buttons, true, tvHead);
-  if (!picked) return undefined;
-  if (picked.solo) return startInstall(recompId);
-  const row = rows.find((r) => r.x.id === picked.copy);
-  if (!row || !row.best) return toast(t('That game has no download left.'), true);
-  (S.twinChain = S.twinChain || {})[recompId] = { sourceId: picked.copy };
-  await startSourceInstall(picked.copy, recompId);
-  const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.dlQ || []).some((q) => q.id === picked.copy);
-  if (!started && S.twinChain) delete S.twinChain[recompId];
-  return undefined;
+  // Two steps in one window: the copies above, then the hosts of the picked copy (from the
+  // source_options already fetched for it, never fetched again). Back on the hosts step
+  // comes back here; Cancel on either step starts nothing.
+  while (true) {
+    const tvHead = `<h3>${esc(a.name)}</h3><p class="tv-sreq-p">${esc(sub0)}</p>`;
+    const picked = await ask(a.name, `<p>${esc(sub0)}</p>`, buttons, true, tvHead);
+    if (!picked) return undefined;
+    if (picked.solo) return startInstall(recompId);
+    const row = rows.find((r) => r.x.id === picked.copy);
+    // A copy whose options could not be fetched (or that has none left) keeps the way it
+    // always went: said plainly, and nothing starts.
+    if (!row || !row.best) return toast(t('That game has no download left.'), true);
+    const best = row.best;
+    const hosts = Array.isArray(best.hosts) ? best.hosts : [];
+    const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
+    const usable = hosts.some((h) => h && h.available !== false);
+    const con = srcConsoleBadge(row.x.console);
+    const focusHost = hosts.find((h) => h && h.host && h.available !== false && h.recommended === true) || hosts.find((h) => h && h.host && h.available !== false) || null;
+    const hostButtons = [{ head: con.name, con: con.con }];
+    for (const h of hosts) {
+      if (!h || !h.host) continue;
+      const off = h.available === false;
+      const parts = [];
+      if (typeof h.links === 'number' && h.links > 1) parts.push(tf('{n} links', { n: h.links }));
+      if (h.needsDebrid === true) parts.push(t('Needs Debrid'));
+      const line = parts.join(' · ');
+      hostButtons.push({ label: srcHostLabel(h.host), sub: line, lines: line ? [line] : [], tag: !off && h.recommended === true ? t('Recommended') : '', off, v: { host: h.host }, focus: h === focusHost });
+    }
+    hostButtons.push({ label: t('Back'), v: { back: true }, icon: 'chevL', focus: !focusHost });
+    hostButtons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
+    const notes = [];
+    if (size) notes.push(size);
+    if (!hosts.length || !usable) notes.push(t('That game has no download left.'));
+    const hostText = notes.map((n) => `<p>${esc(n)}</p>`).join('');
+    const hostTvHead = `<h3>${esc(row.x.name)}</h3>${notes.map((n) => `<p class="tv-sreq-p">${esc(n)}</p>`).join('')}`;
+    const hostPicked = await ask(row.x.name, hostText, hostButtons, true, hostTvHead);
+    if (!hostPicked) return undefined;
+    if (hostPicked.back) continue;
+    if (!hostPicked.host) return undefined;
+    // An unavailable group is never a choice, even if something answers with its label.
+    const group = hosts.find((h) => h && h.host === hostPicked.host);
+    if (!group || group.available === false) return undefined;
+    (S.twinChain = S.twinChain || {})[recompId] = { sourceId: picked.copy };
+    await startSourceInstall(picked.copy, recompId, hostPicked.host);
+    const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.dlQ || []).some((q) => q.id === picked.copy);
+    if (!started && S.twinChain) delete S.twinChain[recompId];
+    return undefined;
+  }
+}
+
+// A host group's label as the player reads it: the host itself (gofile.io), except a
+// torrent group, whose label is its hash (`torrent:<hash>`) — the player picks a torrent,
+// not a hash.
+function srcHostLabel(host) {
+  const h = String(host || '');
+  return h.toLowerCase().startsWith('torrent:') ? t('Torrent') : h;
 }
 
 // Which of a game's copies to download: the core ranks them (source_options: recommended,
@@ -9098,25 +9143,27 @@ function pickSourceOption(opts) {
 
 // A game from a download source: which download (each lists the sites it's on), then the usual
 // job and progress, installing from that link instead of a release.
-async function startSourceInstall(id, recompId) {
+async function startSourceInstall(id, recompId, hostOpt) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
   // The core's recommended copy, through pickSourceOption; the player only presses Download.
+  // On the download game's own page there is no host choice, and none is forced here either:
+  // the chooser passes the host it picked, and it is tried first (the core keeps the rest).
   const best = typeof pickSourceOption === 'function' ? pickSourceOption(opts) : opts[0];
   const pick = best.index;
-  const sites = (best.hosts || []).map((h) => h.host).join(', ');
+  const sites = hostOpt ? srcHostLabel(hostOpt) : (best.hosts || []).map((h) => h.host).join(', ');
   if (sites) toast(tf('Downloading from {sites}.', { sites }));
   // The recomp this copy was confirmed for, so Downloads can group the two jobs on one line.
   if (recompId && recompId !== id) (S.twinOf = S.twinOf || {})[id] = recompId;
   // Waiting its turn like any other install (S.dlQ): the copy being downloaded is no longer an
   // offer once it starts, and the note on the recomp's page is asked for again then.
   startDl(id, () => {
-    dlArgs(id, { id, srcOption: pick });
+    dlArgs(id, hostOpt ? { id, srcOption: pick, srcHost: hostOpt } : { id, srcOption: pick });
     S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
     srcTwinReset();
     render(true);
-    invoke('install_source', { id, option: pick }).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
+    invoke('install_source', hostOpt ? { id, option: pick, host: hostOpt } : { id, option: pick }).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
   });
 }
 
@@ -9213,7 +9260,7 @@ function resumeDl(id) {
   startDl(id, () => {
     S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
     render(true);
-    const call = args.srcOption != null ? invoke('install_source', { id, option: args.srcOption }) : invoke('install', args);
+    const call = args.srcOption != null ? invoke('install_source', args.srcHost ? { id, option: args.srcOption, host: args.srcHost } : { id, option: args.srcOption }) : invoke('install', args);
     call.catch((e) => { delete S.jobs[id]; fail(e); render(true); });
   });
 }
