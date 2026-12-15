@@ -5,6 +5,10 @@ Library, and match them to a recomp so it sets itself up. The launcher ships no 
 game file: every list is the player's own, kept in the launcher's data folder, never in this
 repository.
 
+For the player-facing walkthrough — adding a source by link, file, first-launch detection or
+browser link, managing it in Settings, and downloading from it — see
+[SOURCES.md](SOURCES.md). This file is the technical reference behind it.
+
 ## The List Format
 
 A source is a JSON file (a link to one, or a file on this PC) in Hydra's shape:
@@ -127,11 +131,20 @@ A magnet link goes through the configured debrid service:
 3. files are selected at the service if needed;
 4. the resulting files are downloaded.
 
-With no debrid service configured, a magnet fails with a clear error. There is no false success.
+With no debrid service configured — or when the service fails on that link — the launcher
+downloads the torrent itself, natively (`src-tauri/src/torrent.rs`): metadata first,
+guarded against the size the list shows and the free space, then the selected files
+(archives kept, obvious sample/trailer junk skipped). The client is download-only: uploads
+are refused outright and it listens on no port. With a debrid service configured, the
+service goes first and this is the fallback. There is no false success either way: a
+torrent that cannot be reached fails, and the next copy is tried.
 
-A link to a `.torrent` file is not accepted: the launcher needs the magnet link. If a list
-gives you a `.torrent` file link, use the magnet link for the same torrent in that entry
-instead — your torrent client can show the magnet link for a torrent it has.
+A link to a `.torrent` file is fetched and read the same ways a magnet is — through a
+configured debrid service, or by the native download, which reads the file's bytes. One
+refusal is explicit: a v2-only magnet is told apart and refused with its own message,
+since the launcher cannot download those yet. When a link check (above) can only answer
+that a link needs its magnet link or a debrid service, the message says so rather than
+guessing.
 
 ## Source Cache
 
