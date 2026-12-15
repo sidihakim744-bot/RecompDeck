@@ -4082,5 +4082,8 @@
  "The original game download was cancelled, so {name} was not installed.": "The original game download was cancelled, so {name} was not installed.",
  "Console Not Specified": "Console Not Specified",
  "Torrent": "Torrent",
- "{n} links": "{n} links"
+ "{n} links": "{n} links",
+ "Available": "Available",
+ "Unavailable": "Unavailable",
+ "No Original in Your Sources": "No Original in Your Sources"
 }
