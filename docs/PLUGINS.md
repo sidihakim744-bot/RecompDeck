@@ -56,6 +56,7 @@ my-plugin.rlplugin
 | `network` | Connect to the listed sites | Asks the player the first time for each site. They can allow it once or always. |
 | `install` | Download and install add-ons from the listed sites | Mods, texture packs and other add-ons. Asks the player each time, naming the file, the site and where it goes. Shows in Downloads, where the player can cancel it. `.zip`, `.7z` and `.rar`, unpacked for the player. |
 | `notify` | Show notifications in the launcher | |
+| `events` | Hear about games being installed, updated or played | Only while your page (or game tab) is open. Nothing is saved up for later. |
 
 ## Talking to the launcher
 
@@ -98,9 +99,29 @@ rl.on('game', ({ id, name, state, code, secs }) => { /* a game started ('running
 rl.on('settings', () => { /* the player pressed Settings for your plugin in Settings → Plugins */ });
 rl.on('progress', ({ name, phase, done, total, speed }) => { /* your rl.install.zip downloads */ });
                                               // phase: prepare, download, verify, unpack, done, error, cancelled
+rl.on('lifecycle', ({ type, gameId, name, version }) => { /* a game was installed, updated or played; needs events */ });
+                                              // type: game.installed, game.updated, game.played
 ```
 
 When the player says no, or something fails, the promise rejects with an `Error` whose message says why.
+
+## Lifecycle events
+
+With the `events` permission, your page hears about games as things happen, while it's open (in the sidebar, or as a game tab):
+
+```js
+rl.on('lifecycle', ({ type, gameId, name, version }) => { /* ... */ });
+```
+
+| `type` | When |
+|---|---|
+| `game.installed` | An install of that game finished. |
+| `game.updated` | An update of that game (already in the Library) finished. |
+| `game.played` | The game was started. |
+
+The payload is only about that one game: `type` and `gameId` always, `name` and `version` (its release tag) when known. Never a folder or anything else from the Library. Events aren't kept for later: a page that's closed when a game is installed, updated or played hears nothing about it (ask with `rl.library.list()` when you open, if you need the current state).
+
+`events` is separate from `library.read`: the `game` event above (a game started or closed, with its play time) still needs `library.read`, and a plugin can have either, both, or neither. A plugin installed before `events` existed keeps working as it did — it simply hears no lifecycle events until an update asking for `events` is installed, which shows the player the new permission and asks again, like any plugin update. Turning a plugin off, or turning every plugin off, stops its events at once.
 
 ## The rules a plugin page runs under
 

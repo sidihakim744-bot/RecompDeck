@@ -10,14 +10,14 @@ use crate::library::{now, Installed};
 use crate::{App, Error, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// What a plugin may ask for. Keeping its own data is always allowed.
-pub const PERMISSIONS: &[&str] = &["library.read", "library.add", "network", "install", "notify"];
+pub const PERMISSIONS: &[&str] = &["library.read", "library.add", "network", "install", "notify", "events"];
 const MAX_UNPACKED: u64 = 64 << 20;
 const MAX_FILES: usize = 4000;
 const MAX_STORE: usize = 1 << 20;
@@ -188,6 +188,11 @@ pub fn check(m: &mut Manifest) -> Result<(), String> {
     if m.settings && m.page.is_none() {
         return Err("Its settings need a page to open.".into());
     }
+    // Lifecycle events are pushed to its page while it's open; with no page (and no game tab) to
+    // hear them on, the permission would promise something that can never happen.
+    if m.permissions.iter().any(|p| p == "events") && m.page.is_none() && m.game_tab.is_none() {
+        return Err("Its events need a page to hear them on.".into());
+    }
     if let Some(t) = m.game_tab.as_mut() {
         if !m.permissions.iter().any(|p| p == "library.read") {
             return Err("A tab on game pages needs the library.read permission.".into());
@@ -343,6 +348,99 @@ fn allowed(dir: &Path, id: &str, perm: &str) -> Res<Manifest> {
         return Err(Error::Msg(format!("{} didn't ask for permission to do that.", m.name)));
     }
     Ok(m)
+}
+
+/// A lifecycle event's payload for a plugin page: only what it's about (the kind, the game's id,
+/// its name and its release tag). Never a folder, a token or anything else from the Library entry:
+/// the fields are picked here one by one, so a field added to the entry later can't leak.
+fn lifecycle_data(kind: &str, game_id: &str, name: &str, version: &str) -> Value {
+    let mut d = json!({ "type": kind, "gameId": game_id });
+    let short = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    let (name, version) = (short(name, 80), short(version, 40));
+    if !name.is_empty() {
+        d["name"] = json!(name);
+    }
+    if !version.is_empty() {
+        d["version"] = json!(version);
+    }
+    d
+}
+
+/// The plugins that may hear a lifecycle event: on (and not under the kill switch), and they asked
+/// for "events" when the player installed or updated them. A plugin installed before that
+/// permission existed doesn't have it in its manifest and hears nothing until an update asking
+/// for it is installed (which asks the player again, like any update). `read` reads an installed
+/// plugin's manifest (None: not installed anymore).
+fn event_recipients<F: Fn(&str) -> Option<Manifest>>(s: &Saved, read: F) -> Vec<String> {
+    if s.all_off {
+        return Vec::new();
+    }
+    s.plugins
+        .iter()
+        .filter(|(_, e)| e.enabled)
+        .filter_map(|(id, _)| read(id).filter(|m| m.permissions.iter().any(|p| p == "events")).map(|_| id.clone()))
+        .collect()
+}
+
+/// Which games an install is running for, and whether each was already in the Library when its
+/// install started: the Library entry is the new one by the time an install ends, so that first
+/// word is what tells a first install from an update. The ending settles and forgets it, so a
+/// paused, cancelled or failed install leaves nothing behind.
+#[derive(Default)]
+struct Installs {
+    had: HashMap<String, bool>,
+}
+
+impl Installs {
+    fn see(&mut self, id: &str, was_in_library: bool) {
+        self.had.entry(id.to_string()).or_insert(was_in_library);
+    }
+    fn forget(&mut self, id: &str) {
+        self.had.remove(id);
+    }
+    /// The ending of an install: what kind of lifecycle event it was, when it finished.
+    fn finish(&mut self, id: &str) -> Option<&'static str> {
+        self.had.remove(id).map(|was| if was { "game.updated" } else { "game.installed" })
+    }
+}
+
+static INSTALLS: Mutex<Option<Installs>> = Mutex::new(None);
+
+/// One word of an install, from the one place every install reports through (`tell_install` in
+/// lib.rs, the handler that already tells the page): the first word notes whether the game was
+/// already in the Library, and "done" becomes a plugin lifecycle event for the plugins
+/// `event_recipients` picks. A failed, cancelled or paused install is no event. Called on every
+/// progress tick, so until the ending it only looks (and, the first time, notes).
+pub(crate) fn install_progress(app: &AppHandle, id: &str, phase: &str) {
+    let kind = {
+        let mut installs = INSTALLS.lock().unwrap();
+        let installs = installs.get_or_insert_with(Installs::default);
+        match phase {
+            "done" => installs.finish(id),
+            "error" | "cancelled" | "paused" => {
+                installs.forget(id);
+                None
+            }
+            _ if installs.had.contains_key(id) => None,
+            _ => {
+                let was = app.state::<App>().lib.lock().unwrap().installed.contains_key(id);
+                installs.see(id, was);
+                None
+            }
+        }
+    };
+    let Some(kind) = kind else { return };
+    let st = app.state::<App>();
+    let Some(g) = st.lib.lock().unwrap().installed.get(id).cloned() else { return };
+    let recipients = event_recipients(&load(&st.dir), |pid| manifest(&st.dir, pid));
+    if recipients.is_empty() {
+        return;
+    }
+    // The release tag is the version identity updates are compared by; a game's own version
+    // field stands in where there's no tag (a folder of one's own, a source install).
+    let version = if g.tag.trim().is_empty() { g.version.as_str() } else { g.tag.as_str() };
+    let data = lifecycle_data(kind, id, &g.name, version);
+    let _ = app.emit("plugin-lifecycle", json!({ "to": recipients, "data": data }));
 }
 
 fn site_matches(listed: &str, host: &str) -> bool {
@@ -948,5 +1046,84 @@ mod tests {
         store(&d, &s);
         assert_eq!(serve(&d, "/example-tools/index.html").status(), 404);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn man(permissions: &[&str]) -> Manifest {
+        serde_json::from_value(json!({"id": "some-plugin", "name": "Some Plugin", "version": "1.0.0", "permissions": permissions, "page": {"entry": "index.html"}})).unwrap()
+    }
+
+    #[test]
+    fn lifecycle_events_go_only_to_on_plugins_that_asked_for_events() {
+        let mut s = Saved::default();
+        for (id, enabled) in [("asked", true), ("not-asked", true), ("off", false), ("gone", true)] {
+            s.plugins.insert(id.to_string(), Entry { enabled, ..Default::default() });
+        }
+        let read = |id: &str| match id {
+            "asked" | "off" => Some(man(&["events"])),
+            "not-asked" => Some(man(&["library.read"])),
+            _ => None,
+        };
+        assert_eq!(event_recipients(&s, read), vec!["asked"]);
+    }
+
+    #[test]
+    fn the_kill_switch_silences_lifecycle_events() {
+        let mut s = Saved::default();
+        s.all_off = true;
+        s.plugins.insert("asked".to_string(), Entry { enabled: true, ..Default::default() });
+        assert!(event_recipients(&s, |_| Some(man(&["events"]))).is_empty());
+    }
+
+    #[test]
+    fn events_permission_needs_a_page_to_hear_it_on() {
+        let mut a = man(&["events"]);
+        assert!(check(&mut a).is_ok());
+        let mut b = man(&["events"]);
+        b.page = None;
+        assert!(check(&mut b).is_err());
+        let mut c = man(&["events", "library.read"]);
+        c.page = None;
+        c.game_tab = Some(Page { title: "Notes".into(), entry: "game.html".into(), icon: String::new() });
+        assert!(check(&mut c).is_ok());
+    }
+
+    #[test]
+    fn an_install_is_an_install_or_an_update_by_what_came_before_it() {
+        let mut w = Installs::default();
+        w.see("new-game", false);
+        assert_eq!(w.finish("new-game"), Some("game.installed"));
+        w.see("old-game", true);
+        assert_eq!(w.finish("old-game"), Some("game.updated"));
+        // Settled is forgotten: a second ending of the same install is no event.
+        assert_eq!(w.finish("old-game"), None);
+    }
+
+    #[test]
+    fn a_failed_install_leaves_nothing_behind() {
+        let mut w = Installs::default();
+        w.see("g", false);
+        w.forget("g");
+        assert_eq!(w.finish("g"), None);
+        // The first word of an install stands, whatever later words say.
+        w.see("h", true);
+        w.see("h", false);
+        assert_eq!(w.finish("h"), Some("game.updated"));
+    }
+
+    #[test]
+    fn lifecycle_payload_carries_only_the_game_it_is_about() {
+        let d = lifecycle_data("game.installed", "my-game", "My Game", "v1.2.3");
+        assert_eq!(d["type"], "game.installed");
+        assert_eq!(d["gameId"], "my-game");
+        assert_eq!(d["name"], "My Game");
+        assert_eq!(d["version"], "v1.2.3");
+        // No folder, no token, nothing but those four fields, whatever the entry held.
+        assert_eq!(d.as_object().unwrap().len(), 4);
+        let d = lifecycle_data("game.played", "g", &"n".repeat(200), "");
+        assert_eq!(d["name"].as_str().unwrap().chars().count(), 80);
+        assert!(d.get("version").is_none());
+        let d = lifecycle_data("game.updated", "g", "  ", &"v".repeat(100));
+        assert!(d.get("name").is_none());
+        assert_eq!(d["version"].as_str().unwrap().chars().count(), 40);
     }
 }

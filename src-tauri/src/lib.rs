@@ -1197,6 +1197,9 @@ const INSTALL_ENDED_KEPT: std::time::Duration = std::time::Duration::from_secs(1
 /// Tells the page how an install is getting on, and keeps it for install_jobs.
 fn tell_install(app: &AppHandle, p: Progress) {
     INSTALL_SEEN.lock().unwrap().get_or_insert_with(HashMap::new).insert(p.id.clone(), (p.clone(), Instant::now()));
+    // A finished install is also a lifecycle event for plugins (plugins.rs picks who hears it).
+    // Every install road reports through here, so this one word covers them all.
+    plugins::install_progress(app, &p.id, p.phase);
     let _ = app.emit("install", p);
 }
 

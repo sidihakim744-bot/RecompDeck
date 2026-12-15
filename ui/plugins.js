@@ -13,6 +13,7 @@ const PERM_WORDS = {
   network: N_('Connect to {sites} (asks you the first time for each)'),
   install: N_('Download and install add-ons from {sites} (asks you each time)'),
   notify: N_('Show notifications in the launcher'),
+  events: N_('Hear about games being installed, updated or played'),
 };
 
 const plugOn = () => (S.plugins.all_off ? [] : S.plugins.plugins.filter((p) => p.enabled));
@@ -76,6 +77,27 @@ const plugPending = {};
 function plugSend(id, msg) {
   for (const f of $$('iframe.plug-frame').filter((x) => x.dataset.id === id)) if (f.contentWindow) f.contentWindow.postMessage(Object.assign({ rl: 1 }, msg), '*');
 }
+// Lifecycle events (a game installed, updated or played), pushed to plugin pages that asked for
+// the "events" permission. The core picks who hears an install or update ending (its
+// "plugin-lifecycle" word, recipients included) and says a game started on its "game" word below;
+// either way this file is the only road to a plugin page, so it checks again — a plugin that's
+// off, under the kill switch, or that never asked for "events" (one installed before the
+// permission existed included) hears nothing, and only the picked fields go on. A plugin whose
+// page isn't open has no frame to hear it on, and nothing is kept for later.
+const PLUG_LIFECYCLE = ['game.installed', 'game.updated', 'game.played'];
+function plugLifecycle(data, to) {
+  if (!data || !PLUG_LIFECYCLE.includes(data.type) || typeof data.gameId !== 'string' || !data.gameId) return;
+  const clean = { type: data.type, gameId: data.gameId.slice(0, 120) };
+  if (typeof data.name === 'string' && data.name.trim()) clean.name = data.name.trim().slice(0, 80);
+  if (typeof data.version === 'string' && data.version.trim()) clean.version = data.version.trim().slice(0, 40);
+  for (const m of plugOn().map((p) => p.manifest)) {
+    if (!plugCan(m, 'events')) continue;
+    if (Array.isArray(to) && !to.includes(m.id)) continue;
+    plugSend(m.id, { event: 'lifecycle', data: clean });
+  }
+}
+T.event.listen('plugin-lifecycle', ({ payload: p }) => { if (p) plugLifecycle(p.data, p.to); });
+
 // A plugin's tab on a game's page: its page for that game (it reads the game from #game=…).
 window.pluginTabs = (gameId) => (S.library[gameId] ? plugOn().map((p) => p.manifest).filter((m) => m.game_tab && plugCan(m, 'library.read')).map((m) => ['plug-' + m.id, m.game_tab.title || m.name]) : []);
 window.pluginTabBody = (tab, gameId) => {
@@ -84,10 +106,12 @@ window.pluginTabBody = (tab, gameId) => {
   return `<div class="plug-tab"><iframe class="plug-frame" data-id="${esc(m.id)}" title="${esc(m.game_tab.title || m.name)}" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src="${esc(plugUrl(m.id, m.game_tab.entry || 'index.html') + '#game=' + encodeURIComponent(gameId))}"></iframe></div>`;
 };
 // Games starting and closing, for plugins that can see the Library (while their page is open).
+// A start is also a lifecycle event, for plugins that asked for "events" instead.
 T.event.listen('game', ({ payload: p }) => {
   const g = S.library[p.id];
   const data = { id: p.id, name: g ? ((libApp(g) || {}).name || g.name) : p.id, state: p.state, code: p.code == null ? null : p.code, secs: p.secs || 0 };
   for (const m of plugOn().map((x) => x.manifest)) if (plugCan(m, 'library.read')) plugSend(m.id, { event: 'game', data });
+  if (p.state === 'running') plugLifecycle({ type: 'game.played', gameId: p.id, name: data.name, version: g ? (g.tag || g.version || '') : '' });
 });
 async function plugMenuPicked(gameId, key) {
   const [pid, item] = key.split('\n');
