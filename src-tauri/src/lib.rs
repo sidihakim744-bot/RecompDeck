@@ -20,6 +20,7 @@ pub mod assets;
 pub mod boot;
 pub mod catalog;
 mod matching;
+mod registry;
 mod sources;
 pub mod cloud;
 pub mod devtools;
@@ -6717,6 +6718,62 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
         out.push(json!({"url": u, "ok": r.is_ok(), "games": r.map(|d| sources::parse(&u, &d).len()).unwrap_or(0)}));
     }
     Ok(Value::Array(out))
+}
+
+/// Every registry Settings shows (the player's own, plus the proposed default while it
+/// has been neither saved nor removed), read from the player's settings — no network.
+#[tauri::command]
+fn registry_list(st: State<'_, App>) -> Value {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    Value::Array(registry::listed(&ui).iter().map(registry::Registry::to_json).collect())
+}
+
+/// Change the saved registries one way and save: the list comes back so the window's
+/// copy stays in step. A change naming the default also settles whether the proposal
+/// stays dismissed (`registry_default_removed`).
+fn mutate_registries(st: &App, change: impl FnOnce(Vec<registry::Registry>) -> Res<(Vec<registry::Registry>, Option<bool>)>) -> Res<Value> {
+    let mut l = st.lib.lock().unwrap();
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    let (next, dismissed) = change(registry::listed(&ui))?;
+    ui["registries"] = Value::Array(next.iter().map(registry::Registry::to_json).collect());
+    if let Some(d) = dismissed {
+        ui["registry_default_removed"] = json!(d);
+    }
+    l.settings.ui = ui;
+    l.save(&st.dir).map_err(Error::Io)?;
+    Ok(Value::Array(registry::listed(&l.settings.ui).iter().map(registry::Registry::to_json).collect()))
+}
+
+/// Add a registry by its link (a directory that lists sources), turned on: adding it
+/// is the player's gesture, and browsing it is a second one.
+#[tauri::command(async)]
+fn registry_add(st: State<'_, App>, url: String) -> Res<Value> {
+    mutate_registries(&st, |list| registry::add_to(list, &url))
+}
+
+/// Remove a registry (the proposed default included: removing it dismisses the proposal).
+#[tauri::command(async)]
+fn registry_remove(st: State<'_, App>, id: String) -> Res<Value> {
+    mutate_registries(&st, |list| registry::remove_from(list, &id))
+}
+
+/// Turn a registry on or off. Off registries are never fetched; turning one on saves
+/// it but fetches nothing — browsing is its own press in Settings.
+#[tauri::command(async)]
+fn registry_set_enabled(st: State<'_, App>, id: String, enabled: bool) -> Res<Value> {
+    mutate_registries(&st, |list| registry::set_enabled_in(list, &id, enabled))
+}
+
+/// Browse one registry, for the player's search word when there is one: its sources
+/// with the directory's own statuses, each already marked when the player has it.
+/// Adding one of them stays `source_add`'s own road, confirm press included.
+#[tauri::command(async)]
+async fn registry_browse(st: State<'_, App>, id: String, query: Option<String>) -> Res<Value> {
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let list = registry::listed(&ui);
+    let reg = registry::find(&list, &id).cloned().ok_or_else(registry::not_found)?;
+    let existing = sources::urls(&ui);
+    Ok(Value::Array(registry::browse(&st.http, &reg, query.as_deref().unwrap_or(""), &existing).await?))
 }
 
 /// Source games whose titles resemble a recomp's original game, ranked. Nothing here downloads
@@ -14272,7 +14329,7 @@ pub fn run() {
             android_log,
             add_github,
             source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
-            source_meta_set, source_games, source_check, source_export, source_import,
+            source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse,
             github_lookup,
             github_art,
             update_mine,
