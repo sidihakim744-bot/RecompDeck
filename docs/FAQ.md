@@ -92,6 +92,26 @@ Use your own dump and the keys from your own console. A Switch XCI or NSP still 
 
 If it's the game itself, its developer. Every game page links to the developer's GitHub. If it's the launcher (installing, updating, saves, settings), tell me through **Settings > Beta** or [open an issue](https://github.com/elripalda/RecompLauncher/issues/new/choose).
 
+## Can I use my own colours? (Theme packs)
+
+Yes, on this PC (desktop and Big Picture mode; the phone layout keeps its own themes). In **Settings > Appearance**, **Import a Theme Pack…** takes a small JSON file like this one:
+
+```json
+{
+  "name": "Paper",
+  "version": "1.0",
+  "colors": {
+    "bg": "#F7F2E7", "card": "#F7F2E7", "card2": "#F1EAD9",
+    "ink": "#211A10", "muted": "#5C5342", "dim": "#6B6152",
+    "accent": "#856000", "accInk": "#F7F2E7"
+  },
+  "radius": 4,
+  "fontScale": 1.25
+}
+```
+
+The file is checked before anything is applied, and refused with the reason when it fails: at most 16 KB, colours only (`#112233` or `rgb(17, 34, 51)`, no pictures or CSS), and only these colour names: `bg`, `bg2`, `side`, `card`, `card2`, `card3`, `ink`, `muted`, `dim`, `accent`, `accentHover`, `accInk`, `warn`, `bad`, `ok`, `ai`, `blue`. `radius` is 4, 8 or 12 and `fontScale` is 0.9, 1, 1.1, 1.25 or 1.5. Text must stay readable on its background (ink and muted at 4.5:1, dim and accent at 3:1, words on the accent button at 4.5:1); colours a pack leaves out fall back to the dark theme's. A pack that passes becomes a fourth choice in the Theme selector, and picking Dark, OLED or Light goes straight back. **Copy Pack JSON** copies the imported pack's JSON, ready to paste into a `.json` file and share.
+
 ## I make recomps. How do I get mine listed?
 
 Submit it on [recomplauncher.com](https://recomplauncher.com). To get one-click setup, your settings inside the launcher and Big Picture mode support, add a `recomplauncher.json` to your release. The guide is in [DEVELOPERS.md](DEVELOPERS.md).

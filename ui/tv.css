@@ -1353,3 +1353,9 @@ body.light .tv-sheet-in{background:var(--noise),#F7F2E7}
 .tv-sh-head::after{content:"";flex:1;height:1px;background:rgba(var(--tvinkrgb,243,234,211),.14)}
 /* An unavailable row in a sheet (ask's off rows): dimmed, and never focused — it is no button to land on. */
 .tv-sheet .tv-item.off{cursor:default}
+
+/* An imported theme pack (body.theme-pack, set by paintTheme in app.js): the stage reads the
+   desktop variables the pack sets, triplets included. A game's own cover colour still takes
+   --acc while its page is up, as it does with a built-in theme. */
+body.theme-pack .tv-stage{--tvbg:var(--bg);--tvrgb:var(--pack-tvrgb,18,16,14);--tvrgb2:var(--pack-tvrgb2,13,11,9);--tvcard:var(--card);--tvink:var(--ink);--tvinkrgb:var(--pack-tvinkrgb,243,234,211);--tvsoft:var(--muted);--tvmuted:var(--muted);--tvdim:var(--dim)}
+body.theme-pack #tv{--acc:var(--cyan);--accink:var(--acc-ink)}

@@ -6540,8 +6540,13 @@ function pageSettings() {
           + row(t('Lighter Launcher'), t('Still pictures and no animations, and nothing moves on Home while a game runs. Good for handhelds and older PCs.'), sw('lighter', eff('lighter'), t('Lighter Launcher'))));
       break;
     }
-    case 'look':
-      body = group(t('Appearance'), `<div class="set-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Theme'))}">${[['dark', t('Dark')], ['oled', t('OLED')], ['light', tc('Light|theme')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark') === k}" data-act="theme" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
+    case 'look': {
+      // Guarded like the game-accounts group below: some tests draw this page alone.
+      const storedPack = typeof storedThemePack === 'function' ? storedThemePack(ui) : null;
+      body = group(t('Appearance'), `<div class="set-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Theme'))}">${[['dark', t('Dark')], ['oled', t('OLED')], ['light', tc('Light|theme')], ...(storedPack ? [['pack', storedPack.name]] : [])].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(ui.theme === 'pack' && storedPack ? 'pack' : ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark') === k}" data-act="theme" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>`
+        // An imported pack is the theme's colours of its own; the built-in picks above stay the way back.
+        + row(t('Theme pack'), storedPack ? tf('Imported pack "{name}". Pick a built-in theme above to go back.', { name: storedPack.name }) : t('Import a JSON pack of colours. It is checked before it is used: colours only, and text that is hard to read is refused.'),
+          `<span class="acts"><button type="button" class="btn sm" data-act="theme-pack-import">${esc(t('Import a Theme Pack…'))}</button>${storedPack ? `<button type="button" class="btn sm" data-act="theme-pack-copy">${esc(t('Copy Pack JSON'))}</button><button type="button" class="btn sm" data-act="theme-pack-remove">${esc(t('Remove'))}</button>` : ''}</span><input type="file" id="theme-pack-file" aria-label="${esc(t('Theme pack'))}" accept=".json,application/json" hidden>`)
         // Your own accent and corners, over the theme's.
         + row(t('Accent colour'), t('The one thing to do, links and highlights. Empty: the theme\'s own.'),
           `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
@@ -6563,6 +6568,7 @@ function pageSettings() {
         + (S.os === 'linux' ? `<div class="set-row"><div class="k"><b>${esc(t('Graphics Mode'))}</b><span>${esc(t('How the launcher draws its window. Faster is smoother; Safer fixes a blank or flickering window. Takes effect the next time the launcher opens.'))}</span></div><div class="seg" role="radiogroup" aria-label="${esc(t('Graphics Mode'))}">${[['', t('Auto')], ['fast', t('Faster')], ['safe', t('Safer')]].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(st.linux_graphics || '') === k}" data-act="gfx-mode" data-k="${k}">${esc(n)}</button>`).join('')}</div></div>` : ''))
         + group(t('Sidebar'), `<p class="set-note">${esc(t('Pick which sections the sidebar shows, and their order.'))}</p>` + sideRows(),
           `<button type="button" class="btn sm" data-act="side-reset">${esc(t('Reset'))}</button>`);
+      }
       break;
     case 'plugins':
       body = window.pluginSettings ? window.pluginSettings(group, row, sw) : '';
@@ -6824,23 +6830,183 @@ function sideRows() {
   }).join('');
 }
 
+// Theme packs: a player's own colours in a small JSON file, shared like a sources list. The pack
+// is a closed format on purpose: only named colours, corner roundness and a text size, checked
+// before anything is applied, so no pack can put CSS, a picture or a script into the launcher.
+// The chosen pack is kept in the ui settings like the accent colour, and paintTheme below is the
+// only place its colours reach the page, one validated variable at a time.
+const THEME_PACK_MAX = 16384;
+const THEME_PACK_VARS = {
+  bg: ['--bg'], bg2: ['--bg2'], side: ['--side'], card: ['--card'], card2: ['--card2'], card3: ['--card3'],
+  ink: ['--ink'], muted: ['--muted'], dim: ['--dim'],
+  accent: ['--cyan', '--grad'], accentHover: ['--cyan-h'], accInk: ['--acc-ink'],
+  warn: ['--warn'], bad: ['--bad'], ok: ['--ok'], ai: ['--ai'], blue: ['--blue'],
+};
+// The dark theme's colours (ui/app.css :root): what a pack leaves out falls back to these, and
+// the contrast check reads the colours a pack will actually show, fallbacks included.
+const THEME_PACK_BASE = {
+  bg: '#12100E', bg2: '#0D0B09', side: '#0D0B09', card: '#1A1712', card2: '#221E18', card3: '#2D2820',
+  ink: '#F3EAD3', muted: '#C9BFA8', dim: '#ABA08E',
+  accent: '#E8B84B', accentHover: '#F2C96B', accInk: '#1B1404',
+  warn: '#F5B83D', bad: '#FF8A7A', ok: '#3EE08F', ai: '#C9B6FF', blue: '#8A6A2F',
+};
+// Text pairs are held to 4.5:1, the bar the built-in themes' text already clears (ui/app.css).
+// Dimmer helper colours (dim, and the accent used for links and marks) sit at 3:1, the bar for
+// large or bold text; words on the accent button itself are text, so they stay at 4.5:1.
+const THEME_PACK_PAIRS = [
+  ['ink', 'bg', 4.5], ['ink', 'card', 4.5], ['ink', 'card2', 4.5],
+  ['muted', 'bg', 4.5], ['muted', 'card', 4.5],
+  ['dim', 'bg', 3], ['accent', 'bg', 3], ['accInk', 'accent', 4.5],
+];
+const THEME_PACK_CSS_VARS = [...new Set([...Object.values(THEME_PACK_VARS).flat(), '--pack-tvrgb', '--pack-tvrgb2', '--pack-tvinkrgb'])];
+// A colour in a pack is solid or it is refused: #rgb, #rrggbb or rgb(r, g, b), written out full.
+// Returning the normalised hex means nothing from the file reaches CSS unvetted.
+function themePackColor(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+    return ('#' + h).toUpperCase();
+  }
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(s);
+  if (!rgb) return null;
+  const parts = rgb.slice(1).map(Number);
+  if (parts.some((n) => n > 255)) return null;
+  return '#' + parts.map((n) => n.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const themePackRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+function themePackLuminance(hex) {
+  const lum = themePackRgb(hex).map((n) => {
+    const c = n / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
+}
+function themePackContrast(a, b) {
+  const x = themePackLuminance(a), y = themePackLuminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// The closed pack format: {name, version?, colors: {known names only}, radius?, fontScale?}.
+// Anything else, a colour that is not a colour, a radius or text size off the built-in scales,
+// or a text pair under its bar, refuses the whole pack: almost-readable was how unreadable
+// themes shipped. The stored pack is run through this again on every read, so a settings file
+// edited by hand gets the same answer as an import.
+function validateThemePack(p) {
+  const bad = (code, d) => ({ error: Object.assign({ code }, d || {}) });
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return bad('shape');
+  for (const k of Object.keys(p)) if (!['name', 'version', 'colors', 'radius', 'fontScale'].includes(k)) return bad('unknown-key', { key: k });
+  if (typeof p.name !== 'string' || !p.name.trim() || p.name.trim().length > 40 || /[\u0000-\u001f\u007f]/.test(p.name)) return bad('name');
+  let version;
+  if (p.version !== undefined) {
+    if (typeof p.version === 'number' && Number.isFinite(p.version)) version = String(p.version);
+    else if (typeof p.version === 'string' && /^[0-9A-Za-z][0-9A-Za-z.\-]{0,19}$/.test(p.version.trim())) version = p.version.trim();
+    else return bad('version');
+  }
+  if (!p.colors || typeof p.colors !== 'object' || Array.isArray(p.colors) || !Object.keys(p.colors).length) return bad('colors');
+  const colors = {};
+  for (const [k, v] of Object.entries(p.colors)) {
+    if (!THEME_PACK_VARS[k]) return bad('unknown-color', { key: k });
+    const c = themePackColor(v);
+    if (!c) return bad('color-value', { key: k });
+    colors[k] = c;
+  }
+  if (p.radius !== undefined && ![4, 8, 12].includes(p.radius)) return bad('radius');
+  if (p.fontScale !== undefined && !UI_SCALES.includes(p.fontScale)) return bad('font-scale');
+  const shown = Object.assign({}, THEME_PACK_BASE, colors);
+  for (const [fg, bg, min] of THEME_PACK_PAIRS) {
+    const ratio = themePackContrast(shown[fg], shown[bg]);
+    if (ratio < min) return bad('contrast', { fg, bg, ratio: ratio.toFixed(2), min });
+  }
+  const pack = { name: p.name.trim(), colors };
+  if (version !== undefined) pack.version = version;
+  if (p.radius !== undefined) pack.radius = p.radius;
+  if (p.fontScale !== undefined) pack.fontScale = p.fontScale;
+  return { pack };
+}
+// The size is checked on the text itself, before any parsing: a pack is a page of colours,
+// never a reason to read a big file into the window.
+function themePackText(text) {
+  if (typeof text !== 'string') return { error: { code: 'shape' } };
+  const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+  if (bytes > THEME_PACK_MAX) return { error: { code: 'size' } };
+  let parsed;
+  try { parsed = JSON.parse(text); } catch (e) { return { error: { code: 'json' } }; }
+  return validateThemePack(parsed);
+}
+function themePackErrorText(e) {
+  switch (e && e.code) {
+    case 'size': return t('That file is too big for a theme pack (16 KB at most).');
+    case 'json': return t('That file isn\'t valid JSON.');
+    case 'shape': return t('A theme pack is a JSON object with a name and colours.');
+    case 'name': return t('A theme pack needs a short name.');
+    case 'version': return t('Version must be short text like "1.0".');
+    case 'colors': return t('A theme pack needs at least one colour.');
+    case 'unknown-key': return tf('Unknown key "{key}" in the theme pack.', { key: e.key });
+    case 'unknown-color': return tf('Unknown colour "{key}" in the theme pack.', { key: e.key });
+    case 'color-value': return tf('"{key}" must be a colour like #112233 or rgb(17, 34, 51).', { key: e.key });
+    case 'radius': return t('Radius must be 4, 8 or 12.');
+    case 'font-scale': return t('Text size must be 90%, 100%, 110%, 125% or 150%.');
+    case 'contrast': return tf('"{fg}" on "{bg}" is only {ratio}:1 (needs {min}:1).', { fg: e.fg, bg: e.bg, ratio: e.ratio, min: e.min });
+    default: return t('That theme pack isn\'t valid.');
+  }
+}
+// The pack kept in the settings, re-checked; and the pack in force, only while the pack theme
+// is the one picked. No preview step: the check above is complete before a pack is applied,
+// and picking a built-in theme again is the way back.
+const storedThemePack = (ui) => { const r = validateThemePack((ui || {}).theme_pack); return r.pack || null; };
+const activeThemePack = (ui) => ((ui || {}).theme === 'pack' ? storedThemePack(ui) : null);
+async function applyThemePack(pack) {
+  await saveUi({ theme: 'pack', oled: false, theme_pack: pack });
+  paintTheme();
+  // A pack's text size becomes the Text Size setting, through the same door as the setting itself.
+  if (pack.fontScale != null && typeof setUiScale === 'function') await setUiScale(pack.fontScale);
+}
+async function importThemePackFile(file) {
+  if (!file) return;
+  if (file.size > THEME_PACK_MAX) { toast(themePackErrorText({ code: 'size' }), true); return; }
+  let pack;
+  try {
+    const r = themePackText(await file.text());
+    if (r.error) { toast(themePackErrorText(r.error), true); return; }
+    pack = r.pack;
+  } catch (e) { toast(themePackErrorText({ code: 'json' }), true); return; }
+  await applyThemePack(pack);
+  if (pack.fontScale == null) render(true);
+  toast(tf('Theme pack "{name}" applied.', { name: pack.name }));
+}
+
 // The sidebar: which page is on, counts, and the pinned games.
 // The theme (dark, OLED black or light), as every layout reads it, and the player's own accent
-// and corner roundness over it.
+// and corner roundness over it. An imported pack replaces the built-in colours wholesale, so
+// the light and OLED classes stand down while one is in force and what the pack leaves out is
+// the dark theme's, exactly as the contrast check reckoned.
 function paintTheme() {
   const ui = S.settings.ui || {};
-  document.body.classList.toggle('oled', !!ui.oled && ui.theme !== 'light');
-  document.body.classList.toggle('light', ui.theme === 'light');
+  const pack = activeThemePack(ui);
+  document.body.classList.toggle('oled', !pack && !!ui.oled && ui.theme !== 'light');
+  document.body.classList.toggle('light', !pack && ui.theme === 'light');
+  document.body.classList.toggle('theme-pack', !!pack);
   const root = document.documentElement.style;
-  const accent = String(ui.accent || '');
-  if (/^#[0-9a-f]{6}$/i.test(accent)) {
-    root.setProperty('--cyan', accent);
-    root.setProperty('--grad', accent);
+  // Clear first, so switching between a pack, an accent and a built-in theme never leaves the
+  // previous one's variables set over the next.
+  for (const v of THEME_PACK_CSS_VARS) root.removeProperty(v);
+  if (pack) {
+    for (const [k, val] of Object.entries(pack.colors)) for (const v of THEME_PACK_VARS[k]) root.setProperty(v, val);
+    // Big Picture blends with "r,g,b" triplets instead of hex; CSS cannot split a hex variable,
+    // so the pack's resolved colours are handed over as triplets too (ui/tv.css reads them).
+    const shown = Object.assign({}, THEME_PACK_BASE, pack.colors);
+    root.setProperty('--pack-tvrgb', themePackRgb(shown.bg).join(','));
+    root.setProperty('--pack-tvrgb2', themePackRgb(shown.bg2).join(','));
+    root.setProperty('--pack-tvinkrgb', themePackRgb(shown.ink).join(','));
   } else {
-    root.removeProperty('--cyan');
-    root.removeProperty('--grad');
+    const accent = String(ui.accent || '');
+    if (/^#[0-9a-f]{6}$/i.test(accent)) {
+      root.setProperty('--cyan', accent);
+      root.setProperty('--grad', accent);
+    }
   }
-  const r = Number(ui.radius);
+  const r = pack && pack.radius != null ? pack.radius : Number(ui.radius);
   if ([4, 8, 12].includes(r)) {
     root.setProperty('--r', r + 'px');
     root.setProperty('--r-l', r + 'px');
@@ -12625,7 +12791,10 @@ async function act(el, e) {
     case 'hero-reset': try { S.library[id] = await invoke('set_cover', { id, path: null, hero: true }); } catch (err) { return fail(err); } byId(id); return render(true);
     case 'start-page': { await saveUi({ start_page: el.dataset.k || '' }); return render(true); }
     case 'ui-scale': return setUiScale(Number(el.dataset.k));
-    case 'theme': { const k = el.dataset.k; await saveUi({ theme: k === 'light' ? 'light' : '', oled: k === 'oled' }); return render(true); }
+    case 'theme': { const k = el.dataset.k; await saveUi(k === 'pack' ? { theme: 'pack', oled: false } : { theme: k === 'light' ? 'light' : '', oled: k === 'oled' }); paintTheme(); return render(true); }
+    case 'theme-pack-import': { const inp = document.getElementById('theme-pack-file'); if (inp) inp.click(); return; }
+    case 'theme-pack-remove': { await saveUi({ theme: '', oled: false, theme_pack: null }); paintTheme(); toast(t('Theme pack removed.')); return render(true); }
+    case 'theme-pack-copy': { const p = storedThemePack(S.settings.ui || {}); if (!p) return; const ok = await copyText(JSON.stringify(p, null, 2) + '\n'); toast(ok ? t('Theme pack JSON copied. Paste it into a .json file to share it.') : t('Couldn\'t copy.'), !ok); return; }
     case 'accent-save': { const box = document.getElementById('accent'); await saveUi({ accent: box ? box.value : '' }); paintTheme(); return render(true); }
     case 'accent-reset': await saveUi({ accent: '' }); paintTheme(); return render(true);
     case 'radius': await saveUi({ radius: Number(el.dataset.r) }); paintTheme(); return render(true);
@@ -12739,6 +12908,7 @@ document.addEventListener('click', (e) => {
   if (a && a.tagName !== 'SELECT') { if (a.closest('.menu')) closeMenu(); act(a, e); }
 });
 document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'theme-pack-file') { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) importThemePackFile(f); return; }
   const s = e.target.closest('select[data-act]');
   if (!s) return;
   if (s.dataset.act === 'tvmonitor') return saveSettings({ tv_monitor: s.value });
