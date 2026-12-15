@@ -101,6 +101,84 @@ pub struct BtProgress {
     pub file_progress: Vec<u64>,
 }
 
+/// How long a live torrent may sit at no speed with nobody connected before the download
+/// restarts it (see `StallWatch`): long enough that a slow start — peers still being
+/// found — is never mistaken for a stall.
+const STALL_WINDOW_SECS: u64 = 90;
+
+/// Recovery attempts one download gets before it is given up on.
+const STALL_MAX_CYCLES: u32 = 3;
+
+/// What a download that stopped making progress should do next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum StallAction {
+    /// Carry on polling.
+    None,
+    /// A pause and unpause: the cheap kick first, it re-asks librqbit to connect out again
+    /// without forgetting anything.
+    PauseUnpause,
+    /// Forget the torrent (keeping its files) and add it again the same way: the fuller
+    /// restart, for when the kick did not take.
+    ReAdd,
+    /// The retries are spent: fail the download the usual way, as the group error.
+    GiveUp,
+}
+
+/// One poll's answer to "is it moving", for `StallWatch`: how far into the download it
+/// is, whether librqbit has live stats for it yet, and its speed and connected peers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StallSample {
+    at_secs: u64,
+    live: bool,
+    speed_bps: u64,
+    live_peers: u64,
+}
+
+/// Decides when a download that stopped making progress gets restarted. A stall is no
+/// speed and no connected peer for a whole window, counted only once the torrent is
+/// live — while it initializes (checking a resumed download's files, say) there is
+/// nothing to restart yet, and the metadata wait before that never reaches the poll
+/// loop at all. The first stall restarts cheaply (pause/unpause), later ones forget
+/// and re-add the torrent; either way the window starts over, so a stall that survives
+/// a restart escalates instead of looping at the cheap step, and after a bounded
+/// number of cycles in one download the watch gives up rather than restarting forever.
+/// Moving again (any speed, or anyone connected) resets the window, but the cycle
+/// count is per download: restarts are a budget, not a reward for recovering earlier.
+#[derive(Debug)]
+struct StallWatch {
+    window_secs: u64,
+    max_cycles: u32,
+    stall_since: Option<u64>,
+    cycles: u32,
+}
+
+impl StallWatch {
+    fn new() -> Self {
+        StallWatch { window_secs: STALL_WINDOW_SECS, max_cycles: STALL_MAX_CYCLES, stall_since: None, cycles: 0 }
+    }
+
+    fn on_sample(&mut self, sample: StallSample) -> StallAction {
+        if !sample.live {
+            self.stall_since = None;
+            return StallAction::None;
+        }
+        if sample.speed_bps > 0 || sample.live_peers > 0 {
+            self.stall_since = None;
+            return StallAction::None;
+        }
+        let since = *self.stall_since.get_or_insert(sample.at_secs);
+        if sample.at_secs.saturating_sub(since) < self.window_secs {
+            return StallAction::None;
+        }
+        self.stall_since = None;
+        if self.cycles >= self.max_cycles {
+            return StallAction::GiveUp;
+        }
+        self.cycles += 1;
+        if self.cycles == 1 { StallAction::PauseUnpause } else { StallAction::ReAdd }
+    }
+}
+
 /// The live half of a `BtProgress`, in plain numbers, before it is combined with the
 /// selected files' bytes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -395,6 +473,28 @@ struct Outcome {
     uploaded_bytes: u64,
 }
 
+/// Adds a torrent for downloading by its already-resolved bytes and takes its handle,
+/// unpaused: a torrent an earlier paused run left paused in this session transfers again
+/// from its files, but only once running (a fresh torrent is already running, so the
+/// unpause is a no-op there). Used for the first add and for a stall watchdog re-add
+/// alike, so both start the torrent exactly the same way.
+async fn add_selected(
+    session: &Arc<Session>,
+    torrent_bytes: &[u8],
+    opts: AddTorrentOptions,
+) -> Res<Arc<ManagedTorrent>> {
+    let add = AddTorrent::TorrentFileBytes(torrent_bytes.to_vec().into());
+    let resp = session
+        .add_torrent(add, Some(opts))
+        .await
+        .map_err(|e| Error::Msg(format!("Couldn't start that torrent: {e:#}")))?;
+    let handle = resp
+        .into_handle()
+        .ok_or_else(|| Error::Msg("Couldn't start that torrent.".into()))?;
+    let _ = session.unpause(&handle).await;
+    Ok(handle)
+}
+
 /// The download core behind `download`, against a caller-supplied session. Cancelling pauses
 /// the torrent and leaves its files in place, so a later run resumes from them; deleting
 /// anything is the install wiring's call, not this spike's.
@@ -439,28 +539,21 @@ async fn download_with(
         .iter()
         .fold(0u64, |acc, &i| acc.saturating_add(meta.files[i].len));
     let selected_lens: Vec<u64> = selected.iter().map(|&i| meta.files[i].len).collect();
-    let opts = AddTorrentOptions {
+    // The same options for the first add and for a watchdog re-add: same selection, same
+    // folder, same snapshot of the speed limit, same initial peers.
+    let make_opts = || AddTorrentOptions {
         overwrite: true,
         only_files: Some(selected.clone()),
-        output_folder: Some(out),
-        initial_peers,
+        output_folder: Some(out.clone()),
+        initial_peers: initial_peers.clone(),
         disable_trackers,
         ratelimits: torrent_limits(download_limit_bps),
         ..Default::default()
     };
-    let add = AddTorrent::TorrentFileBytes(torrent_bytes.into());
-    let resp = session
-        .add_torrent(add, Some(opts))
-        .await
-        .map_err(|e| Error::Msg(format!("Couldn't start that torrent: {e:#}")))?;
-    let handle = resp
-        .into_handle()
-        .ok_or_else(|| Error::Msg("Couldn't start that torrent.".into()))?;
-    // A torrent an earlier paused run left paused in this session transfers again from its
-    // files, but only once running: unpause it (a fresh torrent is already running, so
-    // this is a no-op there).
-    let _ = session.unpause(&handle).await;
+    let mut handle = add_selected(session, &torrent_bytes, make_opts()).await?;
 
+    let started = std::time::Instant::now();
+    let mut watch = StallWatch::new();
     loop {
         if cancelled(cancel) {
             let _ = session.pause(&handle).await;
@@ -473,9 +566,38 @@ async fn download_with(
         // librqbit's own totals change meaning between its initializing state (the whole
         // torrent) and its live one (the selected files): report our selection throughout,
         // clamped, so checking a resumed download can never claim more than was selected.
-        on_progress(bt_progress(selected_total, &stats, &selected, &selected_lens));
+        let p = bt_progress(selected_total, &stats, &selected, &selected_lens);
+        let action = watch.on_sample(StallSample {
+            at_secs: started.elapsed().as_secs(),
+            live: stats.live.is_some(),
+            speed_bps: p.speed_bps,
+            live_peers: p.live_peers,
+        });
+        on_progress(p);
         if stats.finished {
             break;
+        }
+        // A stall (no speed, nobody connected, for a whole window once live) restarts
+        // the torrent instead of waiting forever: pause/unpause first, then forget and
+        // re-add from the bytes resolved above — the files already downloaded stay and
+        // are rechecked, never re-asked for. The retries are bounded (see `StallWatch`);
+        // spent, the download fails as a group error, as any other failure here does.
+        match action {
+            StallAction::None => {}
+            StallAction::PauseUnpause => {
+                let _ = session.pause(&handle).await;
+                let _ = session.unpause(&handle).await;
+            }
+            StallAction::ReAdd => {
+                let id = torrent_id(&meta.infohash)?;
+                let _ = session.delete(id, false).await;
+                handle = add_selected(session, &torrent_bytes, make_opts()).await?;
+            }
+            StallAction::GiveUp => {
+                return Err(Error::Msg(
+                    "The torrent download stopped making progress, and restarting it didn't help.".into(),
+                ));
+            }
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
@@ -1244,6 +1366,66 @@ mod tests {
         assert_eq!(eta_secs_from_json(&value), Some(3661));
         assert_eq!(eta_secs_from_json(&serde_json::json!({"human_readable": "1h 1m"})), None);
         assert_eq!(eta_secs_from_json(&serde_json::Value::Null), None);
+    }
+
+    fn stall_sample(at_secs: u64) -> StallSample {
+        StallSample { at_secs, live: true, speed_bps: 0, live_peers: 0 }
+    }
+
+    /// A whole stall window from `start`: nothing before the window elapses, then the
+    /// action the window earns.
+    fn stall_window(watch: &mut StallWatch, start: u64) -> StallAction {
+        assert_eq!(watch.on_sample(stall_sample(start)), StallAction::None);
+        assert_eq!(watch.on_sample(stall_sample(start + 89)), StallAction::None);
+        watch.on_sample(stall_sample(start + 90))
+    }
+
+    #[test]
+    fn a_stall_counts_only_once_the_torrent_is_live() {
+        // While initializing there is nothing to restart, however long it takes; the
+        // window starts when the torrent first goes live.
+        let mut watch = StallWatch::new();
+        let initializing = StallSample { at_secs: 600, live: false, speed_bps: 0, live_peers: 0 };
+        assert_eq!(watch.on_sample(initializing), StallAction::None);
+        assert_eq!(stall_window(&mut watch, 600), StallAction::PauseUnpause);
+    }
+
+    #[test]
+    fn ninety_seconds_stalled_restarts_cheaply_first_then_by_readding() {
+        let mut watch = StallWatch::new();
+        assert_eq!(stall_window(&mut watch, 0), StallAction::PauseUnpause);
+        // The restart is a fresh window, and a stall surviving it escalates.
+        assert_eq!(stall_window(&mut watch, 200), StallAction::ReAdd);
+        assert_eq!(stall_window(&mut watch, 400), StallAction::ReAdd);
+    }
+
+    #[test]
+    fn moving_again_resets_the_stall_window() {
+        let mut watch = StallWatch::new();
+        assert_eq!(watch.on_sample(stall_sample(0)), StallAction::None);
+        assert_eq!(watch.on_sample(stall_sample(80)), StallAction::None);
+        // Bytes move: the stall that follows needs a whole new window.
+        let moving = StallSample { at_secs: 85, live: true, speed_bps: 1024, live_peers: 0 };
+        assert_eq!(watch.on_sample(moving), StallAction::None);
+        assert_eq!(stall_window(&mut watch, 90), StallAction::PauseUnpause);
+    }
+
+    #[test]
+    fn peers_without_speed_do_not_count_as_a_stall() {
+        // Somebody is connected, just not sending yet: the stall condition needs both
+        // no speed and nobody connected.
+        let mut watch = StallWatch::new();
+        let waiting_on_peers = StallSample { at_secs: 500, live: true, speed_bps: 0, live_peers: 2 };
+        assert_eq!(watch.on_sample(waiting_on_peers), StallAction::None);
+    }
+
+    #[test]
+    fn three_cycles_then_the_watch_gives_up() {
+        let mut watch = StallWatch::new();
+        assert_eq!(stall_window(&mut watch, 0), StallAction::PauseUnpause);
+        assert_eq!(stall_window(&mut watch, 200), StallAction::ReAdd);
+        assert_eq!(stall_window(&mut watch, 400), StallAction::ReAdd);
+        assert_eq!(stall_window(&mut watch, 600), StallAction::GiveUp);
     }
 
     #[test]
