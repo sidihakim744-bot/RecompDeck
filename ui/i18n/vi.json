@@ -4250,5 +4250,17 @@
  "Smart": "Smart",
  "Balanced": "Balanced",
  "Low": "Low",
- "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.": "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume."
+ "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.": "Keeps downloads under this many kilobytes a second. 0 means no limit. Applies to the next download or resume.",
+ "Search all registries": "Search all registries",
+ "All enabled registries": "All enabled registries",
+ "Searching all registries…": "Searching all registries…",
+ "Asking every enabled registry for its sources.": "Asking every enabled registry for its sources.",
+ "Couldn't read the registries.": "Couldn't read the registries.",
+ "No registry is turned on.": "No registry is turned on.",
+ "Turn a registry on to search all of them at once.": "Turn a registry on to search all of them at once.",
+ "{name} registry did not answer.": "{name} registry did not answer.",
+ "No source listed in the enabled registries yet.": "No source listed in the enabled registries yet.",
+ "Nothing came back from those registries.": "Nothing came back from those registries.",
+ "From {names}": "From {names}",
+ "That registry didn't answer in time.": "That registry didn't answer in time."
 }

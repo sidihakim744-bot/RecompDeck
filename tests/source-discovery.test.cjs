@@ -9,7 +9,7 @@ const fn = (src, name) => src.match(new RegExp(`^(?:async )?function ${name}\\([
 
 // Settings → Download sources → Discover sources, drawn from the real file. The core's
 // answers are fixtures on S here; nothing renders by asking for them.
-function context(s, listAnswer) {
+function context(s, listAnswer, searchAnswer) {
   const calls = [];
   const c = vm.createContext({
     S: s || {},
@@ -17,14 +17,15 @@ function context(s, listAnswer) {
     tf: (x, values) => x.replace(/\{(\w+)\}/g, (_, k) => values[k]),
     esc: (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])),
     URL,
-    invoke: async (command, args) => { calls.push([command, args]); return command === 'registry_list' ? listAnswer : null; },
+    invoke: async (command, args) => { calls.push([command, args]); return command === 'registry_list' ? listAnswer : command === 'registry_search_all' ? searchAnswer : null; },
     setSection: () => {},
+    document: { getElementById: () => null },
     window: {},
   });
   c.calls = calls;
   c.group = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   c.row = (b, sub, ctl) => `<div class="set-row"><b>${c.esc(b)}</b><span>${c.esc(sub)}</span>${ctl}</div>`;
-  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registryPickedEntries', 'registrySetPicked', 'registryForgetPicked', 'addSelectedRegistrySources', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
+  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'registryPickedEntries', 'registrySetPicked', 'registryForgetPicked', 'registryForgetSearchPicked', 'addSelectedRegistrySources', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
   return c;
 }
 
@@ -195,6 +196,99 @@ test('Add selected with nothing ticked adds nothing', async () => {
   await c.addSelectedRegistrySources();
   assert.equal(called, 0);
   assert.equal(c.S.registryAddSummary || null, null);
+});
+
+const down = { id: 'r2', name: 'Down Directory', kind: 'custom', url: 'https://example.com/down-api', enabled: true, default: false };
+
+test('the merged search shows provenance and statuses, and a registry that did not answer beside the rest', () => {
+  const c = context({
+    registries: [on, down],
+    registrySearch: {
+      entries: [
+        { name: 'Shared Sources', url: 'https://example.com/a.json', gamesCount: 42, status: ['Trusted'], alreadyAdded: false, registries: ['Example Directory', 'Other Directory'], registry: 'Example Directory' },
+        { name: 'Have Sources', url: 'https://example.com/b.json', status: [], alreadyAdded: true, registries: ['Example Directory'], registry: 'Example Directory' },
+      ],
+      registries: [
+        { id: 'r1', name: 'Example Directory', ok: true, error: null, count: 2 },
+        { id: 'r2', name: 'Down Directory', ok: false, error: 'The registry answered 403.', count: 0 },
+      ],
+    },
+  });
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /Search all registries/);
+  assert.match(html, /id="registry-q-all" type="search"/);
+  assert.match(html, /data-act="registry-search-all">Search<\/button>/);
+  assert.match(html, /From Example Directory, Other Directory/);
+  assert.match(html, /Down Directory registry did not answer\./);
+  assert.doesNotMatch(html, /The registry answered 403\./);
+  assert.match(html, />Trusted</);
+  assert.match(html, /42 games/);
+  assert.match(html, /data-act="registry-add-source" data-url="https:\/\/example\.com\/a\.json">Add<\/button>/);
+  assert.match(html, /registry-select-source" data-url="https:\/\/example\.com\/a\.json"/);
+  assert.doesNotMatch(html, /registry-select-source" data-url="https:\/\/example\.com\/b\.json"/);
+  assert.match(html, /<button type="button" class="btn sm" disabled>Added<\/button>/);
+  assert.deepEqual(c.calls, []);
+});
+
+test('Search all registries asks the core once and shows the merged answer', async () => {
+  const c = context({ registries: [on], sources: [] }, undefined, {
+    entries: [{ name: 'Alpha Sources', url: 'https://example.com/a.json', status: [], alreadyAdded: false, registries: ['Example Directory'], registry: 'Example Directory' }],
+    registries: [{ id: 'r1', name: 'Example Directory', ok: true, error: null, count: 1 }],
+  });
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'registry-search-all' } });
+  assert.equal(c.calls.length, 1);
+  assert.equal(c.calls[0][0], 'registry_search_all');
+  assert.equal(c.calls[0][1].query, '');
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /Alpha Sources/);
+  assert.match(html, /From Example Directory/);
+});
+
+test('Search all registries with none turned on asks for nothing', async () => {
+  const c = context({ registries: [proposed] });
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'registry-search-all' } });
+  assert.deepEqual(c.calls, []);
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /No registry is turned on\./);
+});
+
+test('Add and Add selected work on the merged list', async () => {
+  const s = {
+    registries: [on],
+    sources: [],
+    registrySearch: {
+      entries: [
+        { name: 'Alpha Sources', url: 'https://example.com/a.json', status: [], alreadyAdded: false, registries: ['Example Directory'], registry: 'Example Directory' },
+        { name: 'Bad Sources', url: 'https://example.com/bad.json', status: [], alreadyAdded: false, registries: ['Example Directory'], registry: 'Example Directory' },
+        { name: 'Gamma Sources', url: 'https://example.com/c.json', status: [], alreadyAdded: false, registries: ['Example Directory'], registry: 'Example Directory' },
+      ],
+      registries: [{ id: 'r1', name: 'Example Directory', ok: true, error: null, count: 3 }],
+    },
+  };
+  const c = context(s);
+  vm.runInContext(fn(app, 'act'), c);
+  const calls = [];
+  c.addSourceByUrl = async (url) => {
+    calls.push(url);
+    if (url.endsWith('bad.json')) return 'The source answered 403.';
+    c.S.sources.push({ url });
+    return null;
+  };
+  await c.act({ dataset: { act: 'registry-add-source', url: 'https://example.com/a.json' } });
+  assert.equal(s.registrySearch.entries[0].alreadyAdded, true);
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/bad.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-select-source', url: 'https://example.com/c.json' }, checked: true });
+  await c.act({ dataset: { act: 'registry-add-selected' } });
+  assert.deepEqual(calls, ['https://example.com/a.json', 'https://example.com/bad.json', 'https://example.com/c.json']);
+  assert.equal(s.registrySearch.entries[2].alreadyAdded, true);
+  assert.equal(s.registrySearch.entries[1].alreadyAdded, false);
+  assert.equal(s.registrySearch.entries[1].addError, 'The source answered 403.');
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /The source answered 403\./);
+  assert.match(html, /1 added, 1 failed/);
+  assert.deepEqual(c.calls, []);
 });
 
 test('forgetting a registry drops its ticks, and unticking drops a source', () => {
