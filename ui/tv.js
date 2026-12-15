@@ -686,7 +686,7 @@
   // Big Picture's own rows, each under the name the website's Home page list uses for the desktop
   // row it matches (admin: Launcher > Home page), in the order they come without that list.
   // Jump back in is the row of your games when the dock shows your pinned ones.
-  const TV_HOME_ROWS = ['played', 'favs', 'found', 'ready', 'easy', 'news', 'updated', 'follow', 'new', 'trend'];
+  const TV_HOME_ROWS = ['played', 'recentviewed', 'downloading', 'attention', 'updready', 'favs', 'found', 'ready', 'easy', 'news', 'updated', 'follow', 'new', 'trend'];
   // What goes under the dock, top to bottom: the website's list when there is one (the same one the
   // desktop's Home follows: its order, its hidden rows, its info boxes and banners), else the order above.
   function tvHomeRows(d, games) {
@@ -694,6 +694,23 @@
       played: () => {
         const mine = d.kind === 'pinned' ? recent().map((x) => x.a) : [];
         return mine.length ? row('cont', t('Continue playing'), mine.slice(0, 14).map((a) => poster(a, 'c2:' + a.id, timeLine(S.library[a.id]))).join('')) : '';
+      },
+      // The pages opened on the desktop or here (settings.ui.recent_viewed, app.js noteViewed).
+      recentviewed: () => {
+        const list = typeof recentViewedApps === 'function' ? recentViewedApps() : [];
+        return list.length ? row('viewed', t('Recently Viewed'), list.slice(0, HOME_ROW).map((a) => poster(a, 'v:' + a.id)).join('')) : '';
+      },
+      downloading: () => {
+        const list = typeof downloadingApps === 'function' ? downloadingApps() : [];
+        return list.length ? row('downloading', t('Downloading'), list.slice(0, HOME_ROW).map((a) => poster(a, 'dl:' + a.id)).join('')) : '';
+      },
+      attention: () => {
+        const list = typeof attentionApps === 'function' ? attentionApps(Object.values(S.library).map((g) => libApp(g)).filter(Boolean)) : [];
+        return list.length ? row('attention', t('Needs Attention'), list.slice(0, HOME_ROW).map((a) => poster(a, 'at:' + a.id, typeof attentionKind === 'function' && attentionKind(a) === 'update' ? t('Update ready') : t('Setup Required'))).join('')) : '';
+      },
+      updready: () => {
+        const list = typeof updatesReadyApps === 'function' ? updatesReadyApps() : [];
+        return list.length ? row('updready', t('Update ready'), list.slice(0, HOME_ROW).map((a) => poster(a, 'up:' + a.id)).join('')) : '';
       },
       favs: () => {
         const fav = favs().map((id) => libApp(S.library[id]));
@@ -1247,10 +1264,14 @@
   }
   function pageLibrary() {
     // Installed games first, then the ones added to the Library but not installed yet.
-    const list = installed().map((x) => x.a).concat(Object.keys(saved()).filter((id) => !S.library[id] && byId(id)).map((id) => byId(id)));
+    const all = installed().map((x) => x.a).concat(Object.keys(saved()).filter((id) => !S.library[id] && byId(id)).map((id) => byId(id)));
+    const q = (TV.lq || '').trim();
+    const list = q ? all.filter((a) => window.sMatch(`${a.name} ${a.game || ''} ${a.parentName || ''}`, q)) : all;
     const flow = (S.settings.ui || {}).tv_view === 'flow';
+    const chip = `<div class="tv-rowview chips"><div class="tv-row tv-chips" data-row="lib-tools"><button type="button" class="tv-chip tool${q ? ' act' : ''}" data-f data-key="g:@libsearch" data-tvact="libsearch">${svg('search', 20)}${esc(q ? `“${TV.lq.trim()}”` : t('Search'))}</button></div></div>`;
+    const body = list.length ? libView(list) : `<p class="tv-empty">${esc(q ? t('Nothing matches. Try another search or clear the filters.') : t('Install a recomp from the Catalog and it shows up here'))}</p>`;
     return `${backdrop(null, flow ? 'flowbg' : '')}${bar()}
-      ${region(list.length ? libView(list) : `<p class="tv-empty">${esc(t('Install a recomp from the Catalog and it shows up here'))}</p>`, flow ? 'flowreg' : 'libreg')}
+      ${region(`${chip}${body}`, flow ? 'flowreg' : 'libreg')}
       ${hints([['A', t('Open')], ['X', t('Options')], ['B', t('Back')], ['LB+RB', t('Sections')]])}`;
   }
 
@@ -1288,21 +1309,26 @@
   // Search with the controller: an on-screen keyboard (a keyboard types straight in too). The games
   // narrow as you type.
   const KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('');
-  function tvSearch() {
-    TV.dq = TV.dq || '';
+  // `get`/`set` carry the query (Discover's TV.dq by default, the Library's TV.lq), `focusKey`
+  // is where the controller lands when the keyboard closes.
+  function tvSearch(opts = {}) {
+    const get = opts.get || (() => TV.dq || '');
+    const setQ = opts.set || ((v) => { TV.dq = v; });
+    const redraw = opts.redraw || (() => { TV.gridShown = {}; TV.focusKey = opts.focusKey || 'g:@search'; draw(true); setScroll(0, true); });
     let later = 0;
-    const show = () => { const f = $('#tv-kbq', root); if (f) f.textContent = TV.dq || ''; const ph = $('#tv-kbph', root); if (ph) ph.hidden = !!TV.dq; };
-    const changed = () => { show(); clearTimeout(later); later = setTimeout(() => { TV.gridShown = {}; TV.focusKey = 'g:@search'; draw(true); setScroll(0, true); }, 220); };
-    const type = (c) => { if (TV.dq.length < 40) { TV.dq += c; changed(); } };
+    const show = () => { const f = $('#tv-kbq', root); if (f) f.textContent = get() || ''; const ph = $('#tv-kbph', root); if (ph) ph.hidden = !!get(); };
+    const changed = () => { show(); clearTimeout(later); later = setTimeout(redraw, 220); };
+    const type = (c) => { const q = get() || ''; if (q.length < 40) { setQ(q + c); changed(); } };
+    const del = () => { setQ((get() || '').slice(0, -1)); changed(); };
     const items = KEYS.map((k) => ({ label: k, cls: 'key', run: () => type(k.toLowerCase()) }))
-      .concat([{ label: t('Space'), cls: 'key wide', run: () => type(' ') }, { label: t('Delete'), cls: 'key wide', icon: 'erase', run: () => { TV.dq = TV.dq.slice(0, -1); changed(); } }, { label: t('Clear'), cls: 'key wide', run: () => { TV.dq = ''; changed(); } }, { label: t('Done'), cls: 'key wide done', icon: 'check', run: () => { TV.sheet.keep = false; closeSheet(); } }]);
+      .concat([{ label: t('Space'), cls: 'key wide', run: () => type(' ') }, { label: t('Delete'), cls: 'key wide', icon: 'erase', run: del }, { label: t('Clear'), cls: 'key wide', run: () => { setQ(''); changed(); } }, { label: t('Done'), cls: 'key wide done', icon: 'check', run: () => { TV.sheet.keep = false; closeSheet(); } }]);
     const head = `<h3>${esc(t('Search'))}</h3><div class="tv-kb-field">${svg('search', 26)}<span id="tv-kbq"></span><span id="tv-kbph" class="ph">${esc(t('Type a game\'s name'))}</span><i class="caret"></i></div><div class="tv-kb-hints"><span>${glyph('y')}${esc(t('Space'))}</span><span>${glyph('x')}${esc(t('Delete'))}</span></div>`;
     sheet(t('Search'), items, 'kb', head);
     TV.sheet.keep = true;
-    TV.sheet.kb = { type, del: () => { TV.dq = TV.dq.slice(0, -1); changed(); } };
+    TV.sheet.kb = { type, del };
     // Like a console's keyboard: Y types a space, X deletes.
     TV.sheet.keys = (b) => { if (b === 'y') { type(' '); sfx('move'); return true; } if (b === 'x') { TV.sheet.kb.del(); sfx('move'); return true; } return false; };
-    TV.sheet.onClose = () => { clearTimeout(later); TV.gridShown = {}; TV.focusKey = 'g:@search'; draw(true); setScroll(0, true); };
+    TV.sheet.onClose = () => { clearTimeout(later); redraw(); };
     show();
   }
   // Typing a few words with the controller (a report's note): Send once there are `min` letters.
@@ -3519,6 +3545,7 @@
       case 'pickgame': { const p = $('[data-key^="inc:"]'); if (p) { sfx('move'); focus(p); } return; }
       case 'addlib': sfx('select'); await addToLibrary(id); TV.focusKey = 'g-main'; return draw(true);
       case 'dsearch': return tvSearch();
+      case 'libsearch': return tvSearch({ get: () => TV.lq || '', set: (v) => { TV.lq = v; }, focusKey: 'g:@libsearch' });
       case 'recomp-req': return tvRequest();
       // No sign-in is offered to a player who isn't signed in, so this is never shown any more.
       case 'signin': return;

@@ -170,6 +170,25 @@ test('An info box in Big Picture shows the player\'s language, as on the desktop
   assert.match(html, /<span>Entrar<\/span>/);
 });
 
+test('Downloading, Needs Attention, Update ready and Recently Viewed show in Big Picture when there is something to show', () => {
+  const games = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const items = ['downloading', 'attention', 'updready', 'recentviewed'].map((id) => ({ k: 'row', id }));
+  const home = { v: 1, items, hide: ALL };
+  const html = pageWith(home, {
+    downloadingApps: () => games,
+    attentionApps: (l) => l.slice(0, 1),
+    updatesReadyApps: () => games.slice(0, 1),
+    recentViewedApps: () => games.slice(0, 1),
+  });
+  assert.equal(html, '[downloading][attention][updready][viewed]');
+});
+
+test('Downloading, Needs Attention, Update ready and Recently Viewed stay out while there is nothing to show', () => {
+  const items = ['downloading', 'attention', 'updready', 'recentviewed'].map((id) => ({ k: 'row', id }));
+  const home = { v: 1, items, hide: ALL };
+  assert.equal(pageWith(home, {}), '');
+});
+
 test('A box whose only button label is a translation still gets its button', () => {
   const c = ctx({});
   c.lang = 'fr';
