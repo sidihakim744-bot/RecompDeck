@@ -4085,5 +4085,7 @@
  "Available": "Available",
  "Unavailable": "Unavailable",
  "No Original in Your Sources": "No Original in Your Sources",
- "Dead link": "Dead link"
+ "Dead link": "Dead link",
+ "Via {service}": "Via {service}",
+ "RecompDeck Torrent (built-in)": "RecompDeck Torrent (built-in)"
 }

@@ -1417,7 +1417,7 @@ async fn resume_journal_downloads(app: &AppHandle) {
             let st = app.state::<App>();
             let asked = match e.kind.as_str() {
                 "source" => match e.source_id.as_deref() {
-                    Some(sid) => install_source(app.clone(), st, sid.to_string(), e.option, None).await,
+                    Some(sid) => install_source(app.clone(), st, sid.to_string(), e.option, None, None).await,
                     None => continue,
                 },
                 _ => install(app.clone(), st, e.id.clone(), None, None, Some(e.asset_name.clone())).await,
@@ -7407,7 +7407,8 @@ async fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
     let uris: Vec<String> = g.downloads.iter().flat_map(|d| d.uris.iter().cloned()).collect();
     sources::probe_links(&st.http, &uris, debrid.as_ref(), &[], &mut probes).await;
     let _ = sources::save_link_probes(&st.dir, &probes);
-    Ok(sources::options_json_with_probes(&g.downloads, debrid_active, recommended, &probes))
+    let debrid_service = debrid.as_ref().map(|d| sources::debrid_name(&d.service)).unwrap_or("");
+    Ok(sources::options_json_with_probes(&g.downloads, debrid_active, debrid_service, recommended, &probes))
 }
 
 /// Install a source game from one of its download options: each site's copy is tried in turn
@@ -7415,9 +7416,12 @@ async fn source_options(st: State<'_, App>, id: String) -> Res<Value> {
 /// usual setup reads its recomplauncher.json at the first Play. `host`, when given, is the
 /// exact label of one of the option's host groups (`source_options`' `hosts[].host`): that
 /// group is tried first and the others follow as fallbacks, exactly as without it — callers
-/// that pass no host install as they always did.
+/// that pass no host install as they always did. `torrent_native`, when true, is the player
+/// picking the launcher's own torrent engine for this download in the chooser: torrent links
+/// then skip a configured debrid service entirely (see `torrent_tries_debrid_first`); absent
+/// or false, the usual order (debrid first, native after it fails) is unchanged.
 #[tauri::command]
-async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>) -> Res<()> {
+async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: Option<usize>, host: Option<String>, torrent_native: Option<bool>) -> Res<()> {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     let g = sources::find(&st.dir, &ui, &id).ok_or_else(|| Error::Msg("That game isn't in your sources anymore.".into()))?;
     let option = option.unwrap_or(0);
@@ -7441,7 +7445,7 @@ async fn install_source(app: AppHandle, st: State<'_, App>, id: String, option: 
     tauri::async_runtime::spawn(async move {
         let st = app2.state::<App>();
         let report = |p: Progress| tell_install(&app2, p);
-        let run = install_from_source(&st, &g, option, host.as_deref(), &report, cancel.clone()).await;
+        let run = install_from_source(&st, &g, option, host.as_deref(), torrent_native.unwrap_or(false), &report, cancel.clone()).await;
         st.jobs.lock().unwrap().remove(&id);
         // Paused (while downloading, or still waiting its turn): stopped with what came
         // kept, answered as a pause and not as a failure — the same distinction the
@@ -7707,6 +7711,18 @@ async fn torrent_stop(id: &str, infohash: Option<&str>, out: Option<&Path>, down
     }
 }
 
+/// The `msg` a native torrent download's progress carries, so the window can badge the job
+/// in Downloads ("RecompDeck Torrent"). An internal code, like `PICK_BUILD|…`: never shown.
+pub(crate) const TORRENT_NATIVE_MSG: &str = "torrent-native";
+
+/// Whether a torrent link is handed to a configured debrid service before the launcher's
+/// own torrent engine: the usual order, unless the player picked the native engine for
+/// this download in the chooser (`force_native`), which skips the service entirely. With
+/// no service configured there is nothing to try first either way.
+fn torrent_tries_debrid_first(torrent_link: bool, debrid_configured: bool, force_native: bool) -> bool {
+    torrent_link && debrid_configured && !force_native
+}
+
 /// One torrent URI downloaded natively: metadata first (bounded and cancellable, guarded
 /// against the shown size and the free space before any byte lands), journaled under its
 /// infohash from the moment the download starts, then downloaded into
@@ -7764,6 +7780,10 @@ async fn download_torrent_uri(
     let progress = |p: torrent::BtProgress| {
         let mut pg = Progress::new(id, "download", p.done_bytes, p.total_bytes);
         pg.speed = p.speed_bps;
+        // The window latches this onto the job to badge native torrent jobs in Downloads:
+        // it is also how a job that reached the native engine as a debrid service's fallback
+        // is told apart from one the service unlocked over HTTP.
+        pg.msg = Some(TORRENT_NATIVE_MSG.into());
         report(pg);
     };
     // The player's limit, read the same way the HTTP road reads it (apply_dl_limit, from
@@ -7830,6 +7850,7 @@ async fn install_from_source(
     g: &sources::Game,
     option: usize,
     chosen_host: Option<&str>,
+    force_native_torrent: bool,
     report: &(dyn Fn(Progress) + Send + Sync),
     cancel: Arc<AtomicBool>,
 ) -> Res<()> {
@@ -7962,10 +7983,12 @@ async fn install_from_source(
                 // its direct links then download over HTTP below exactly as before), and
                 // the launcher's own torrent download only when there is no service or
                 // that service failed — the failure is remembered, then superseded if the
-                // torrent road also fails.
+                // torrent road also fails. The one exception is the player's own pick in
+                // the chooser (`torrent_tries_debrid_first`): forcing the native engine
+                // skips the service for this download's torrent links from the start.
                 let torrent_link = sources::is_magnet(u) || sources::is_torrent_url(u);
                 let mut links: Option<Vec<String>> = None;
-                if torrent_link && debrid.is_some() {
+                if torrent_tries_debrid_first(torrent_link, debrid.is_some(), force_native_torrent) {
                     match resolve_links(&st.http, debrid.as_ref(), &hosters, u, &cancel).await {
                         Ok(l) => links = Some(l),
                         Err(Error::Cancelled) => return Err(Error::Cancelled),
@@ -15896,6 +15919,28 @@ mod tests {
             files: vec![torrent::TorrentFile { relative_path: PathBuf::from("game.zip"), len: total }],
             total_bytes: total,
         }
+    }
+
+    #[test]
+    fn a_configured_debrid_service_is_tried_first_for_a_torrent_link_by_default() {
+        assert!(torrent_tries_debrid_first(true, true, false));
+    }
+
+    #[test]
+    fn forcing_the_native_engine_skips_a_configured_debrid_service() {
+        assert!(!torrent_tries_debrid_first(true, true, true));
+    }
+
+    #[test]
+    fn without_a_debrid_service_there_is_nothing_to_try_first() {
+        assert!(!torrent_tries_debrid_first(true, false, false));
+        assert!(!torrent_tries_debrid_first(true, false, true));
+    }
+
+    #[test]
+    fn a_non_torrent_link_never_takes_the_torrent_road() {
+        assert!(!torrent_tries_debrid_first(false, true, false));
+        assert!(!torrent_tries_debrid_first(false, true, true));
     }
 
     #[test]

@@ -919,17 +919,21 @@ pub fn game_needs_debrid(g: &Game) -> bool {
 /// usable group in graded order: an unavailable group is never the recommended host, and
 /// an option with no usable group recommends no host at all.
 pub fn options_json(downloads: &[Download], debrid_active: bool, recommended: Option<usize>) -> Value {
-    options_json_with_probes(downloads, debrid_active, recommended, &LinkProbes::new())
+    options_json_with_probes(downloads, debrid_active, "", recommended, &LinkProbes::new())
 }
 
 /// `options_json` graded by the probed verdicts in `probes`: each option's hosts
 /// come back sorted `Valid` first, then the selectable unproven (`Unknown`,
 /// `Torrent`), then debrid-only, then confirmed-dead last — stable within a
 /// class — and each host says its verdict (`state`, and for a dead one the
-/// confirming `stateCode`/`stateReason`), whether it can be used now, and
-/// whether it is the recommended one (the first usable host of the recommended
-/// option, in this graded order: a dead host is never it).
-pub fn options_json_with_probes(downloads: &[Download], debrid_active: bool, recommended: Option<usize>, probes: &LinkProbes) -> Value {
+/// confirming `stateCode`/`stateReason`), whether it can be used now, whether
+/// it is a torrent group (`torrent`: the one kind with two roads when a debrid
+/// service is configured — through it, or the launcher's own torrent engine),
+/// and whether it is the recommended one (the first usable host of the recommended
+/// option, in this graded order: a dead host is never it). Each option also
+/// carries `debridService`: the configured service's display name, or "" when
+/// none is.
+pub fn options_json_with_probes(downloads: &[Download], debrid_active: bool, debrid_service: &str, recommended: Option<usize>, probes: &LinkProbes) -> Value {
     Value::Array(
         downloads
             .iter()
@@ -959,6 +963,7 @@ pub fn options_json_with_probes(downloads: &[Download], debrid_active: bool, rec
                         "host": h,
                         "links": links,
                         "needsDebrid": g.needs_debrid,
+                        "torrent": g.state == LinkState::Torrent,
                         "available": g.available,
                         "recommended": Some(j) == recommended_host,
                         "state": g.state.as_str(),
@@ -968,6 +973,7 @@ pub fn options_json_with_probes(downloads: &[Download], debrid_active: bool, rec
                     "sites": download_sites(d),
                     "sizeBytes": size_bytes_of(d),
                     "needsDebrid": download_needs_debrid(d),
+                    "debridService": debrid_service,
                     "recommended": Some(i) == recommended,
                 })
             })
@@ -3450,6 +3456,25 @@ mod tests {
     }
 
     #[test]
+    fn an_options_host_says_whether_it_is_a_torrent_and_the_option_names_the_debrid_service() {
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        let magnet = format!("magnet:?xt=urn:btih:{hash}");
+        let downloads = vec![dl("mixed", "1 GB", "2024-01-01", &[&magnet, "https://example.org/game.torrent", "https://pixeldrain.com/u/a"])];
+        let out = options_json_with_probes(&downloads, true, "Real-Debrid", Some(0), &LinkProbes::new());
+        let options = out.as_array().unwrap();
+        assert_eq!(options[0]["debridService"], "Real-Debrid");
+        let hosts = options[0]["hosts"].as_array().unwrap();
+        let by_host = |name: &str| hosts.iter().find(|h| h["host"] == name).unwrap();
+        assert_eq!(by_host(&format!("torrent:{hash}"))["torrent"], true);
+        assert_eq!(by_host("example.org")["torrent"], true);
+        assert_eq!(by_host("pixeldrain.com")["torrent"], false);
+        // Without a service the option says so (""), which is how the chooser knows the
+        // torrent has only the native road.
+        let out = options_json(&downloads, false, Some(0));
+        assert_eq!(out.as_array().unwrap()[0]["debridService"], "");
+    }
+
+    #[test]
     fn order_groups_puts_the_chosen_host_first_and_keeps_the_rest_in_order() {
         let groups: Vec<(String, Vec<String>)> = vec![
             ("mega.nz".into(), vec!["https://mega.nz/file/a".into()]),
@@ -3549,7 +3574,7 @@ mod tests {
             dl("kid", "1 GB", "", &[dead_uri, "https://pixeldrain.com/u/ok"]),
             dl("other copy", "1 GB", "", &[alive_uri]),
         ];
-        let out = options_json_with_probes(&downloads, false, Some(0), &probes);
+        let out = options_json_with_probes(&downloads, false, "", Some(0), &probes);
         let options = out.as_array().unwrap();
         let hosts = options[0]["hosts"].as_array().unwrap();
         assert_eq!(hosts.len(), 2);
@@ -3579,7 +3604,7 @@ mod tests {
         record_check_outcome(&mut probes, uri, "unknown", "error 500", 1200);
         assert_eq!(classify_link(uri, false, &probes), LinkState::Unknown);
         let downloads = vec![dl("x", "1 GB", "", &[uri])];
-        let out = options_json_with_probes(&downloads, false, Some(0), &probes);
+        let out = options_json_with_probes(&downloads, false, "", Some(0), &probes);
         let host = &out.as_array().unwrap()[0]["hosts"][0];
         assert_eq!(host["state"], "unknown");
         assert_eq!(host["available"], true);
@@ -3607,7 +3632,7 @@ mod tests {
         record_link_success(&mut probes, "https://pixeldrain.com/u/ok", 1000);
         record_check_outcome(&mut probes, "https://send.cm/gone", "dead", "error 410", 1000);
         let downloads = vec![dl("x", "1 GB", "", &["https://send.cm/gone", "https://www.mediafire.com/file/a", "https://pixeldrain.com/u/ok"])];
-        let out = options_json_with_probes(&downloads, false, Some(0), &probes);
+        let out = options_json_with_probes(&downloads, false, "", Some(0), &probes);
         let hosts = out.as_array().unwrap()[0]["hosts"].as_array().unwrap();
         let names: Vec<&str> = hosts.iter().map(|h| h["host"].as_str().unwrap()).collect();
         assert_eq!(names, vec!["pixeldrain.com", "www.mediafire.com", "send.cm"]);

@@ -1054,7 +1054,7 @@ function installContext(opts) {
     srcTwinReset: () => {},
     render: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('sourceInstallArgs') + topFn('startSourceInstall') + topFn('resumeDl') + topFn('dlMoving') + topFn('holdDl') + topFn('startDl'), c);
   return { c, calls };
 }
 

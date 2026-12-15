@@ -443,5 +443,7 @@
   "Epic sent something unexpected.": "Epic sent something unexpected.",
   "That doesn't look like an Epic code. Paste the code, or the full text Epic shows after signing in, and try again.": "That doesn't look like an Epic code. Paste the code, or the full text Epic shows after signing in, and try again.",
  "Popular on {os}": "Popular on {os}",
- "Dead link": "Dead link"
+ "Dead link": "Dead link",
+ "Via {service}": "Via {service}",
+ "RecompDeck Torrent (built-in)": "RecompDeck Torrent (built-in)"
 }

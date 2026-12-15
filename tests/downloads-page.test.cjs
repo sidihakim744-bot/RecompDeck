@@ -134,7 +134,7 @@ function desktopPage(hist, library, more = {}) {
     updateBuildDue: (id) => (more.due || []).includes(id),
   });
   const consts = ['INFO_I', 'BUILT_I', 'BUILT_TIP', 'OPEN_I', 'CHEV_D', 'XS', 'when', 'clockOf', 'canPause', 'srcTwinId', 'segJobOf', 'segAnchorOf'].map(topConst).join('\n');
-  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segChainOpts') + topFn('segSpeakId') + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
+  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('jobTorrentNative') + topFn('installSegments') + topFn('segChainOpts') + topFn('segSpeakId') + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
   vm.runInContext(code, c);
   return c.pageDownloads();
 }

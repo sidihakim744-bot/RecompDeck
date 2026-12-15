@@ -5676,6 +5676,16 @@ function withNewVer(text, values, blue) {
     return k === blue ? `<span class="gs-new">${v}</span>` : v;
   });
 }
+// Whether a job downloads through the launcher's own torrent engine, so Downloads can badge
+// it: latched onto the job from the core's progress (`torrentNative`, set by the install
+// handler from the core's own word), or picked in the chooser (dlArgs.srcTorrentNative).
+// The latch is what also badges a job that reached the native engine as a debrid service's
+// fallback, which no choice knew about.
+function jobTorrentNative(id) {
+  const j = S.jobs[id] || (S.paused || {})[id] || {};
+  if (j.torrentNative) return true;
+  return ((S.dlArgs || {})[id] || {}).srcTorrentNative === true;
+}
 // What a download on Downloads will be, as HTML: the version an update goes to, else Install or
 // Update, or the plugin's name.
 function dlTarget(id) {
@@ -5918,7 +5928,8 @@ function pageDownloads() {
   // The store's check of the version a row is getting (an update's new one; a build's, the one it
   // just downloaded), as on Updates ready. A first install doesn't know its version here yet.
   const pillOf = (id, tag) => (tag ? scanPill({ id, tag, update: true }) : '');
-  const nameLine = (id, tag) => `<div class="dl-name"><b>${esc(appOf(id).name)}</b>${pillOf(id, tag)}</div>`;
+  const torrentPill = (on) => on ? `<span class="scan-pill">${esc(t('RecompDeck Torrent (built-in)'))}</span>` : '';
+  const nameLine = (id, tag, torrent) => `<div class="dl-name"><b>${esc(appOf(id).name)}</b>${pillOf(id, tag)}${torrentPill(torrent)}</div>`;
   const nextTag = (id) => (S.library[id] ? S.updates[id] : '');
   // One moving row, for one job — or, with twinId, for a recomp and the original game
   // downloaded for it together: every linked job still here keeps its Pause/Resume and its
@@ -5929,7 +5940,8 @@ function pageDownloads() {
       return `${two}${xBtn(jid)}`;
     };
     const two = [id, twinId].filter((jid) => jid && segJobOf(jid)).map(actsFor).join('');
-    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id))}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(segSpeakId(id))}</span>${progress(id)}</div>${two}</div>`; };
+    const torrent = jobTorrentNative(id) || (!!twinId && jobTorrentNative(twinId));
+    return `<div class="dl-row dl-moving">${wide(id)}<div class="mid">${nameLine(id, nextTag(id), torrent)}<span class="dl-phase" data-dl-phase="${esc(id)}">${dlLine(segSpeakId(id))}</span>${progress(id)}</div>${two}</div>`; };
   // A build for an update has the pill of the version it builds; a first Easy Setup has none.
   const buildTag = (id) => (id === S.building || updateBuildDue(id) ? (S.library[id] || {}).tag : '');
   // Only a build that has sent its first step has Open: before that (waiting its turn, or a build
@@ -9157,7 +9169,15 @@ async function downloadGame(id) {
       if (h.state === 'dead') parts.push(t('Dead link') + (typeof h.stateCode === 'number' && h.stateCode > 0 ? ` · ${h.stateCode}` : ''));
       if (h.needsDebrid === true) parts.push(t('Needs Debrid'));
       const line = parts.join(' · ');
-      hostButtons.push({ label: srcHostLabel(h.host), sub: line, lines: line ? [line] : [], tag: !off && h.recommended === true ? t('Recommended') : '', off, v: { host: h.host }, focus: h === focusHost });
+      // A torrent with a debrid service configured has two roads: through the service (the
+      // row as it always was, its service named in the line) and the launcher's own torrent
+      // engine, picked explicitly — it never goes through the service. Without a service the
+      // native engine is the only road, and the row stands alone as before.
+      const debridService = best.debridService || '';
+      const twoRoads = !!debridService && srcHostIsTorrent(h) && !off;
+      const viaLine = twoRoads ? parts.concat(tf('Via {service}', { service: debridService })).join(' · ') : line;
+      hostButtons.push({ label: srcHostLabel(h.host), sub: viaLine, lines: viaLine ? [viaLine] : [], tag: !off && h.recommended === true ? t('Recommended') : '', off, v: { host: h.host }, focus: h === focusHost });
+      if (twoRoads) hostButtons.push({ label: t('RecompDeck Torrent (built-in)'), sub: line, lines: line ? [line] : [], v: { host: h.host, torrentNative: true } });
     }
     hostButtons.push({ label: t('Back'), v: { back: true }, icon: 'chevL', focus: !focusHost });
     hostButtons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
@@ -9174,7 +9194,7 @@ async function downloadGame(id) {
     const group = hosts.find((h) => h && h.host === hostPicked.host);
     if (!group || group.available === false) return undefined;
     (S.twinChain = S.twinChain || {})[recompId] = { sourceId: picked.copy };
-    await startSourceInstall(picked.copy, recompId, hostPicked.host);
+    await startSourceInstall(picked.copy, recompId, hostPicked.host, hostPicked.torrentNative === true);
     const started = S.jobs[picked.copy] || (S.paused || {})[picked.copy] || (S.dlQ || []).some((q) => q.id === picked.copy);
     if (!started && S.twinChain) delete S.twinChain[recompId];
     return undefined;
@@ -9187,6 +9207,13 @@ async function downloadGame(id) {
 function srcHostLabel(host) {
   const h = String(host || '');
   return h.toLowerCase().startsWith('torrent:') ? t('Torrent') : h;
+}
+
+// Whether one host group of `source_options` is a torrent (a magnet or `.torrent` file
+// group): the core's `torrent` flag, with its `torrent` state and the magnet group's
+// `torrent:<hash>` label as the same answer for an older core.
+function srcHostIsTorrent(h) {
+  return !!h && (h.torrent === true || h.state === 'torrent' || String(h.host || '').toLowerCase().startsWith('torrent:'));
 }
 
 // Which of a game's copies to download: the core ranks them (source_options: recommended,
@@ -9217,7 +9244,7 @@ function pickSourceOption(opts) {
 
 // A game from a download source: which download (each lists the sites it's on), then the usual
 // job and progress, installing from that link instead of a release.
-async function startSourceInstall(id, recompId, hostOpt) {
+async function startSourceInstall(id, recompId, hostOpt, torrentNative) {
   let opts = [];
   try { opts = await invoke('source_options', { id }); } catch (e) { return fail(e); }
   if (!opts.length) return toast(t('That game has no download left.'), true);
@@ -9226,18 +9253,21 @@ async function startSourceInstall(id, recompId, hostOpt) {
   // the chooser passes the host it picked, and it is tried first (the core keeps the rest).
   const best = typeof pickSourceOption === 'function' ? pickSourceOption(opts) : opts[0];
   const pick = best.index;
-  const sites = hostOpt ? srcHostLabel(hostOpt) : (best.hosts || []).map((h) => h.host).join(', ');
+  const sites = torrentNative ? t('RecompDeck Torrent (built-in)') : hostOpt ? srcHostLabel(hostOpt) : (best.hosts || []).map((h) => h.host).join(', ');
   if (sites) toast(tf('Downloading from {sites}.', { sites }));
   // The recomp this copy was confirmed for, so Downloads can group the two jobs on one line.
   if (recompId && recompId !== id) (S.twinOf = S.twinOf || {})[id] = recompId;
   // Waiting its turn like any other install (S.dlQ): the copy being downloaded is no longer an
   // offer once it starts, and the note on the recomp's page is asked for again then.
   startDl(id, () => {
-    dlArgs(id, hostOpt ? { id, srcOption: pick, srcHost: hostOpt } : { id, srcOption: pick });
-    S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
+    const pickedArgs = { id, srcOption: pick };
+    if (hostOpt) pickedArgs.srcHost = hostOpt;
+    if (torrentNative) pickedArgs.srcTorrentNative = true;
+    dlArgs(id, pickedArgs);
+    S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now(), ...(torrentNative ? { torrentNative: true } : {}) };
     srcTwinReset();
     render(true);
-    invoke('install_source', hostOpt ? { id, option: pick, host: hostOpt } : { id, option: pick }).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
+    invoke('install_source', sourceInstallArgs(id, pickedArgs)).catch((e) => { delete S.jobs[id]; fail(e); render(true); });
   });
 }
 
@@ -9325,6 +9355,15 @@ function updateGame(id) {
 }
 // What each download was started with, so Resume carries on with the same version and folder.
 function dlArgs(id, args) { (S.dlArgs = S.dlArgs || {})[id] = args; }
+// The install_source arguments for a source download, from what its chooser picked (kept by
+// dlArgs): the option, its host, and its torrent road when the player picked the launcher's
+// own engine. One place, so a resume starts exactly as the start began.
+function sourceInstallArgs(id, a) {
+  const args = { id, option: a.srcOption };
+  if (a.srcHost) args.host = a.srcHost;
+  if (a.srcTorrentNative) args.torrentNative = true;
+  return args;
+}
 // Carries on a paused download from where it stopped (the part file is still there).
 function resumeDl(id) {
   const args = (S.dlArgs || {})[id] || { id, dir: null, tag: null };
@@ -9334,7 +9373,7 @@ function resumeDl(id) {
   startDl(id, () => {
     S.jobs[id] = { id, phase: 'prepare', done: 0, total: 0, at: Date.now() };
     render(true);
-    const call = args.srcOption != null ? invoke('install_source', args.srcHost ? { id, option: args.srcOption, host: args.srcHost } : { id, option: args.srcOption }) : invoke('install', args);
+    const call = args.srcOption != null ? invoke('install_source', sourceInstallArgs(id, args)) : invoke('install', args);
     call.catch((e) => { delete S.jobs[id]; fail(e); render(true); });
   });
 }
@@ -12984,7 +13023,7 @@ onInstall(({ payload: p }) => {
   if (p.phase === 'paused') {
     const j = S.jobs[id] || {};
     delete S.jobs[id];
-    (S.paused = S.paused || {})[id] = { id, phase: 'paused', done: j.done || 0, total: j.total || 0 };
+    (S.paused = S.paused || {})[id] = { id, phase: 'paused', done: j.done || 0, total: j.total || 0, ...(j.torrentNative ? { torrentNative: true } : {}) };
     refreshState().then(() => render(true));
     // Pausing frees the way: the next held install starts (unless Pause all is holding the line).
     setTimeout(pumpDlQ, 0);
@@ -13053,6 +13092,9 @@ onInstall(({ payload: p }) => {
   }
   const had = S.jobs[id];
   p.at = Date.now();
+  // A native torrent download, said by the core on its progress (see jobTorrentNative):
+  // latched here, since each progress event replaces the job whole.
+  if (p.msg === 'torrent-native' || (had && had.torrentNative)) p.torrentNative = true;
   S.jobs[id] = p;
   if (p.phase === 'download') noteSpeed(id, p);
   if (!had || had.phase !== p.phase) render(true); else { paintProgress(id); paintDlLine(id); paintIsland(); }
