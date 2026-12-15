@@ -45,7 +45,7 @@ is one game, named by its `title`). See
 
 ## Adding a source
 
-There are four ways in. The first three after the first launch all start in
+There are five ways in. All after the first launch start in
 **Settings → Download sources**.
 
 ### 1. By link
@@ -98,6 +98,22 @@ same road as a link typed into Settings; **Cancel** fetches nothing. A link whos
 isn't a plain `http(s)` list address (or that carries credentials, a `#`, a backslash or
 whitespace) gets no dialog at all. If the launcher is still in first-time setup, the
 confirmation waits until setup finishes.
+
+### 5. Discovering sources from a directory
+
+A **registry** is a directory that lists sources — links to source lists like the
+ones above — and **Settings → Download sources → Discover Sources** browses one.
+One community directory is proposed there, off until you press **Enable**; you can
+also add your own registry by its https link, and turn any of them on or off or
+remove them again. Nothing is fetched from a registry until you turn it on and
+press **Search**, and nothing is imported until you press **Add** on a listed
+source — which then travels exactly the same road as a link typed in (way 1), so a
+source that refuses or no longer answers is refused with the same message, and
+nothing is added quietly. A source you already have reads **Added**.
+
+Read the statuses as the directory's own words, shown as listed: they are a
+community catalogue's moderation, not an official Hydra (or RecompDeck)
+endorsement, and the catalogue is offered as-is.
 
 ## Checking a source is active, and managing it
 
@@ -295,5 +311,8 @@ Unknown (see [DOWNLOAD-SOURCES.md](DOWNLOAD-SOURCES.md#checking-links)).
   (name, link, game count) and does not read Hydra's database at all. Nothing is imported
   without your tick.
 - A browser deep link fetches nothing until you confirm, with the host in front of you.
+- A registry is asked only when you have turned it on and press **Search**; the
+  registries you keep live in the launcher's data folder on this PC, like your
+  sources, and a listed source is added only when you press **Add** on it.
 - Your debrid key, if you set one, is stored in your system's credential store when one
   is available, and is never written to the settings file or shown back as text.
