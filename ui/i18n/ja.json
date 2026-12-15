@@ -4098,5 +4098,22 @@
  "No Original in Your Sources": "No Original in Your Sources",
  "Dead link": "Dead link",
  "Via {service}": "Via {service}",
- "RecompDeck Torrent (built-in)": "RecompDeck Torrent (built-in)"
+ "RecompDeck Torrent (built-in)": "RecompDeck Torrent (built-in)",
+ "Discover Sources": "Discover Sources",
+ "Community catalogue — not official, as-is. Check a source before you add it.": "Community catalogue — not official, as-is. Check a source before you add it.",
+ "Add a Registry": "Add a Registry",
+ "A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.": "A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.",
+ "Reading your registries…": "Reading your registries…",
+ "Disable": "Disable",
+ "Enable": "Enable",
+ "Search the registry": "Search the registry",
+ "Reading the registry…": "Reading the registry…",
+ "Asking the directory for its sources.": "Asking the directory for its sources.",
+ "Couldn't read the registry.": "Couldn't read the registry.",
+ "No source listed there yet.": "No source listed there yet.",
+ "Nothing came back from that registry.": "Nothing came back from that registry.",
+ "That isn't a registry link the launcher can use.": "That isn't a registry link the launcher can use.",
+ "That registry answered in a shape the launcher doesn't read.": "That registry answered in a shape the launcher doesn't read.",
+ "That registry isn't in your list.": "That registry isn't in your list.",
+ "That registry is off. Turn it on to browse it.": "That registry is off. Turn it on to browse it."
 }

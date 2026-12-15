@@ -6449,6 +6449,7 @@ function pageSettings() {
           sw('auto_game_dl', (S.settings.ui || {}).auto_game_dl !== false, t('Download the game too'), 'ui-toggle'))
         + list,
         `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Refresh all'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
+        + (typeof sourceDiscoveryGroup === 'function' ? sourceDiscoveryGroup(group, row) : '')
         + group(t('Debrid (optional)'),
           row(t('Debrid service'), t('Unlocks 1fichier, Mega and torrent links, and makes the rest faster. Your key goes where this launcher keeps its other secrets (the system\'s credential store when it has one), never in the settings file.'),
             `<span class="acts"><select class="sel" id="db-service" aria-label="${esc(t('Debrid service'))}">${dbServices.map(([v, n]) => `<option value="${v}"${(db.service || '') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><input class="field sm" id="db-key" type="password" autocomplete="off" placeholder="${db.has_key ? '••••••' : t('API key')}" aria-label="${esc(t('API key'))}"><button type="button" class="btn sm main" data-act="debrid-save">${esc(t('Save'))}</button></span>`)
@@ -7435,6 +7436,9 @@ T.event.listen('releases-fresh', ({ payload }) => { const repo = payload && payl
 // (and the sources page, if it's open, shows the new ages).
 T.event.listen('sources-fresh', async () => {
   S.sources = undefined;
+  // What discovery showed as Added may have changed with the sources: the next
+  // Search asks again (the core's short cache still answers, freshly marked).
+  S.registryBrowse = {};
   try { await loadCatalog(false); } catch (err) { /* the next look shows it */ }
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
 });
@@ -9952,6 +9956,61 @@ function steamRecompFor(appid, byApp) {
 }
 window.steamRecompFor = steamRecompFor;
 
+// Settings → Download sources → Discover sources. A registry is a directory that lists
+// sources; browsing it shows those sources (with the directory's own statuses, as
+// listed) and Add follows the typed link's own road. Rendering asks for no registry:
+// the list of registries is local, and a registry's sources are asked for only when
+// the player presses Search there, with the registry turned on.
+function registryUrlKey(u) {
+  try {
+    const x = new URL(String(u || '').trim());
+    const scheme = x.protocol.toLowerCase();
+    const port = x.port && !((scheme === 'https:' && x.port === '443') || (scheme === 'http:' && x.port === '80')) ? ':' + x.port : '';
+    const path = x.pathname.length > 1 ? x.pathname.replace(/\/+$/, '') : x.pathname;
+    return `${scheme}//${x.hostname.toLowerCase()}${port}${path || '/'}${x.search || ''}`;
+  } catch (e) { return String(u || '').trim(); }
+}
+function sourceDiscoveryGroup(group, row) {
+  if (S.registries === undefined) {
+    S.registries = null;
+    invoke('registry_list').then((v) => { S.registries = Array.isArray(v) ? v : []; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.registries = []; });
+  }
+  const foundRows = (r) => {
+    const b = (S.registryBrowse || {})[r.id];
+    if (!r.enabled || !b) return '';
+    if (b.loading) return row(t('Reading the registry…'), t('Asking the directory for its sources.'), '');
+    if (b.error) return row(t("Couldn't read the registry."), String(b.error || ''), '');
+    if (!b.items || !b.items.length) return row(t('No source listed there yet.'), t('Nothing came back from that registry.'), '');
+    return b.items.map((e) => {
+      const bits = [];
+      if (e.gamesCount != null) bits.push(tf('{n} games', { n: e.gamesCount }));
+      if (e.description) bits.push(String(e.description));
+      const tags = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`);
+      const sub = [esc(bits.join(' · ')), ...tags].filter(Boolean).join(' · ');
+      const add = e.alreadyAdded
+        ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
+        : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}">${esc(t('Add'))}</button>`;
+      return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div>${add}</div>`;
+    }).join('');
+  };
+  const regRows = S.registries === null ? row(t('Reading your registries…'), '', '')
+    : (S.registries || []).map((r) => {
+        const ctl = `<span class="set-ctl2">`
+          + `<button type="button" class="btn sm${r.enabled ? '' : ' main'}" data-act="registry-toggle" data-id="${esc(r.id)}">${esc(r.enabled ? t('Disable') : t('Enable'))}</button>`
+          + `<button type="button" class="btn sm danger" data-act="registry-remove" data-id="${esc(r.id)}">${esc(t('Remove'))}</button>`
+          + `</span>`;
+        const sub = `${r.url || ''}${r.enabled ? '' : ' · ' + t('Off')}`;
+        const head = row(r.name || r.url, sub, ctl);
+        const search = r.enabled ? row(t('Search the registry'), r.name || '', `<span class="acts"><input class="field sm" id="registry-q-${esc(r.id)}" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-browse" data-id="${esc(r.id)}">${esc(t('Search'))}</button></span>`) : '';
+        return head + search + foundRows(r);
+      }).join('');
+  return group(t('Discover Sources'),
+    `<p class="set-note">${esc(t('Community catalogue — not official, as-is. Check a source before you add it.'))}</p>`
+    + row(t('Add a Registry'), t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'),
+        `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
+    + regRows);
+}
+
 function gameAccountsGroup(group, row) {
   const acc = S.steamAccount || {};
   const connected = !!acc.connected;
@@ -12002,6 +12061,61 @@ async function act(el, e) {
         modal(`<h2>${esc(el.dataset.name || t('Achievements'))}</h2>` + steamAchievementsHtml(r), null, t('Achievements'));
       } catch (err) { fail(err); }
       S.steamBusy = Object.assign({}, S.steamBusy, { [appid]: null });
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'registry-toggle': {
+      const id = el.dataset.id;
+      const cur = (S.registries || []).find((r) => r.id === id);
+      if (!cur) return;
+      try {
+        S.registries = await invoke('registry_set_enabled', { id, enabled: !cur.enabled });
+        if (S.registryBrowse) delete S.registryBrowse[id];
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'registry-remove': {
+      const id = el.dataset.id;
+      try {
+        S.registries = await invoke('registry_remove', { id });
+        if (S.registryBrowse) delete S.registryBrowse[id];
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'registry-add': {
+      const input = document.getElementById('registry-url');
+      try {
+        S.registries = await invoke('registry_add', { url: input ? input.value : '' });
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (err) { fail(err); }
+      return;
+    }
+    case 'registry-browse': {
+      // The Search press is the browse gesture: nothing asked this registry before it,
+      // and turning it on alone asks for nothing either.
+      const id = el.dataset.id;
+      const qEl = document.getElementById('registry-q-' + id);
+      const query = qEl ? qEl.value : '';
+      S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { loading: true } });
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      try {
+        const items = await invoke('registry_browse', { id, query });
+        S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { items: Array.isArray(items) ? items : [] } });
+      } catch (err) {
+        S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { error: String(err && err.message ? err.message : err) } });
+      }
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'registry-add-source': {
+      // The Add press is the confirmation: the source travels exactly the typed link's
+      // road, and it only reads Added here once it really is in the player's list.
+      const url = el.dataset.url;
+      await addSourceByUrl(url);
+      const have = new Set((S.sources || []).map((s) => registryUrlKey(s.url)));
+      for (const b of Object.values(S.registryBrowse || {})) for (const e of (b && b.items) || []) if (have.has(registryUrlKey(e.url))) e.alreadyAdded = true;
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       return;
     }
