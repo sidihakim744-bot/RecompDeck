@@ -12477,6 +12477,9 @@ fn save_settings(st: State<'_, App>, settings: Settings) -> Res<()> {
         return Err(Error::Msg("Pick folders, not names.".into()));
     }
     let mut l = st.lib.lock().unwrap();
+    // The registries change only through their own commands: the copy saved here
+    // may be older than theirs, and must not erase what they saved.
+    let registries_ui = l.settings.ui.clone();
     let told = l.settings.tray_told;
     let discord_was = l.settings.discord;
     let libs_were = l.settings.all_libraries();
@@ -12492,6 +12495,7 @@ fn save_settings(st: State<'_, App>, settings: Settings) -> Res<()> {
         sysenv::forget_gpu_check(&st.dir);
     }
     l.settings = settings;
+    registry::keep_in(&mut l.settings.ui, &registries_ui);
     l.settings.tray_told |= told;
     l.settings.save_dir = save_dir;
     l.settings.start_at_login = start_at_login;

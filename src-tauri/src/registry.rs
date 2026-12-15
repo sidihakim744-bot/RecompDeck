@@ -128,6 +128,26 @@ pub fn listed(ui: &Value) -> Vec<Registry> {
     out
 }
 
+/// Put the registries the core has saved into a settings copy that is about to
+/// replace them: registries change only through their own commands, so a window
+/// holding an older copy must not erase them by saving something else (the same
+/// reason the proxy and save folder are kept in `save_settings`).
+pub fn keep_in(ui: &mut Value, saved_ui: &Value) {
+    if !ui.is_object() {
+        return;
+    }
+    for key in ["registries", "registry_default_removed"] {
+        match saved_ui.get(key) {
+            Some(v) => ui[key] = v.clone(),
+            None => {
+                if let Some(map) = ui.as_object_mut() {
+                    map.remove(key);
+                }
+            }
+        }
+    }
+}
+
 pub fn not_found() -> Error {
     Error::Msg("That registry isn't in your list.".into())
 }
@@ -559,6 +579,19 @@ mod tests {
         let out = dedupe(vec![entry("First"), entry("Again")]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].name, "First");
+    }
+
+    #[test]
+    fn a_settings_save_keeps_the_registries_the_core_saved() {
+        let saved = json!({"registries": [{"id": "a", "url": "https://example.com/api", "enabled": true}], "registry_default_removed": true});
+        let mut ui = json!({"registries": [], "other": 1});
+        keep_in(&mut ui, &saved);
+        assert_eq!(ui["registries"], saved["registries"]);
+        assert_eq!(ui["registry_default_removed"], true);
+        assert_eq!(ui["other"], 1);
+        keep_in(&mut ui, &json!({}));
+        assert!(ui.get("registries").is_none());
+        assert!(ui.get("registry_default_removed").is_none());
     }
 
     #[tokio::test]
