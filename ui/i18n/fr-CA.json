@@ -1781,5 +1781,18 @@
  "{size} selected": "{size} selected",
  "No file selected": "No file selected",
  "Recently Viewed": "Vus récemment",
- "Continue: {name}": "Reprendre : {name}"
+ "Continue: {name}": "Reprendre : {name}",
+ "Command Palette": "Palette de commandes",
+ "Search games or type a command": "Rechercher un jeu ou taper une commande",
+ "Commands": "Commandes",
+ "Actions": "Actions",
+ "Go to": "Aller à",
+ "To move": "Pour naviguer",
+ "To open": "Pour ouvrir",
+ "To close": "Pour fermer",
+ "Continue {name}": "Continuer {name}",
+ "Search the Catalog for “{q}”": "Rechercher dans le catalogue « {q} »",
+ "Big Picture Mode": "Mode Big Picture",
+ "Add a Source": "Ajouter une source",
+ "Discover Catalogs": "Découvrir des catalogues"
 }

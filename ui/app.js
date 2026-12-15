@@ -2314,30 +2314,6 @@ function downloadingApps() {
 function platformApps(list) {
   return oneEach(list.filter((a) => runsOn(a).includes(S.os)).sort(byDl)).slice(0, 16);
 }
-// The pages of games opened, most recent first, kept in the ui settings like adv_open: Home's
-// Recently Viewed row (and its Big Picture twin) reads them back.
-const RECENT_VIEWED_MAX = 14;
-function recentViewed() {
-  const list = ((S.settings || {}).ui || {}).recent_viewed;
-  return (Array.isArray(list) ? list : []).filter((id) => typeof id === 'string' && id);
-}
-function noteViewed(id) {
-  if (!id || typeof id !== 'string' || typeof saveUi !== 'function') return;
-  const next = [id, ...recentViewed().filter((x) => x !== id)].slice(0, RECENT_VIEWED_MAX);
-  if (JSON.stringify(next) === JSON.stringify(recentViewed())) return;
-  saveUi({ recent_viewed: next }, true);
-}
-function recentViewedApps() {
-  const list = recentViewed().map((id) => byId(id) || (S.library[id] ? libApp(S.library[id]) : null)).filter(Boolean);
-  return [...new Map(list.map((a) => [a.id, a])).values()];
-}
-// The last game played, for the banner's Continue as the phone's Jump Back In picks it: the most
-// recently played record (jumpRecs is already only played games).
-function continueApp() {
-  const recs = typeof jumpRecs === 'function' ? jumpRecs() : Object.values(S.library || {}).filter((g) => g && g.last_played > 0);
-  const g = recs.slice().sort((x, y) => (y.last_played || 0) - (x.last_played || 0))[0];
-  return g && typeof libApp === 'function' ? libApp(g) : null;
-}
 
 function pageHome() {
   const apps = visible();
@@ -2363,12 +2339,10 @@ function pageHome() {
     ${homeFacts(apps)}
     ${homeLayout({
       played: () => (played.length ? shelf('played', t('Jump back in'), played, { mine: true, quick: true, see: true, sub: (a) => esc(S.library[a.id] && S.library[a.id].last_played ? tf('Played {when}', { when: ago(S.library[a.id].last_played) }) : t('Not played yet')) }) : ''),
-      recentviewed: () => { const list = typeof recentViewedApps === 'function' ? recentViewedApps() : []; return list.length ? shelf('recentviewed', t('Recently Viewed'), list, { quick: true }) : ''; },
       downloading: () => { const list = downloadingApps(); return list.length ? shelf('downloading', t('Downloading'), list.slice(0, 16), { sub: (a) => esc((progLabel(segJobOf(a.id) || {})[0] || '')) }) : ''; },
       attention: () => { const list = typeof attentionApps === 'function' ? attentionApps(Object.values(S.library).map((g) => libApp(g)).filter(Boolean)) : []; return list.length ? shelf('attention', t('Needs Attention'), list, { mine: true, quick: true, sub: (a) => esc(typeof attentionKind === 'function' && attentionKind(a) === 'update' ? t('Update ready') : t('Setup Required')) }) : ''; },
       updready: () => { const list = updatesReadyApps(); return list.length ? shelf('updready', t('Update ready'), list.slice(0, 16), { see: true, mine: true, quick: true }) : ''; },
       favs: () => (fav.length ? shelf('favs', t('Favorites'), fav, { mine: true, quick: true, see: true }) : ''),
-      mytag: () => { const r = typeof myTagRow === 'function' ? myTagRow() : null; return r ? shelf('mytag', tf('From your tags: {tag}', { tag: r.tag }), r.list, { mine: true, quick: true }) : ''; },
       newforyou: () => { const list = typeof newForYouApps === 'function' ? newForYouApps((S.settings.ui || {}).new_for_you) : []; return list.length ? shelf('newforyou', t('New For Your Copies'), list, { head: `<button type="button" class="btn sm" data-act="newforyou-clear">${esc(t('Clear'))}</button>` }) : ''; },
       ready: () => (ready.length >= 4 ? shelf('ready', t('Ready to Play'), ready, { see: true, note: t('The launcher sets these up for you. No extra steps.') }) : ''),
       updated: () => shelf('updated', t('Recently updated'), recentlyUpdated(games), { see: true, sub: (a) => esc(tf('Updated {when}', { when: ago(Date.parse(a.released) / 1000) })) }),
@@ -2386,7 +2360,7 @@ function pageHome() {
 // ---------- Home's order, from the website (admin: Launcher > Home page) ----------
 // The rows in their built-in order. '@app_home' is where the App Home Banner sat before the website
 // could move it; it's used only when the website's list hasn't come (yet, or ever).
-const HOME_ROWS = ['played', 'recentviewed', 'downloading', 'attention', 'updready', 'favs', 'mytag', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
+const HOME_ROWS = ['played', 'downloading', 'attention', 'updready', 'favs', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
 // The website's list ({v: 1, items, hide}): undefined until asked, null when there isn't one, and then
 // Home keeps its built-in order. It's asked for at start, every 10 minutes, and when Home opens
 // (at most once a minute), so a change in the admin shows the next time a player opens Home.
@@ -2644,12 +2618,10 @@ function slideKick(a) {
   return `<span class="kick sl-kind"${k.kind ? ` data-kind="${esc(k.kind)}"` : ''}>${k.kind === 'playing' ? '<i class="sl-live" aria-hidden="true"></i>' : ''}<b>${esc(label)}</b>${k.fact ? ` · ${esc(k.fact)}` : ''}${a.downloads ? ` · ${esc(tf('{n} downloads', { n: fmtN(a.downloads) }))}` : ''}${a.origin ? ` · ${esc(originName(a.origin))}` : ''}</span>`;
 }
 function slider(feats) {
-  const cont = typeof continueApp === 'function' ? continueApp() : null;
-  const contBtn = cont ? `<div class="acts" style="position:absolute;z-index:2;top:76px;right:24px"><button type="button" class="btn main" data-act="open" data-id="${esc(cont.id)}">${esc(tf('Continue: {name}', { name: cont.name }))}</button></div>` : '';
   return `<section class="slider" id="slider" aria-roledescription="carousel" aria-label="${esc(t('Featured'))}">${feats.map((a, i) => `<div class="slide${i === S.slide ? ' on' : ''}" data-i="${i}" aria-hidden="${i !== S.slide}">${pic(a.hero || a.cover, 'bg')}
       <div class="sl-in">${slideKick(a)}${slideTitle(a)}${based(a)}${bannerInfo(a.id).text || a.blurb ? `<p>${esc(bannerInfo(a.id).text || a.blurb)}</p>` : ''}
         <div class="acts">${slideActs(a)}</div></div>
-      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details') + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}" tabindex="-1">${pic(thumbOf(a.cover))}${typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a) : ''}</button></div>`).join('')}${contBtn}
+      <button type="button" class="sl-cover" data-act="open" data-id="${esc(a.id)}" aria-label="${esc(t('Details') + (typeof twinsAriaSuffix === 'function' ? twinsAriaSuffix(a) : ''))}" tabindex="-1">${pic(thumbOf(a.cover))}${typeof twinsBadgeHtml === 'function' ? twinsBadgeHtml(a) : ''}</button></div>`).join('')}
     ${feats.length > 1 ? `<div class="sl-ui">${feats.map((a, i) => `<button type="button" class="dot${i === S.slide ? ' on' : ''}" data-act="slide" data-i="${i}" aria-label="${esc(tf('Show {name}', { name: a.name }))}"></button>`).join('')}<span class="sl-pos" aria-hidden="true">${(S.slide || 0) + 1} / ${feats.length}</span></div>
     <div class="sl-arrows"><button type="button" data-act="slide-step" data-d="-1" aria-label="${esc(t('Previous'))}">${CHEV_L}</button><button type="button" data-act="slide-step" data-d="1" aria-label="${esc(t('Next'))}">${CHEV_R}</button></div>` : ''}</section>`;
 }
@@ -7187,31 +7159,31 @@ function pinDrag() {
   box.addEventListener('pointerdown', (e) => {
     const pin = e.target.closest('.pin');
     if (!pin || e.button !== 0 || rows().length < 2) return;
-    drag = { pin, id: pin.dataset.id, x: e.clientX, on: false, pointer: e.pointerId, to: 0 };
+    drag = { pin, id: pin.dataset.id, y: e.clientY, on: false, pointer: e.pointerId, to: 0 };
   });
   box.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
-    const dx = e.clientX - drag.x;
-    if (!drag.on && Math.abs(dx) < 6) return;
+    const dy = e.clientY - drag.y;
+    if (!drag.on && Math.abs(dy) < 6) return;
     if (!drag.on) {
       drag.on = true;
       drag.list = rows();
       drag.from = drag.list.indexOf(drag.pin);
-      drag.step = drag.pin.offsetWidth + (parseFloat(getComputedStyle(box).columnGap) || 0);
+      drag.step = drag.pin.offsetHeight + (parseFloat(getComputedStyle(box).rowGap) || 0);
       drag.pin.setPointerCapture(e.pointerId);
       box.classList.add('sorting');
       drag.pin.classList.add('moving');
     }
-    // The dragged game follows the pointer; the others slide aside to show where it lands.
+    // The dragged game follows the pointer down the spine; the others slide aside to show where it lands.
     const lowest = -drag.from * drag.step, highest = (drag.list.length - 1 - drag.from) * drag.step;
-    const shift = Math.max(lowest, Math.min(highest, dx));
+    const shift = Math.max(lowest, Math.min(highest, dy));
     drag.to = drag.from + Math.round(shift / drag.step);
-    drag.pin.style.transform = `translateX(${shift}px)`;
+    drag.pin.style.transform = `translateY(${shift}px)`;
     drag.list.forEach((b, i) => {
       if (b === drag.pin) return;
       const left = drag.to < drag.from && i >= drag.to && i < drag.from;
       const right = drag.to > drag.from && i <= drag.to && i > drag.from;
-      b.style.transform = left ? `translateX(${drag.step}px)` : right ? `translateX(${-drag.step}px)` : '';
+      b.style.transform = left ? `translateY(${drag.step}px)` : right ? `translateY(${-drag.step}px)` : '';
     });
   });
   const drop = (e) => {
@@ -7466,7 +7438,6 @@ function go(view, arg, fromEl) {
   if (view === 'home') homeMaybe();
   if (view === 'saves' && window.loadSavesAll) window.loadSavesAll();
   if (view === S.view && arg === S.arg) { if (view === 'game' && S.nextTab) { S.tab = S.nextTab; S.nextTab = null; } return render(true); }
-  if (view === 'game') noteViewed(arg);
   // Another page: a menu of the one being left goes with it. Ctrl+F and "/" (Discover) and an
   // opened link change the page without the click that closes menus.
   closeMenu();
@@ -8890,6 +8861,247 @@ function modal(html, onClick, label) {
   return s;
 }
 
+// ---------- the command palette (Ctrl+K) ----------
+// One list over the window's own verbs: every command below calls a function the desktop
+// already has (go, checkAll, enterTV, the Settings sources rows), so the palette adds no
+// new road to the core. Game rows come from the catalog already in memory, the same list
+// Discover draws, and open the game's page like its tile does.
+let paletteFrom = null;
+const paletteState = { q: '', active: 0, items: [] };
+
+// The last game left on its page, or else the one played most recently: what "continue"
+// means here, from history the window already keeps.
+function paletteLastGame() {
+  const back = [...(S.back || [])].reverse().find((b) => b.view === 'game' && b.arg);
+  if (back && back.arg !== (S.view === 'game' ? S.arg : null)) {
+    const a = typeof byId === 'function' ? byId(back.arg) : null;
+    if (a) return a;
+  }
+  const played = Object.values(S.library || {}).filter((g) => g && g.last_played)
+    .sort((x, y) => (y.last_played || 0) - (x.last_played || 0))[0];
+  if (!played) return null;
+  return (typeof byId === 'function' && byId(played.id)) || played;
+}
+
+// The catalog in memory, best matches first: a name that starts with the words typed beats
+// one that only holds them, and stars settle the rest, like Discover's own order.
+function paletteGames(q) {
+  const list = (typeof visible === 'function' && S.cat) ? visible() : [];
+  const n = sfold(q);
+  if (!n) return [];
+  const tier = (a) => {
+    const name = sfold(a.name || ''), game = sfold(a.game || a.name || '');
+    if (name.startsWith(n)) return 0;
+    if (game.startsWith(n)) return 1;
+    if (name.includes(n)) return 2;
+    return sMatch([a.name, a.game, a.parentName, a.author].filter(Boolean).join(' '), q) ? 3 : -1;
+  };
+  return list.map((a) => ({ a, t: tier(a) })).filter((x) => x.t >= 0)
+    .sort((x, y) => x.t - y.t || (y.a.stars || 0) - (x.a.stars || 0) || String(x.a.name).localeCompare(String(y.a.name)))
+    .slice(0, 6).map((x) => x.a);
+}
+
+// Settings → Sources, then the field the command is about. setSection already knows the
+// road (another section, or straight there when Settings is showing).
+function paletteOpenSettings(tab, fieldSel, after) {
+  if (typeof setSection === 'function') setSection(tab);
+  else { S.setTab = tab; go('settings'); }
+  setTimeout(() => {
+    const f = $(fieldSel);
+    if (f) { f.focus(); if (f.select) f.select(); }
+    if (after) after();
+  }, 80);
+}
+
+// Discover Catalogs: the same press as Settings' own "Search" over every registry, through
+// its real button, so the no-registry-yet answer and the ticks are the one behaviour there
+// is. The button appears once the registry list has been read, so it waits a little for it.
+function paletteDiscoverRegistries() {
+  if (typeof setSection === 'function') setSection('sources');
+  else { S.setTab = 'sources'; go('settings'); }
+  let tries = 0;
+  const attempt = () => {
+    if (S.view !== 'settings' || S.setTab !== 'sources') return;
+    const btn = $('[data-act="registry-search-all"]');
+    const regs = S.registries;
+    if (btn && Array.isArray(regs)) {
+      if (regs.some((r) => r.enabled)) btn.click();
+      else { const q = $('#registry-q-all'); if (q) q.focus(); }
+      return;
+    }
+    if (++tries < 16) setTimeout(attempt, 120);
+  };
+  setTimeout(attempt, 60);
+}
+
+// Every row the palette can show for these words, in section order: games found, actions,
+// then the places. A row runs only what the window already had.
+function paletteItems(q) {
+  const query = (q || '').trim();
+  const items = [];
+  if (query) {
+    const sub = (a) => (a.game && a.game !== a.name ? a.game : (typeof originName === 'function' ? originName(a.origin) : ''));
+    for (const a of paletteGames(query)) {
+      items.push({ kind: 'game', section: 'games', id: a.id, title: a.name, sub: sub(a), a, run: () => go('game', a.id) });
+    }
+  }
+  const commands = [];
+  const last = paletteLastGame();
+  if (last && last.name) {
+    commands.push({ section: 'act', title: tf('Continue {name}', { name: last.name }), keys: 'continue resume play ' + last.name, run: () => go('game', last.id) });
+  }
+  if (query) {
+    commands.unshift({
+      section: 'act', title: tf('Search the Catalog for “{q}”', { q: query }), keys: 'search catalog find ' + query,
+      run: () => { S.q = query; go('discover'); },
+    });
+  }
+  commands.push(
+    { section: 'act', title: t('Check for Updates'), keys: 'check updates new versions refresh', run: () => checkAll() },
+    { section: 'act', title: t('Big Picture Mode'), keys: 'big picture tv television mode', run: () => { if (window.enterTV) window.enterTV(); } },
+    { section: 'act', title: t('Add a Source'), keys: 'add source sources registry link list json', run: () => paletteOpenSettings('sources', '#src-url') },
+    { section: 'act', title: t('Discover Catalogs'), keys: 'discover catalogs catalogue registries registry browse search lists', run: () => paletteDiscoverRegistries() },
+    { section: 'act', title: t('Keyboard Shortcuts'), keys: 'keyboard shortcuts keys help', run: () => shortcutsModal() },
+  );
+  const goTo = (title, view, keys) => commands.push({ section: 'go', title, keys, run: () => go(view) });
+  goTo(t('Home'), 'home', 'home start');
+  goTo(t('Catalog'), 'discover', 'catalog catalogue discover search find games recomps');
+  goTo(t('Coming Soon'), 'soon', 'coming soon upcoming');
+  goTo(t('Library'), 'library', 'library installed games mine');
+  goTo(t('Downloads'), 'downloads', 'downloads download queue installing');
+  goTo(t('Screenshots'), 'shots', 'screenshots shots pictures captures');
+  goTo(t('Saves'), 'saves', 'saves save games backed up');
+  goTo(t('Achievements'), 'achievements', 'achievements trophies succés');
+  goTo(t('Settings'), 'settings', 'settings preferences options sources');
+  const show = (c) => !query || sMatch([c.title, c.keys || ''].join(' '), query);
+  return items.concat(commands.filter(show));
+}
+
+function paletteRowHtml(it, i) {
+  const on = i === paletteState.active;
+  const thumb = it.kind === 'game'
+    ? `<span class="pal-thumb">${(typeof catalogArt === 'function' && catalogArt(it.a, 'cover') && typeof pic === 'function' && typeof thumbOf === 'function' ? pic(thumbOf(catalogArt(it.a, 'cover'), 160)) : '') || esc(String(it.title || '?').slice(0, 1).toUpperCase())}</span>`
+    : '';
+  return `<button type="button" class="pal-row${on ? ' on' : ''}" role="option" id="pal-i-${i}" aria-selected="${on}" tabindex="-1" data-pal="${i}">${thumb}<span class="pal-txt"><b>${esc(it.title)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`;
+}
+
+function paletteRender() {
+  const list = $('#palette-list');
+  if (!list) return;
+  const st = paletteState;
+  if (st.active > st.items.length - 1) st.active = Math.max(0, st.items.length - 1);
+  const heads = { games: t('Games'), act: t('Actions'), go: t('Go to') };
+  let html = '', section = null;
+  st.items.forEach((it, i) => {
+    if (it.section !== section) { section = it.section; html += `<div class="pal-head" aria-hidden="true">${esc(heads[section] || '')}</div>`; }
+    html += paletteRowHtml(it, i);
+  });
+  list.innerHTML = html || `<p class="pal-empty">${esc(t('Nothing matches.'))}</p>`;
+  const input = $('#palette-q');
+  if (input) input.setAttribute('aria-activedescendant', st.items.length ? 'pal-i-' + st.active : '');
+  const row = st.items.length ? $('#pal-i-' + st.active, list) : null;
+  if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+}
+
+function palettePaintActive() {
+  const st = paletteState;
+  for (const row of $$('.pal-row')) {
+    const on = Number(row.dataset.pal) === st.active;
+    row.classList.toggle('on', on);
+    row.setAttribute('aria-selected', String(on));
+  }
+  const input = $('#palette-q');
+  if (input) input.setAttribute('aria-activedescendant', st.items.length ? 'pal-i-' + st.active : '');
+  const row = st.items.length ? $('#pal-i-' + st.active) : null;
+  if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+}
+
+function paletteMove(dir) {
+  const n = paletteState.items.length;
+  if (!n) return;
+  paletteState.active = (paletteState.active + dir + n) % n;
+  palettePaintActive();
+}
+
+function closePalette() {
+  const s = $('.palette-scrim');
+  if (s) s.remove();
+}
+
+function paletteRun(i) {
+  const it = paletteState.items[i === undefined ? paletteState.active : i];
+  if (!it) return;
+  closePalette();
+  it.run();
+}
+
+function openPalette() {
+  // The desktop palette only: Big Picture and the phone keep their own roads by pad and touch.
+  if (document.body.classList.contains('tv-on') || document.body.classList.contains('phone-on')) return;
+  if ($('.palette-scrim')) return closePalette();
+  paletteFrom = document.activeElement;
+  paletteState.q = '';
+  paletteState.active = 0;
+  paletteState.items = paletteItems('');
+  const shell = `<div class="pal-in">
+    <div class="pal-bar">${SEARCH}<input id="palette-q" data-x="palette-q" type="search" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="${esc(t('Command Palette'))}" placeholder="${esc(t('Search games or type a command'))}" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">esc</kbd></div>
+    <div class="pal-list" id="palette-list" role="listbox" aria-label="${esc(t('Commands'))}"></div>
+    <div class="pal-foot" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> ${esc(t('To move'))}</span><span><kbd>↵</kbd> ${esc(t('To open'))}</span><span><kbd>esc</kbd> ${esc(t('To close'))}</span></div>
+  </div>`;
+  const s = modal(shell, null, t('Command Palette'));
+  s.classList.add('palette-scrim');
+  const panel = $('.modal', s);
+  if (panel) panel.classList.add('palette-panel');
+  // Whichever road closes it (Esc, the backdrop, a run row), the focus goes back where it
+  // was, or to the page when that place was drawn away underneath.
+  const back = paletteFrom;
+  const restore = () => {
+    obs.disconnect();
+    if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+    else { const m = $('#main'); if (m && typeof m.focus === 'function') m.focus({ preventScroll: true }); }
+  };
+  const obs = new MutationObserver(() => { if (!document.contains(s)) restore(); });
+  obs.observe(document.body, { childList: true, subtree: true });
+  const input = $('#palette-q', s);
+  input.addEventListener('input', () => {
+    paletteState.q = input.value;
+    paletteState.active = 0;
+    paletteState.items = paletteItems(input.value);
+    paletteRender();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); paletteMove(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); paletteMove(-1); }
+    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); paletteRun(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
+  });
+  s.addEventListener('mouseover', (e) => {
+    const row = e.target.closest && e.target.closest('[data-pal]');
+    if (!row) return;
+    paletteState.active = Number(row.dataset.pal);
+    palettePaintActive();
+  });
+  s.addEventListener('click', (e) => {
+    const row = e.target.closest && e.target.closest('[data-pal]');
+    if (!row) return;
+    paletteState.active = Number(row.dataset.pal);
+    paletteRun();
+  });
+  // Tab can land on a row: the arrows belong to the palette from there too, back on the field.
+  s.addEventListener('keydown', (e) => {
+    const row = e.target.closest && e.target.closest('[data-pal]');
+    if (!row || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    e.preventDefault();
+    paletteState.active = Number(row.dataset.pal);
+    input.focus();
+    paletteMove(e.key === 'ArrowDown' ? 1 : -1);
+  });
+  paletteRender();
+  input.focus();
+  if (input.select) input.select();
+}
+window.openPalette = openPalette;
+
 async function loadLibs() {
   try { S.libs = await invoke('libraries'); } catch (e) { S.libs = []; }
   if (S.view === 'settings') render(true);
@@ -9004,6 +9216,7 @@ async function packInstalled(id, name, games, open) {
   const from = (S.packFrom || {})[id] || '';
   if (S.packFrom) delete S.packFrom[id];
   toast(tf('{name} is installed. Its {n} games are in your Library.', { name, n: games.length }));
+  if (from) await saveUi({ pack_from: Object.assign({}, (S.settings.ui || {}).pack_from, { [id]: from }) }, true);
   if (!from || !open || !S.easy.has(id)) return;
   await refreshState();
   // Asked here, not through loadSetup: the game's open page may be loading it already, and that
@@ -13004,6 +13217,7 @@ async function act(el, e) {
     case 'rom-scan': return scanRoms();
     case 'rom-emus': return emuFolders();
     case 'copies': return copiesModal(id);
+    case 'palette': return openPalette();
     case 'tv': return window.enterTV && window.enterTV();
     case 'star': return starModal();
     case 'star-hide': return starHide();
@@ -13111,8 +13325,9 @@ document.addEventListener('change', (e) => {
 function shortcutsModal() {
   const row = (k, n) => `<div class="choice"><span><b>${esc(k)}</b><small>${esc(n)}</small></span></div>`;
   modal(`<h2>${esc(t('Keyboard Shortcuts'))}</h2><div class="choices">
+    ${row('Ctrl+K', t('Command Palette'))}
     ${row('/', t('Search'))}
-    ${row('Ctrl+K, Ctrl+F', t('Search'))}
+    ${row('Ctrl+F', t('Search'))}
     ${row('Esc', t('Close a menu, or clear the search'))}
     ${row('Alt+←', t('Back'))}
     ${row('Ctrl++', t('Bigger text'))}
@@ -13152,7 +13367,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   const typing = e.target.closest && e.target.closest('input, textarea, select');
-  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) { e.preventDefault(); focusSearch(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (typeof openPalette === 'function') openPalette(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); focusSearch(); }
   else if (e.key === '/' && !typing) { e.preventDefault(); focusSearch(); }
   else if (e.key === '?' && !typing) { e.preventDefault(); if (typeof shortcutsModal === 'function') shortcutsModal(); }
   else if (e.key === 'Escape') {

@@ -4174,5 +4174,17 @@
  "{size} selected": "{size} selected",
  "No file selected": "No file selected",
  "Recently Viewed": "Recently Viewed",
- "Continue: {name}": "Continue: {name}"
+ "Continue: {name}": "Continue: {name}",
+ "Command Palette": "Command Palette",
+ "Search games or type a command": "Search games or type a command",
+ "Commands": "Commands",
+ "Actions": "Actions",
+ "Go to": "Go to",
+ "To move": "To move",
+ "To open": "To open",
+ "To close": "To close",
+ "Continue {name}": "Continue {name}",
+ "Search the Catalog for “{q}”": "Search the Catalog for “{q}”",
+ "Add a Source": "Add a Source",
+ "Discover Catalogs": "Discover Catalogs"
 }
