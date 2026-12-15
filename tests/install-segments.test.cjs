@@ -73,6 +73,38 @@ test('a recomp whose job is gone beside its downloading original game reads as f
   assert.deepEqual(pctsOf(segs), [100, 25, 100]);
 });
 
+// The Download chain (opts.chain): the original game downloads first, so its segment comes
+// first and the recomp's is at 0 — not done, as it reads outside a chain.
+test('in a chain, the downloading original game is first and the recomp is at 0, not done', () => {
+  const segs = segContext().installSegments(null, { phase: 'download', done: 1, total: 4 }, { chain: true });
+  assert.deepEqual(keysOf(segs), ['original', 'recomp', 'unpack']);
+  assert.deepEqual(pctsOf(segs), [25, 0, 0]);
+  assert.equal(segs[0].done, false);
+  assert.equal(segs[1].done, false);
+  assert.equal(segs[1].indet, true);
+});
+
+test('in a chain between the copy and the recomp, the original is done and the recomp has not started', () => {
+  const segs = segContext().installSegments(null, null, { chain: true, originalDone: true });
+  assert.deepEqual(keysOf(segs), ['original', 'recomp', 'unpack']);
+  assert.deepEqual(pctsOf(segs), [100, 0, 0]);
+});
+
+test('in a chain, both jobs keep the original first', () => {
+  const segs = segContext().installSegments(
+    { phase: 'download', done: 50, total: 100 },
+    { phase: 'download', done: 100, total: 100 },
+    { chain: true });
+  assert.deepEqual(keysOf(segs), ['original', 'recomp', 'unpack']);
+  assert.deepEqual(pctsOf(segs), [100, 50, 0]);
+});
+
+test('without opts.chain the old order is unchanged, even when a chain is reported done', () => {
+  const segs = segContext().installSegments(null, { phase: 'download', done: 1, total: 4 }, { originalDone: true });
+  assert.deepEqual(keysOf(segs), ['recomp', 'original', 'unpack']);
+  assert.deepEqual(pctsOf(segs), [100, 25, 100]);
+});
+
 test('a paused recomp keeps its downloaded share and is not done', () => {
   const segs = segContext().installSegments({ phase: 'paused', done: 1, total: 4 }, null);
   assert.equal(segs[0].pct, 25);
@@ -115,22 +147,30 @@ test('starting a source game on its own records no link', async () => {
 
 // Even a perfect score on the original game's own name still asks first: the core sends no
 // exact-match flag (100 is a word share, so a subset title scores it too), and a name alone
-// never starts the download.
+// never starts the download. The chooser (downloadGame) is that asking now.
 test('a perfect-score candidate still needs the player to confirm', async () => {
   const hits = [{ id: 'src-1', name: 'X Game', source: 'One', score: 100, field: 'game', query: 'X Game' }];
-  const calls = { ask: 0, started: [] };
+  const calls = { ask: 0, started: [], installs: [] };
   const c = vm.createContext({
     S: { library: {}, jobs: {}, settings: { ui: {} } },
-    t, tf, esc,
+    t, tf, esc, fmtB: String,
+    parentId: (id) => id,
     byId: (id) => (id === 'recomp-1' ? { id: 'recomp-1', name: 'X Recomp' } : null),
-    invoke: async (cmd) => (cmd === 'source_candidates' ? hits : null),
+    invoke: async (cmd) => {
+      if (cmd === 'source_candidates') return hits;
+      if (cmd === 'source_options') return [{ index: 0, sites: 1, recommended: true, hosts: [{ host: 'h.example' }] }];
+      return null;
+    },
     ask: async (title, text, buttons) => { calls.ask++; return buttons[0].v; },
-    startSourceInstall: async (id, recompId) => { calls.started.push([id, recompId]); },
+    startSourceInstall: async (id, recompId) => { calls.started.push([id, recompId]); c.S.jobs[id] = { id, phase: 'prepare' }; },
+    startInstall: async (id) => { calls.installs.push(id); },
+    toast: () => {},
   });
-  vm.runInContext(topFn('sourceCandidates') + '\n' + topFn('offerSourceTwin'), c);
-  assert.equal(await c.offerSourceTwin('recomp-1'), true);
+  vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
+  await c.downloadGame('recomp-1');
   assert.equal(calls.ask, 1);
   assert.deepEqual(calls.started, [['src-1', 'recomp-1']]);
+  assert.deepEqual(calls.installs, []);
 });
 
 // The desktop rendering: progress() draws the segmented track (desktop .seg classes, a
@@ -139,7 +179,7 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
 function progContext(S) {
   const c = vm.createContext({ S, t, tf, esc, fmtB: String });
   const code = topConst('pct') + topConst('srcTwinId') + topConst('segJobOf') + topConst('segAnchorOf')
-    + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segSpeakId')
+    + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segChainOpts') + topFn('segSpeakId')
     + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress');
   vm.runInContext(code, c);
   return c;
@@ -174,6 +214,29 @@ test('a recomp with no original game gets its download and unpacking segments on
   assert.match(html, /data-seg="recomp"/);
   assert.match(html, /data-seg="unpack"/);
   assert.doesNotMatch(html, /data-seg="original"/);
+});
+
+test('in a chain, progress for the recomp (no job yet) shows Original first, its share speaking', () => {
+  const S = {
+    jobs: { 'src-1': { id: 'src-1', phase: 'download', done: 25, total: 100 } },
+    paused: {},
+    twinOf: { 'src-1': 'recomp-1' },
+    twinChain: { 'recomp-1': { sourceId: 'src-1' } },
+  };
+  const html = progContext(S).progress('recomp-1');
+  assert.match(html, /aria-label="Original Game 25% · Recomp 0% · Unpack & Set Up 0%"/);
+  assert.match(html, /<span class="seg[^"]*" style="[^"]*"><i data-seg="original" style="width:25%"><\/i><\/span><span class="seg indet" style="[^"]*"><i data-seg="recomp" style="width:0%"><\/i>/);
+});
+
+test('after the chain hands over, the recomp download keeps Original done first (copy in, recomp not yet)', () => {
+  const S = {
+    jobs: { 'recomp-1': { id: 'recomp-1', phase: 'download', done: 50, total: 100 } },
+    paused: {},
+    twinOf: { 'src-1': 'recomp-1' },
+    library: { 'src-1': { tag: 'x' } },
+  };
+  const html = progContext(S).progress('recomp-1');
+  assert.match(html, /aria-label="Original Game 100% · Recomp 50% · Unpack & Set Up 0%"/);
 });
 
 test('with no job at all, progress keeps the single busy track', () => {
@@ -221,7 +284,7 @@ function paintContext(fillKeys) {
     },
   });
   const code = topConst('pct') + topConst('srcTwinId') + topConst('segJobOf') + topConst('segAnchorOf')
-    + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segSpeakId')
+    + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segChainOpts') + topFn('segSpeakId')
     + topFn('segWord') + topFn('segInnerHTML') + topFn('paintProgress');
   vm.runInContext(code, c);
   return { c, S, fills, wraps, tr, labels };
@@ -238,6 +301,16 @@ test('a tick for the original game moves its segment fill on the recomp-anchored
   assert.equal(tr.classes.has('busy'), false);
   assert.equal(labels[0].textContent, '50 of 100');
   assert.equal(tr.innerHTML, 'old');
+});
+
+test('in a chain, a tick for the original game paints the original-first track', () => {
+  const { c, S, fills, tr } = paintContext(['original', 'recomp', 'unpack']);
+  S.twinChain = { 'recomp-1': { sourceId: 'src-1' } };
+  delete S.jobs['recomp-1'];
+  c.paintProgress('src-1');
+  assert.equal(fills.original.style.width, '25%');
+  assert.equal(fills.recomp.style.width, '0%');
+  assert.equal(tr.attrs['aria-label'], 'Original Game 25% · Recomp 0% · Unpack & Set Up 0%');
 });
 
 test('a tick that brings the original game in rebuilds the track with its segment', () => {

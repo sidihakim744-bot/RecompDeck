@@ -134,7 +134,7 @@ function desktopPage(hist, library, more = {}) {
     updateBuildDue: (id) => (more.due || []).includes(id),
   });
   const consts = ['INFO_I', 'BUILT_I', 'BUILT_TIP', 'OPEN_I', 'CHEV_D', 'XS', 'when', 'clockOf', 'canPause', 'srcTwinId', 'segJobOf', 'segAnchorOf'].map(topConst).join('\n');
-  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segSpeakId') + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
+  const code = consts + topFn('latestPerGame') + topFn('dayOf') + topFn('withNewVer') + topFn('didWhat') + topFn('unpackStep') + topFn('progLabel') + topFn('installSegments') + topFn('segChainOpts') + topFn('segSpeakId') + topFn('segWord') + topFn('segInnerHTML') + topFn('segTrackHTML') + topFn('progress') + topFn('buildsNow') + topFn('dlTitle') + topFn('dlFreeLine') + topFn('checkedAgo') + topFn('checkAllState') + topBlock('CHECK_ALL_P') + topConst('checkAllIcon') + topFn('checkAllBtn') + topFn('pageDownloads');
   vm.runInContext(code, c);
   return c.pageDownloads();
 }
@@ -341,6 +341,14 @@ test('when the recomp job is gone, the grouped row stays anchored on it and its 
   assert.doesNotMatch(html, /data-act="cancel" data-id="lostodyssey"/);
 });
 
+test('in a Download chain, the grouped row is anchored on the recomp with the original segment first', () => {
+  const html = desktopPage([], {}, { jobs: { srcgame: TWIN_JOBS.srcgame }, twinOf: { srcgame: 'lostodyssey' }, twinChain: { lostodyssey: { sourceId: 'srcgame' } } });
+  assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
+  // This harness stubs pct() to 0; the shares themselves are asserted in install-segments.
+  assert.match(html, /aria-label="Original Game 0% · Recomp 0% · Unpack & Set Up 0%"/);
+  assert.doesNotMatch(html, /aria-label="Recomp 100%/);
+});
+
 test('a paused recomp beside its moving original game keeps Resume on the grouped row', () => {
   const html = desktopPage([], {}, { jobs: { srcgame: TWIN_JOBS.srcgame }, paused: { lostodyssey: { phase: 'paused', done: 50, total: 100 } }, twinOf: { srcgame: 'lostodyssey' } });
   assert.equal(html.match(/<div class="dl-row dl-moving">/g).length, 1);
@@ -489,8 +497,12 @@ function dlQueueContext(jobs) {
   const c = vm.createContext({
     S: { jobs, paused: {}, dlQ: [], updQ: [], dlPauseAll: false, library: {}, building: null, buildQ: [], pumping: false, updStarting: new Set(), afterUpd: new Set() },
     parentId: (id) => id, render: () => {}, window: {},
+    t: (s) => s, tf: (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]),
+    byId: (id) => ({ id, name: 'Chain Recomp' }),
   });
-  const code = topConst('buildsAfterUpdate') + ['dlMoving', 'holdDl', 'startDl', 'pumpDlQ', 'moveDlWait', 'updateChainBusy', 'cancelDownload'].map((n) => topFn(n)).join('\n');
+  c.toasts = [];
+  c.toast = (text, bad) => { c.toasts.push({ text, bad }); };
+  const code = topConst('buildsAfterUpdate') + ['dlMoving', 'holdDl', 'startDl', 'pumpDlQ', 'moveDlWait', 'updateChainBusy', 'cancelDownload', 'twinChainRecomp', 'abortTwinChain'].map((n) => topFn(n)).join('\n');
   vm.runInContext(code, c);
   c.started = [];
   c.runOf = (id) => () => { c.started.push(id); c.S.jobs[id] = { id, phase: 'prepare' }; };
@@ -533,6 +545,17 @@ test('moving an update held for a build swaps it in its own line', () => {
   c.S.jobs.c = { id: 'c', phase: 'queued', held: true };
   c.moveDlWait('c', -1);
   assert.deepEqual([...c.S.updQ], ['c', 'b']);
+});
+
+test('cancelling a held chain copy takes it out of the line and ends the chain with a toast', () => {
+  const c = dlQueueContext({ a: { id: 'a', phase: 'download' } });
+  c.S.twinChain = { recomp: { sourceId: 'b' } };
+  c.startDl('b', c.runOf('b'));
+  c.cancelDownload('b');
+  assert.deepEqual(c.heldIds(), []);
+  assert.equal(c.S.twinChain.recomp, undefined);
+  assert.match(c.toasts[0].text, /original game download was cancelled.*was not installed/);
+  assert.deepEqual([...c.started], []);
 });
 
 test('cancelling a held install takes it out of the line without starting the next one early', () => {
