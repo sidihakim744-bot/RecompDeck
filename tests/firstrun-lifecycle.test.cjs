@@ -19,7 +19,7 @@ function fixture() {
       createElement: () => ({ setAttribute() {}, addEventListener() {}, classList: { add() {} }, remove() { this.removed = true; } }),
     },
     window: { __TAURI__: { window: { getCurrentWindow: () => ({ setFullscreen() {} }) } } },
-    onClick() {}, onKey() {}, draw() {}, render: () => renders.push(classes.has('first-run')),
+    onClick() {}, onKey() {}, onChange() {}, onInput() {}, draw() {}, render: () => renders.push(classes.has('first-run')),
     save: () => new Promise(resolve => { completeSave = resolve; }),
     setTimeout: fn => timers.push(fn),
   });
