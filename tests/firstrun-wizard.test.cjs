@@ -242,11 +242,31 @@ test('storage without a backend answer still offers the library and goes on', as
 test('import calls the existing add-by-url for ticked sources only', async () => {
   const w = world({ step: 'sources' });
   await w.open();
-  await w.change('src-check', '', { checked: true, data: { url: 'https://hydra.example/list.json' } });
-  await w.change('src-check', '', { checked: true, data: { url: 'https://asc.example/picks.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://asc.example/picks.json' } });
   await w.click('src-import');
   assert.deepEqual(w.calls.addSource, ['https://hydra.example/list.json', 'https://asc.example/picks.json']);
   assert.match(w.html(), /2 sources imported/);
+});
+
+test('a ticked source checkbox carries its url as data-srcurl, never as an external link', async () => {
+  const w = world({ step: 'sources' });
+  await w.open();
+  assert.match(w.html(), /data-o="src-check" data-srcurl="https:\/\/hydra\.example\/list\.json"/, 'the checkbox carries the source url as data-srcurl');
+  assert.doesNotMatch(w.html(), /data-o="src-check" data-url=/, 'the checkbox is not an external link');
+  assert.doesNotMatch(w.html(), /data-url=/, 'no element on the sources step is an external link');
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
+  // Ticking only selects: no external link opened, nothing imported yet.
+  assert.equal(w.count('open_url'), 0);
+  assert.deepEqual(w.calls.addSource, []);
+  await w.click('src-import');
+  assert.deepEqual(w.calls.addSource, ['https://hydra.example/list.json']);
+  assert.equal(w.count('open_url'), 0);
+});
+
+test('the global external-link handler excludes form controls and first-run controls', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8');
+  assert.match(app, /closest\('\[data-url\]:not\(\[data-act\]\):not\(input\):not\(select\):not\(textarea\):not\(\[data-o\]\)'\)/, 'form controls and first-run controls are not external links');
 });
 
 test('importing with nothing ticked calls nothing', async () => {
@@ -259,8 +279,8 @@ test('importing with nothing ticked calls nothing', async () => {
 test('one failed source does not stop the others, and the summary says so', async () => {
   const w = world({ step: 'sources', failUrls: ['https://hydra.example/list.json'] });
   await w.open();
-  await w.change('src-check', '', { checked: true, data: { url: 'https://hydra.example/list.json' } });
-  await w.change('src-check', '', { checked: true, data: { url: 'https://broken.example/list.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://broken.example/list.json' } });
   await w.click('src-import');
   assert.deepEqual(w.calls.addSource, ['https://hydra.example/list.json', 'https://broken.example/list.json']);
   assert.match(w.html(), /1 source imported/);
@@ -329,7 +349,7 @@ test('the review reads back the choices made, jumps to their steps, and finishes
   await w.click('next'); // choices
   await w.change('dl-limit', '5');
   await w.click('next'); // sources
-  await w.change('src-check', '', { checked: true, data: { url: 'https://hydra.example/list.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
   await w.click('src-import');
   await w.click('next'); // env (detection loads)
   await w.click('next'); // data

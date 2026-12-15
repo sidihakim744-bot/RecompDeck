@@ -271,7 +271,9 @@
           const checked = added || O.srcSel.has(url);
           const meta = [s && s.format ? String(s.format) : '', s && s.entries != null ? tf('{n} games', { n: s.entries }) : ''].filter(Boolean).join(' · ');
           const tag = added ? `<em class="tag">${esc(t('Already added'))}</em>` : s && s.compatible ? `<em class="tag ok">${esc(t('Compatible'))}</em>` : `<em class="tag">${esc(t('Not compatible'))}</em>`;
-          return `<label class="oob-src-row"><input type="checkbox" data-o="src-check" data-url="${esc(url)}"${checked ? ' checked' : ''}${usable && !added ? '' : ' disabled'}><span class="oob-src-k"><b>${esc((s && s.name) || srcHost(url))}</b><span class="oob-path" title="${esc(url)}">${esc(url ? srcHost(url) : '')}</span>${meta ? `<span class="oob-meta">${esc(meta)}</span>` : ''}${s && s.note ? `<span class="oob-meta">${esc(s.note)}</span>` : ''}</span>${tag}</label>`;
+          // The url rides in data-srcurl, not data-url: the global click handler opens
+          // data-url in the browser, which would steal the tick from the checkbox.
+          return `<label class="oob-src-row"><input type="checkbox" data-o="src-check" data-srcurl="${esc(url)}"${checked ? ' checked' : ''}${usable && !added ? '' : ' disabled'}><span class="oob-src-k"><b>${esc((s && s.name) || srcHost(url))}</b><span class="oob-path" title="${esc(url)}">${esc(url ? srcHost(url) : '')}</span>${meta ? `<span class="oob-meta">${esc(meta)}</span>` : ''}${s && s.note ? `<span class="oob-meta">${esc(s.note)}</span>` : ''}</span>${tag}</label>`;
         };
         const appBox = (a) => (a ? `<div class="oob-appsub"><h3>${esc(a.name || a.id || '')}</h3>${(a.config_paths || []).map((p) => `<span class="oob-path" title="${esc(p)}">${esc(p)}</span>`).join('')}</div>${(a.sources || []).map(srcRow).join('')}` : '');
         const summary = O.srcResult ? `<p class="oob-status">${esc([tn(O.srcResult.imported.length, '1 source imported', '{n} sources imported'), tn(O.srcResult.skipped.length, '1 source skipped', '{n} sources skipped'), tn(O.srcResult.failed.length, '1 source failed', '{n} sources failed')].join(' · '))}</p>` : '';
@@ -596,7 +598,7 @@
       return;
     }
     if (k === 'src-check') {
-      const url = el.dataset.url || '';
+      const url = el.dataset.srcurl || '';
       if (!url) return;
       if (el.checked) O.srcSel.add(url); else O.srcSel.delete(url);
       const btn = $o('[data-o="src-import"]');

@@ -12050,7 +12050,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest && e.target.closest('#phone')) return;
   if (!e.target.closest('.menu')) closeMenu();
   if (!e.target.closest('.ds-more-w') && !e.target.closest('.dropmenu') && $('#dstick .ds-panel:not([hidden])')) stickPanel(false);
-  const link = e.target.closest('[data-url]:not([data-act])');
+  // Form controls and first-run (data-o) controls carry urls of their own; they are not external links.
+  const link = e.target.closest('[data-url]:not([data-act]):not(input):not(select):not(textarea):not([data-o])');
   if (link) { e.preventDefault(); invoke('open_url', { url: link.dataset.url }).catch(fail); return; }
   const g = e.target.closest('[data-go]');
   if (g) { e.preventDefault(); if (['home', 'discover', 'soon', 'library', 'achievements', 'downloads', 'shots', 'saves', 'settings'].includes(g.dataset.go) || g.dataset.go.startsWith('plug:')) { if (g.closest('.side')) { if (g.dataset.go === 'discover') S.find.genre = ''; if (g.dataset.go === 'shots') S.shotsGame = ''; } go(g.dataset.go); } return; }
