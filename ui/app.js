@@ -36,7 +36,7 @@ const S = {
   // settingsMissing: the settings haven't come in from the core yet, so they're changed here but never
   // written back (a half-empty copy would be refused, or lose the real ones).
   library: {}, arts: {}, settings: {}, settingsMissing: true, running: new Set(), uninstalling: new Set(), setupJobs: {}, jobs: {}, recent: [], roms: [], owned: {}, steam: false, pc: null, libs: [], shots: {},
-  cat: null, offline: false, updates: {}, rels: {}, builds: {}, reports: {}, runCounts: {}, info: {}, mods: {}, modList: {}, news: null, modQ: '', setup: {}, looks: {}, gb: {}, modSrc: {}, easy: new Set(), easyAll: new Set(), sup: {}, shelf: {}, slide: 0, lq: '',
+  cat: null, offline: false, twinsMap: null, updates: {}, rels: {}, builds: {}, reports: {}, runCounts: {}, info: {}, mods: {}, modList: {}, news: null, modQ: '', setup: {}, looks: {}, gb: {}, modSrc: {}, easy: new Set(), easyAll: new Set(), sup: {}, shelf: {}, slide: 0, lq: '',
   view: 'home', arg: null, back: [], q: '', dev: {}, setTab: 'general', endedOpen: false,
   find: { genre: '', origin: '', source: '', sort: 'popular', mine: true, great: false, easy: false, hideEnded: false },
   lib: { sel: null, filter: 'all', sort: 'played' },
@@ -7315,6 +7315,9 @@ async function catalogLoad(force, asked, waitMs, retryMs) {
     // A list that arrived ends the asking-on-our-own; one that came back empty keeps it going.
     if (!catalogIsEmpty()) catalogRetriesStop();
     else catalogRetrySoon(waitMs, retryMs);
+    // The covers' source badges follow the list: ask for the twins map now that the
+    // catalogue is in (the ask itself keeps quiet when the sources haven't changed).
+    if (typeof refreshTwinsMap === 'function') refreshTwinsMap();
   } catch (e) {
     // No list on disk and the site can't be reached: the Library still works, and the "Offline"
     // mark says why Discover is empty. No popup.
@@ -8754,11 +8757,38 @@ async function sourceBrowser(url) {
 // player knows it's there before going for a copy. Asked once per recomp and kept until the
 // sources change, so redraws don't ask the core again.
 const SRC_TWIN = { rev: 0, sig: '', map: {}, asked: {} };
+// Every recomp with a compatible copy in the sources, in one answer for the covers'
+// badges (S.twinsMap): asked once the catalogue list is in and whenever the sources
+// change, keyed to the same source_list signature SRC_TWIN uses, so an unchanged
+// answer costs one cheap list read and never redraws the page. A failed ask leaves
+// S.twinsMap null (no badge anywhere) and stays quiet, like the other degraded states.
+let twinsSig = '', twinsAsk = null;
+async function refreshTwinsMap() {
+  if (twinsAsk) return twinsAsk;
+  twinsAsk = (async () => {
+    try {
+      const list = await invoke('source_list').catch(() => null);
+      if (!list) return;
+      const sig = JSON.stringify(list || []);
+      if (sig === twinsSig) return;
+      const map = await invoke('source_twins');
+      if (!map || typeof map !== 'object' || Array.isArray(map)) { S.twinsMap = null; twinsSig = ''; return; }
+      twinsSig = sig;
+      SRC_TWIN.sig = sig;
+      if (JSON.stringify(map) === JSON.stringify(S.twinsMap)) return;
+      S.twinsMap = map;
+      render(true);
+      if (window.tvRefresh) window.tvRefresh();
+    } catch (e) { S.twinsMap = null; twinsSig = ''; }
+    finally { twinsAsk = null; }
+  })();
+  return twinsAsk;
+}
 // The copies a source search already found for this recomp (SRC_TWIN.map, filled by
 // paintSrcBadge), or [] when none was found or none was asked for yet: the game's page
 // button and Big Picture's follow this, so both know the same answer.
 const srcTwinsKnown = (id) => typeof SRC_TWIN === 'undefined' ? [] : (SRC_TWIN.map[id] || SRC_TWIN.map[parentId(id)] || []);
-const srcTwinReset = () => { SRC_TWIN.rev++; SRC_TWIN.sig = ''; SRC_TWIN.map = {}; SRC_TWIN.asked = {}; };
+const srcTwinReset = () => { SRC_TWIN.rev++; SRC_TWIN.sig = ''; SRC_TWIN.map = {}; SRC_TWIN.asked = {}; twinsSig = ''; refreshTwinsMap(); };
 // A downloaded original game's own page: the core recorded which recomp its copy is for when it
 // finished installing (match_* on its Installed entry). Said as the core recorded it: a checked
 // copy, or a name to confirm. The button runs the same set-up flow as a fresh download
