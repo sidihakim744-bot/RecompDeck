@@ -77,10 +77,10 @@ function firstSteps(S) {
   return new Function('S', `${stepsArray}\n${stepsLine}\nreturn steps;`)(S);
 }
 
-test('signed out, first run has no account or cloud step and goes data to done', () => {
+test('signed out, first run has no account or cloud step and goes sources to done', () => {
   const steps = firstSteps({ account: { signedIn: false } })();
   assert.doesNotMatch(steps.join(','), /account|cloud/);
-  assert.equal(steps[steps.indexOf('data') + 1], 'done');
+  assert.equal(steps[steps.indexOf('sources') + 1], 'done');
 });
 
 test('signed in, first run keeps the account step before cloud', () => {

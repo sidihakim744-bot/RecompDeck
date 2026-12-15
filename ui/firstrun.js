@@ -3,13 +3,16 @@
 // or controller.
 (() => {
   'use strict';
-  const STEPS = ['lang', 'welcome', 'play', 'games', 'library', 'appearance', 'choices', 'sources', 'env', 'data', 'account', 'cloud', 'done'];
+  // Seven screens do the whole setup: how-you-play rides on welcome, and appearance,
+  // preferences and the data switches share one screen. The environment is read back
+  // in the review; its settings stay in Settings.
+  const STEPS = ['lang', 'welcome', 'games', 'library', 'appearance', 'sources', 'account', 'cloud', 'done'];
   // Cloud saves for every game is only a question once they're signed in, and no account (hence no
   // sign-in) is offered to a player who isn't: both steps are for a session that already exists.
   const steps = () => STEPS.filter((k) => !['account', 'cloud'].includes(k) || (S.account && S.account.signedIn));
-  // Detected on this PC for the storage, sources and environment steps: undefined until asked,
+  // Detected on this PC for the storage and sources steps and the review's environment line: undefined until asked,
   // null while asking, 'error' when the core has no answer (the step then says so and goes on).
-  const O = { el: null, step: 0, scanning: false, scanned: false, dir: 1, storageInfo: undefined, storageDefaults: {}, srcData: undefined, srcSel: new Set(), srcImported: [], srcResult: null, runtime: undefined, importing: false, initialLibrary: '' };
+  const O = { el: null, step: 0, scanning: false, scanned: false, dir: 1, storageInfo: undefined, storageDefaults: {}, srcData: undefined, srcSel: new Set(), srcImported: [], srcResult: null, srcProgress: null, runtime: undefined, importing: false, initialLibrary: '' };
   const LOGO = '<svg viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="oobg" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F0C868"/><stop offset="1" stop-color="#D8A63A"/></linearGradient></defs><g stroke-linecap="round" stroke-linejoin="round"><path d="M223.8 93.1A102 102 0 1 1 162.9 32.2" fill="none" stroke="url(#oobg)" stroke-width="16"/><path fill="url(#oobg)" d="M191.1 42.4 161.9 11.6 148.9 47.3Z"/><path d="M84 96V160M53 128H115" fill="none" stroke="url(#oobg)" stroke-width="20"/></g><g fill="url(#oobg)"><circle cx="171" cy="101" r="11"/><circle cx="196" cy="128" r="11"/><circle cx="171" cy="155" r="11"/><circle cx="146" cy="128" r="11"/></g></svg>';
   const ICON = {
     desk: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
@@ -47,14 +50,16 @@
     O.el.addEventListener('input', onInput);
     // A fresh run: detections are asked again, and what was imported last time is another session's.
     O.storageInfo = undefined; O.srcData = undefined; O.runtime = undefined;
-    O.srcSel = new Set(); O.srcImported = []; O.srcResult = null; O.importing = false;
+    O.srcSel = new Set(); O.srcImported = []; O.srcResult = null; O.srcProgress = null; O.importing = false;
     O.initialLibrary = S.settings.library_dir || '';
     O.step = 0;
     // Interrupted last time: the step that was reached is remembered in the ui settings (see go),
     // the same place every other choice in setup is kept. Finishing clears it (see finish).
     const savedStep = (S.settings.ui || {}).oob_step;
-    if (savedStep) {
-      const at = steps().indexOf(savedStep);
+    // A save written by an older wizard resumes on the screen that now holds those choices.
+    const resumed = { play: 'welcome', choices: 'appearance', data: 'appearance', env: 'done' }[savedStep] || savedStep;
+    if (resumed) {
+      const at = steps().indexOf(resumed);
       if (at > 0) O.step = at;
     }
     // A Steam Deck is mostly played with its controls: Big Picture mode is the way it starts.
@@ -115,7 +120,7 @@
     if (!force && O.runtime !== undefined) return;
     O.runtime = null;
     try { O.runtime = await invoke('setup_runtime_detect'); } catch (e) { O.runtime = 'error'; }
-    if (O.el && steps()[O.step] === 'env') draw();
+    if (O.el && steps()[O.step] === 'done') draw();
   }
   // The source links the launcher already has, as Settings lists them: from the ui copy the
   // add-source flow keeps in step, and from the list it read off disk when one was read.
@@ -132,9 +137,6 @@
     return typeof window !== 'undefined' && typeof window.addSourceByUrl === 'function' ? window.addSourceByUrl : null;
   };
   const srcHost = (url) => { try { return new URL(url).host || url; } catch (e) { return url; } };
-  // The system's own way to get Wine, shown as text to copy: the launcher never runs a package
-  // manager. One line per family of distributions, labelled, so the wrong one is never implied.
-  const WINE_CMDS = [['Debian / Ubuntu', 'sudo apt install wine'], ['Fedora', 'sudo dnf install wine'], ['Arch', 'sudo pacman -S wine']];
   // The storage rows: a key the core reports, the words Settings use for it where there are any.
   const storageLabel = (k) => ({ library: t('Recomp Library'), downloads: t('Downloads'), temp: t('Temporary'), cache: t('Cache'), backups: t('Backups') })[k] || k;
   // The folder a row shows: the choice made here for folders the launcher has no setting of its
@@ -167,16 +169,15 @@
         return `<div class="oob-logo">${LOGO}</div><h1>${esc(t('Choose your language'))}</h1>
           <div class="oob-langs" role="radiogroup" aria-label="${esc(t('Language'))}"><button type="button" role="radio" aria-checked="${chosen === 'auto'}" class="oob-lang auto" data-o="lang" data-c="auto"><span>${esc(S.os === 'windows' ? t('Same as Windows') : t('Same as your computer'))}</span><small>${esc(sys ? sys[1] : 'English (US)')}</small></button>${LANGS.map(([c, n]) => `<button type="button" role="radio" aria-checked="${c === chosen}" class="oob-lang" data-o="lang" data-c="${c}" lang="${c}">${esc(n)}</button>`).join('')}</div>`;
       }
-      case 'welcome':
+      case 'welcome': {
+        const tv = !!S.settings.start_in_tv;
         return `<div class="oob-logo big">${LOGO}</div><h1>${esc(t('Welcome to RecompDeck'))}</h1><p class="oob-lead">${esc(t('Your own games, rebuilt for PC. A minute of setup and you\'re in.'))}</p>
           <div class="oob-three">
             <div class="oob-card">${ICON.find}<b>${esc(t('Finds your games'))}</b><span>${esc(t('Point it at your game backups and it spots the ones with recomps.'))}</span></div>
             <div class="oob-card">${ICON.disc}<b>${esc(t('Sets them up from your copy'))}</b><span>${esc(t('Your disc image or ROM is checked once. After that, you just press Play.'))}</span></div>
             <div class="oob-card">${ICON.look}<b>${esc(t('Your way'))}</b><span>${esc(t('Settings, shaders and mods for every game, at a desk or on a TV.'))}</span></div>
-          </div>`;
-      case 'play': {
-        const tv = !!S.settings.start_in_tv;
-        return `<h1>${esc(t('How will you play?'))}</h1><p class="oob-lead">${esc(t('You can switch any time.'))}</p>
+          </div>
+          <h2 class="oob-sub">${esc(t('How will you play?'))}</h2><p class="oob-lead">${esc(t('You can switch any time.'))}</p>
           <div class="oob-two" role="radiogroup" aria-label="${esc(t('How will you play?'))}">
             <button type="button" role="radio" aria-checked="${!tv}" class="oob-pick" data-o="play" data-v="desk">${ICON.desk}<b>${esc(t('At a desk'))}</b><span>${esc(t('A window, with a mouse and keyboard. Hold Menu on a controller to switch to Big Picture mode.'))}</span></button>
             <button type="button" role="radio" aria-checked="${tv}" class="oob-pick" data-o="play" data-v="tv">${ICON.tv}<b>${esc(t('On a TV'))}</b><span>${esc(t('Full screen and made for a controller. It opens this way every time.'))}</span></button>
@@ -224,26 +225,22 @@
         const theme = ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark';
         const accent = /^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B';
         const seg = (act, opts, cur) => `<div class="seg oob-seg" role="radiogroup">${opts.map(([k, n, v]) => `<button type="button" role="radio" aria-checked="${cur === k}" data-o="${act}" data-k="${v !== undefined ? v : k}">${esc(n)}</button>`).join('')}</div>`;
-        // The same three rows as Settings → Appearance, writing the same ui keys it writes:
-        // theme/oled, accent, radius — and painted at once by the same paintTheme Settings calls.
-        return `<h1>${esc(t('Appearance'))}</h1><p class="oob-lead">${esc(t('Changes apply right away.'))}</p>
-          <div class="oob-box rows">
-            <div class="oob-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div>${seg('theme', [['dark', t('Dark')], ['oled', t('OLED')], ['light', lightLabel()]], theme)}</div>
-            <div class="oob-row"><div class="k"><b>${esc(t('Accent colour'))}</b><span>${esc(t('The one thing to do, links and highlights. Empty: the theme\'s own.'))}</span></div><span class="acts oob-acts"><input type="color" class="src-color oob-accent" data-o="accent" value="${esc(accent)}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-o="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-o="accent-reset">${esc(t('Default'))}</button></span></div>
-            <div class="oob-row"><div class="k"><b>${esc(t('Corner roundness'))}</b><span>${esc(t('How round buttons, cards and panels are.'))}</span></div>${seg('radius', [[4, t('Sharp'), 4], [8, t('Normal'), 8], [12, t('Round'), 12]], Number(ui.radius) || 12)}</div>
-          </div><p class="oob-free">${esc(t('All of these are in Settings later.'))}</p>`;
-      }
-      case 'choices': {
-        // The choices step, grown into Preferences: the same switches it always had, plus the
-        // language, Big Picture, starting with the PC and the speed limit — each writing the
-        // same key Settings writes (see the handlers in onClick/onChange below).
-        const ui = S.settings.ui || {};
         const langOpts = [['auto', tf('Same as your computer ({lang})', { lang: (typeof LANGS !== 'undefined' && (LANGS.find((x) => x[0] === systemLang()) || ['', 'English (US)']))[1] })]].concat(typeof LANGS !== 'undefined' ? LANGS : []).map(([c, n]) => `<option value="${c}"${(ui.lang || 'auto') === c ? ' selected' : ''}>${esc(n)}</option>`).join('');
         const dlLimits = typeof DL_LIMITS !== 'undefined' && DL_LIMITS.length ? DL_LIMITS : [0, 1, 2, 5, 10, 25, 50];
         const dlOpts = dlLimits.map((n) => `<option value="${n}"${Number(ui.dl_limit || 0) === n ? ' selected' : ''}>${esc(n ? tf('{n} MB/s', { n }) : t('No Limit'))}</option>`).join('');
         const swOn = (k, on, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
         const loginNote = typeof startAtLoginNote === 'function' ? startAtLoginNote() : '';
-        return `<h1>${esc(t('Preferences'))}</h1><p class="oob-lead">${esc(t('All of these are in Settings later.'))}</p>
+        // Off unless the player turns them on.
+        const sw2 = (k, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings[k]}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
+        // Appearance, preferences and the data switches on one screen, each section writing
+        // the same keys Settings writes (the handlers below are unchanged).
+        return `<h1>${esc(t('Appearance'))}</h1><p class="oob-lead">${esc(t('Changes apply right away.'))}</p>
+          <div class="oob-box rows">
+            <div class="oob-row"><div class="k"><b>${esc(t('Theme'))}</b><span>${esc(t('Dark, black for OLED screens, or light.'))}</span></div>${seg('theme', [['dark', t('Dark')], ['oled', t('OLED')], ['light', lightLabel()]], theme)}</div>
+            <div class="oob-row"><div class="k"><b>${esc(t('Accent colour'))}</b><span>${esc(t('The one thing to do, links and highlights. Empty: the theme\'s own.'))}</span></div><span class="acts oob-acts"><input type="color" class="src-color oob-accent" data-o="accent" value="${esc(accent)}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-o="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-o="accent-reset">${esc(t('Default'))}</button></span></div>
+            <div class="oob-row"><div class="k"><b>${esc(t('Corner roundness'))}</b><span>${esc(t('How round buttons, cards and panels are.'))}</span></div>${seg('radius', [[4, t('Sharp'), 4], [8, t('Normal'), 8], [12, t('Round'), 12]], Number(ui.radius) || 12)}</div>
+          </div>
+          <h2 class="oob-sub">${esc(t('Preferences'))}</h2>
           <div class="oob-box rows">
             <div class="oob-row"><div class="k"><b>${esc(t('Language'))}</b><span>${esc(t('The launcher and its quick menu over your games.'))}</span></div><select class="sel oob-sel" data-o="pref-lang" aria-label="${esc(t('Language'))}">${langOpts}</select></div>
             ${sw('check_updates', t('Look for updates'), t('Checks for new versions of your games when the launcher opens.'))}
@@ -253,7 +250,12 @@
             ${swOn('start_in_tv', S.settings.start_in_tv, t('Start in Big Picture mode'), t('Opens full screen, ready for a controller. Good for a TV or a handheld.'))}
             ${S.canStartAtLogin ? swOn('start_at_login', S.settings.start_at_login, t('Start with your PC'), loginNote) : ''}
             <div class="oob-row"><div class="k"><b>${esc(t('Speed Limit'))}</b><span>${esc(t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'))}</span></div><select class="sel oob-sel" data-o="dl-limit" aria-label="${esc(t('Speed Limit'))}">${dlOpts}</select></div>
-          </div>`;
+          </div>
+          <h2 class="oob-sub">${esc(t('Help Improve RecompDeck?'))}</h2><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
+          <div class="oob-box rows">
+            ${sw2('share_usage', t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. No names, no files.'))}
+            ${sw2('share_stats', t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'))}
+          </div><p class="oob-free"><a href="#" data-o="what">${esc(t('What\'s sent'))}</a></p><p class="oob-free">${esc(t('All of these are in Settings later.'))}</p>`;
       }
       case 'sources': {
         if (O.srcData === undefined) loadSources();
@@ -278,37 +280,13 @@
         const appBox = (a) => (a ? `<div class="oob-appsub"><h3>${esc(a.name || a.id || '')}</h3>${(a.config_paths || []).map((p) => `<span class="oob-path" title="${esc(p)}">${esc(p)}</span>`).join('')}</div>${(a.sources || []).map(srcRow).join('')}` : '');
         const summary = O.srcResult ? `<p class="oob-status">${esc([tn(O.srcResult.imported.length, '1 source imported', '{n} sources imported'), tn(O.srcResult.skipped.length, '1 source skipped', '{n} sources skipped'), tn(O.srcResult.failed.length, '1 source failed', '{n} sources failed')].join(' · '))}</p>` : '';
         const nonePicked = !O.srcSel.size;
+        // While importing, a modal window shows how far the import has got, source by
+        // source; O.srcProgress advances in the src-import handler below.
+        const sp = O.srcProgress;
+        const pct = sp && sp.total ? Math.round((sp.done / sp.total) * 100) : 0;
+        const modal = O.importing && sp ? `<div class="oob-modal" role="dialog" aria-modal="true" aria-label="${esc(t('Download sources'))}"><div class="oob-modal-card"><h2>${esc(t('Download sources'))}</h2>${sp.url ? `<p class="oob-path" title="${esc(sp.url)}">${esc(srcHost(sp.url))}</p>` : ''}<div class="oob-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${sp.total}" aria-valuenow="${sp.done}" aria-label="${esc(tf('{n} of {total}', { n: sp.done, total: sp.total }))}"><i style="width:${pct}%"></i></div><p class="oob-status">${esc(tf('{n} of {total}', { n: sp.done, total: sp.total }))} · ${pct}%</p></div></div>` : '';
         return `${head}<div class="oob-box rows">${apps.map(appBox).join('')}</div>${summary}
-          <button type="button" class="btn main" data-o="src-import"${nonePicked || O.importing ? ' disabled' : ''}>${esc(t('Import Selected'))}</button>`;
-      }
-      case 'env': {
-        if (O.runtime === undefined) loadRuntime();
-        const head = `<h1>${esc(t('Gaming Environment'))}</h1><p class="oob-lead">${esc(t('What this PC has for running Windows recomps.'))}</p>`;
-        if (O.runtime === 'error') return `${head}<p class="oob-status">${esc(t("Runtime detection isn't available right now."))}</p><button type="button" class="btn" data-o="env-recheck">${esc(t('Check again'))}</button>`;
-        if (!O.runtime) return `${head}<p class="oob-status"><span class="spinr"></span>${esc(t('Checking…'))}</p>`;
-        const r = O.runtime, os = r.os || S.os || '';
-        const recs = (r.recommendations || []).map((x) => `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(x && x.id ? String(x.id).charAt(0).toUpperCase() + String(x.id).slice(1) : '')}</b>${x && x.detail ? `<span class="oob-meta">${esc(x.detail)}</span>` : ''}</div><em class="tag${x && x.status === 'ok' ? ' ok' : ''}">${esc(x && x.status === 'missing' ? t('Missing') : x && x.status === 'ok' ? t('OK') : t('Unknown'))}</em></div>`).join('');
-        // Windows runs recomps as they are: no Proton or Wine is offered, whatever was reported.
-        if (os === 'windows') return `${head}<div class="oob-box rows"><p class="oob-lead">${esc(t("On Windows, recomps run as they are. Proton and Wine aren't needed."))}</p>${recs}</div>`;
-        const list = (items, fmt) => (items || []).map(fmt).join('');
-        const steam = r.steam || {}, proton = r.proton || {}, wine = r.wine || {};
-        const cmds = os !== 'linux' || wine.found ? '' : `<div class="oob-cmds"><b>${esc(t('Wine'))}</b>${WINE_CMDS.map(([who, cmd]) => `<div class="oob-cmd-row"><span class="oob-meta">${esc(who)}</span><code class="oob-cmd" tabindex="0">${esc(cmd)}</code><button type="button" class="btn sm" data-o="copy-cmd" data-cmd="${esc(cmd)}">${esc(t('Copy'))}</button></div>`).join('')}</div>`;
-        const protonRow = os === 'linux' ? `<div class="oob-row"><div class="k"><b>${esc(t('Play Windows recomps with Proton'))}</b><span>${esc(t("Recomps that only have a Windows version install that one and play through Proton. Steam's Proton, GE-Proton, umu-launcher and Wine are found on their own."))}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings.proton}" aria-label="${esc(t('Play Windows recomps with Proton'))}" data-o="sw" data-k="proton"></button></div>` : '';
-        return `${head}<div class="oob-box rows">
-          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Steam'))}</b><span class="oob-meta">${steam.found ? (steam.paths || []).map((p) => esc(p)).join('<br>') : esc(t('Not found'))}</span></div>${steam.found ? `<button type="button" class="btn sm" data-o="open-steam">${esc(t('Open Steam'))}</button>` : `<em class="tag">${esc(t('Not found'))}</em>`}</div>
-          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Proton'))}</b><span class="oob-meta">${proton.found ? list(proton.versions, (v) => `${esc(v.name || '')}${v.source ? ' · ' + esc(v.source) : ''}<br><span class="oob-path">${esc(v.path || '')}</span>`) : esc(t('Not found'))}</span></div><em class="tag${proton.found ? ' ok' : ''}">${esc(proton.found ? t('OK') : t('Not found'))}</em></div>
-          <div class="oob-srow"><div class="oob-srow-k"><b>${esc(t('Wine'))}</b><span class="oob-meta">${wine.found ? list(wine.versions, (v) => `${esc(v.name || '')}<br><span class="oob-path">${esc(v.path || '')}</span>`) + ((wine.prefixes || []).length ? `<br>${esc(tn(wine.prefixes.length, '1 prefix', '{n} prefixes'))}` : '') : esc(t('Not found'))}</span></div><em class="tag${wine.found ? ' ok' : ''}">${esc(wine.found ? t('OK') : t('Not found'))}</em></div>
-          ${protonRow}${recs}${cmds}</div>
-          <button type="button" class="btn" data-o="env-recheck">${esc(t('Check again'))}</button>`;
-      }
-      case 'data': {
-        // Off unless the player turns them on.
-        const sw2 = (k, label, sub) => `<div class="oob-row"><div class="k"><b>${esc(label)}</b><span>${esc(sub)}</span></div><button type="button" class="switch" role="switch" aria-checked="${!!S.settings[k]}" aria-label="${esc(label)}" data-o="sw" data-k="${k}"></button></div>`;
-        return `<h1>${esc(t('Help Improve RecompDeck?'))}</h1><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
-          <div class="oob-box rows">
-            ${sw2('share_usage', t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. No names, no files.'))}
-            ${sw2('share_stats', t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'))}
-          </div><p class="oob-free"><a href="#" data-o="what">${esc(t('What\'s sent'))}</a></p>`;
+          <button type="button" class="btn main" data-o="src-import"${nonePicked || O.importing ? ' disabled' : ''}>${esc(t('Import Selected'))}</button>${modal}`;
       }
       case 'account': {
         const a = S.account || {};
@@ -327,6 +305,8 @@
       default: {
         // The last screen is the review: everything read back from the settings as they now
         // stand (the same keys Settings reads), with a way back to the step that sets each one.
+        // The environment summary lives here now: asked once, on the way in.
+        if (O.runtime === undefined) loadRuntime();
         const found = games();
         const ui = S.settings.ui || {};
         const themeName = ui.theme === 'light' ? lightLabel() : ui.oled ? t('OLED') : t('Dark');
@@ -339,15 +319,15 @@
           const part = [rt.steam, rt.proton, rt.wine][i];
           return `${n}: ${part && part.found ? t('OK') : t('Not found')}`;
         }).join(' · ');
-        const rev = (label, value, k) => `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(label)}</b><span class="oob-path" title="${esc(value)}">${esc(value)}</span></div><button type="button" class="btn sm" data-o="goto" data-k="${k}">${esc(t('Change'))}</button></div>`;
+        const rev = (label, value, k) => `<div class="oob-srow"><div class="oob-srow-k"><b>${esc(label)}</b><span class="oob-path" title="${esc(value)}">${esc(value)}</span></div>${k ? `<button type="button" class="btn sm" data-o="goto" data-k="${k}">${esc(t('Change'))}</button>` : ''}</div>`;
         return `<div class="oob-logo big done">${LOGO}</div><h1>${esc(t('You\'re all set'))}</h1>
           <p class="oob-lead">${esc(found.length ? tn(found.length, 'One of your games has a recomp. It\'s in your Library, ready to install.', '{n} of your games have recomps. They\'re in your Library, ready to install.') : t('Find something to play in the Catalog.'))}</p>
           <div class="oob-box rows">
             ${rev(t('Storage'), S.settings.library_dir || '', 'library')}
             ${rev(t('Appearance'), look, 'appearance')}
-            ${rev(t('Preferences'), langShown, 'choices')}
+            ${rev(t('Preferences'), langShown, 'appearance')}
             ${rev(t('Download sources'), srcVal, 'sources')}
-            ${rev(t('Gaming Environment'), envVal, 'env')}
+            ${rev(t('Gaming Environment'), envVal)}
           </div>${found.length ? covers(found) : ''}`;
       }
     }
@@ -499,24 +479,12 @@
         return draw();
       }
       case 'src-recheck': return loadSources(true);
-      case 'env-recheck': return loadRuntime(true);
-      case 'open-steam': return invoke('open_url', { url: 'steam://open/main' }).catch(fail);
-      case 'copy-cmd': {
-        const cmd = b.dataset.cmd || '';
-        let ok = false;
-        try {
-          if (typeof copyText === 'function') ok = await copyText(cmd);
-          else if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(cmd); ok = true; }
-        } catch (e) { ok = false; }
-        // Nothing copied: the line stays on screen selected-by-hand territory (tabindex code).
-        if (ok && typeof toast === 'function') toast(t('Copied.'));
-        return;
-      }
       case 'src-import': {
         if (O.importing) return;
         const urls = [...new Set([...O.srcSel].filter(Boolean))];
         if (!urls.length || !addSourceFn()) return;
         O.importing = true;
+        O.srcProgress = { done: 0, total: urls.length, url: urls[0] };
         draw();
         const res = { imported: [], skipped: [], failed: [] };
         for (const url of urls) {
@@ -527,9 +495,13 @@
             else { res.imported.push(url); if (!O.srcImported.includes(url)) O.srcImported.push(url); }
           } else res.failed.push(url);
           if (!res.failed.includes(url)) O.srcSel.delete(url);
+          O.srcProgress.done++;
+          O.srcProgress.url = urls[O.srcProgress.done] || '';
+          draw();
         }
         O.srcResult = res;
         O.importing = false;
+        O.srcProgress = null;
         return draw();
       }
       case 'goto': {
@@ -560,7 +532,6 @@
     if (k === 'library') invoke('libraries').then((l) => { S.libs = l; if (steps()[O.step] === 'library') draw(); }).catch(() => {});
     if (k === 'library') loadStorage();
     if (k === 'sources') loadSources();
-    if (k === 'env') loadRuntime();
     await persistStep(k);
     draw();
   }

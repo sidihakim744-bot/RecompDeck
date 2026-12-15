@@ -1147,6 +1147,15 @@ body.first-run #app{display:none}
 .oob-status{display:flex;align-items:center;gap:10px;margin:4px 0 0;color:var(--muted);font-weight:600}
 .oob-status.ok{color:var(--cyan)}
 .oob-status .spinr{width:20px;height:20px;border-radius:50%;border:2.5px solid rgba(232,184,75,.2);border-top-color:var(--cyan);animation:spin .8s linear infinite}
+.oob-sub{margin:0;font-size:18px}
+/* The import window: the sources import runs behind it, one source at a time. */
+.oob-modal{position:fixed;inset:0;z-index:160;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,6,12,.6)}
+.oob-modal-card{width:min(440px,100%);display:flex;flex-direction:column;gap:12px;padding:26px;border-radius:22px;background:var(--card);border:1px solid var(--line2);box-shadow:0 30px 80px -20px rgba(0,0,0,.85)}
+.oob-modal-card h2{margin:0;font-size:20px;text-align:center}
+.oob-modal-card .oob-path{text-align:center}
+.oob-progress{height:8px;border-radius:99px;background:var(--fill3);overflow:hidden}
+.oob-progress i{display:block;height:100%;background:var(--cyan);border-radius:99px;transition:width .25s linear}
+.oob-modal-card .oob-status{justify-content:center;margin:0}
 .oob-covers{display:grid;grid-template-columns:repeat(6,94px);gap:10px;justify-content:center}
 .oob-cover{aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:var(--card3);box-shadow:0 14px 30px -14px rgba(0,0,0,.8);animation:oobPop .4s var(--ease) both}
 .oob-cover:nth-child(2){animation-delay:.05s}.oob-cover:nth-child(3){animation-delay:.1s}.oob-cover:nth-child(4){animation-delay:.15s}.oob-cover:nth-child(5){animation-delay:.2s}.oob-cover:nth-child(6){animation-delay:.25s}
@@ -4399,6 +4408,6 @@ main.enter .grid>.tile:nth-child(n+13),main.enter-soft .grid>.tile:nth-child(n+1
   main.enter .page>*,main.enter-back>*,main.enter .grid>.tile,main.enter-soft .grid>.tile,main.enter .shotgrid>.shot,.slide.on .sl-in>*,.slide.on .sl-cover{animation:none!important}
   body.still .slide.on .sl-in>*,body.still .seg button:active,body.still .set-tab:active{animation:none!important;transform:none}
   .tile:hover .poster{box-shadow:none}
-  .prog .track i,.prog .seg>i,.su-bar i,.isl .ln,.sl-ui .dot{transition:none}
+  .prog .track i,.prog .seg>i,.su-bar i,.oob-progress i,.isl .ln,.sl-ui .dot{transition:none}
   .seg button:active,.set-tab:active{transform:none}
 }

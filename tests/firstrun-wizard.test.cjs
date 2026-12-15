@@ -61,6 +61,7 @@ function world(opts = {}) {
   const appended = [];
   const calls = { invoke: [], saves: [], addSource: [], pick: [], painted: [], toasts: [], login: [], limits: 0, lang: [] };
   const timers = [];
+  const slowAdds = [];
   const S = {
     os: opts.os || 'linux', deck: false, steam: true, canStartAtLogin: !!opts.canStartAtLogin,
     libs: [], sources: [],
@@ -118,6 +119,9 @@ function world(opts = {}) {
     copyText: async () => true,
     addSourceByUrl: async (url) => {
       calls.addSource.push(url);
+      // A slow source stays in flight until the test resolves it, so the import
+      // progress can be read between one source and the next.
+      if (opts.slowAddSource) await new Promise((resolve) => slowAdds.push({ url, resolve }));
       if (failUrls.has(url)) throw new Error('fetch failed');
       S.settings.ui.sources = [...(S.settings.ui.sources || []), url];
       S.sources = [...(S.sources || []), { url }];
@@ -151,7 +155,7 @@ function world(opts = {}) {
     await flush();
   };
   return {
-    ctx, S, calls, timers, classes, step, html, flush, click, change, input,
+    ctx, S, calls, timers, classes, slowAdds, step, html, flush, click, change, input,
     setPick: (p) => { pickResult = p; },
     open: async () => { ctx.window.firstRun(); await flush(); },
     count: (cmd) => calls.invoke.filter((c) => c === cmd).length,
@@ -168,14 +172,25 @@ test('navigation moves forward and back through the steps', async () => {
   assert.equal(w.step(), 'lang');
 });
 
+test('welcome holds how-you-play, and the next screen is games', async () => {
+  const w = world();
+  await w.open();
+  await w.click('next');
+  assert.equal(w.step(), 'welcome');
+  assert.match(w.html(), /How will you play\?/);
+  assert.match(w.html(), /data-o="play" data-v="tv"/);
+  await w.click('next');
+  assert.equal(w.step(), 'games');
+});
+
 test('the reached step is saved, and a reopened wizard resumes there', async () => {
   const w = world({ step: 'sources' });
   await w.open();
   assert.equal(w.step(), 'sources');
   await w.click('back');
-  assert.equal(w.step(), 'choices');
+  assert.equal(w.step(), 'appearance');
   const last = w.calls.saves[w.calls.saves.length - 1];
-  assert.equal(last.ui.oob_step, 'choices');
+  assert.equal(last.ui.oob_step, 'appearance');
 });
 
 test('appearance writes the Settings ui keys and paints at once', async () => {
@@ -195,9 +210,22 @@ test('appearance writes the Settings ui keys and paints at once', async () => {
   assert.equal(w.calls.painted[w.calls.painted.length - 1].radius, 4);
 });
 
+test('appearance, preferences and data share one screen', async () => {
+  const w = world({ step: 'appearance' });
+  await w.open();
+  assert.match(w.html(), /data-o="theme"/);
+  assert.match(w.html(), /data-o="dl-limit"/);
+  assert.match(w.html(), /data-k="share_usage"/);
+  assert.match(w.html(), /data-k="share_stats"/);
+  await w.click('next');
+  assert.equal(w.step(), 'sources');
+});
+
 test('preferences write the same keys Settings writes', async () => {
+  // A wizard saved on the old choices screen resumes on the merged appearance screen.
   const w = world({ step: 'choices', canStartAtLogin: true });
   await w.open();
+  assert.equal(w.step(), 'appearance');
   await w.click('sw', { data: { k: 'notify' } });
   assert.equal(w.S.settings.notify, true);
   await w.change('pref-lang', 'fr');
@@ -269,6 +297,30 @@ test('the global external-link handler excludes form controls and first-run cont
   assert.match(app, /closest\('\[data-url\]:not\(\[data-act\]\):not\(input\):not\(select\):not\(textarea\):not\(\[data-o\]\)'\)/, 'form controls and first-run controls are not external links');
 });
 
+test('importing shows a modal progress window that advances source by source', async () => {
+  const w = world({ step: 'sources', slowAddSource: true });
+  await w.open();
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
+  await w.change('src-check', '', { checked: true, data: { srcurl: 'https://broken.example/list.json' } });
+  const importing = w.click('src-import');
+  await w.flush();
+  assert.match(w.html(), /class="oob-modal"/);
+  assert.match(w.html(), /role="progressbar"[^>]*aria-valuemax="2" aria-valuenow="0"/);
+  assert.match(w.html(), /0 of 2 · 0%/);
+  assert.equal(w.calls.addSource.length, 1);
+  w.slowAdds[0].resolve();
+  await w.flush();
+  assert.match(w.html(), /aria-valuenow="1"/);
+  assert.match(w.html(), /1 of 2 · 50%/);
+  assert.equal(w.slowAdds.length, 2);
+  w.slowAdds[1].resolve();
+  await importing;
+  assert.doesNotMatch(w.html(), /oob-modal/);
+  assert.deepEqual(w.calls.addSource, ['https://hydra.example/list.json', 'https://broken.example/list.json']);
+  assert.match(w.html(), /2 sources imported/);
+  assert.equal(w.count('open_url'), 0);
+});
+
 test('importing with nothing ticked calls nothing', async () => {
   const w = world({ step: 'sources' });
   await w.open();
@@ -292,7 +344,7 @@ test('no detected sources is a clear empty step that continues without importing
   await w.open();
   assert.match(w.html(), /No sources were found on this PC\./);
   await w.click('next');
-  assert.equal(w.step(), 'env');
+  assert.equal(w.step(), 'done');
   assert.deepEqual(w.calls.addSource, []);
 });
 
@@ -303,39 +355,32 @@ test('sources detection failing leaves the step passable, with a check again', a
   await w.click('src-recheck');
   assert.equal(w.count('setup_sources_detect'), 2);
   await w.click('next');
-  assert.equal(w.step(), 'env');
+  assert.equal(w.step(), 'done');
 });
 
-test('the environment step shows Steam, Proton and the Wine commands to copy', async () => {
-  const w = world({ step: 'env' });
+test('the review shows the environment summary read back from detection', async () => {
+  const w = world({ step: 'done' });
   await w.open();
-  const html = w.html();
-  assert.match(html, /~\/\.steam/);
-  assert.match(html, /Proton 9/);
-  assert.match(html, /sudo apt install wine/);
-  await w.click('open-steam');
-  assert.equal(w.calls.invoke.includes('open_url'), true);
-  await w.click('copy-cmd', { data: { cmd: 'sudo apt install wine' } });
-  assert.equal(w.calls.toasts.includes('Copied.'), true);
-  const seen = w.count('setup_runtime_detect');
-  await w.click('env-recheck');
-  assert.equal(w.count('setup_runtime_detect'), seen + 1);
+  assert.match(w.html(), /Steam: OK · Proton: OK · Wine: Not found/);
+  assert.doesNotMatch(w.html(), /data-o="open-steam"/);
+  assert.doesNotMatch(w.html(), /sudo (apt|dnf|pacman)/);
 });
 
-test('runtime detection failing leaves the step passable', async () => {
-  const w = world({ step: 'env', detect: { runtime: 'error' } });
+test('runtime detection failing leaves the review finishable', async () => {
+  const w = world({ step: 'done', detect: { runtime: 'error' } });
   await w.open();
-  assert.match(w.html(), /Runtime detection isn't available right now\./);
-  await w.click('next');
-  assert.equal(w.step(), 'data');
+  assert.match(w.html(), /Gaming Environment/);
+  assert.match(w.html(), /Not available\./);
+  await w.click('finish');
+  assert.equal(w.calls.saves.filter((s) => s.setup_done === true).length, 1);
 });
 
-test('on Windows the environment step offers no Proton or Wine install', async () => {
-  const w = world({ step: 'env', os: 'windows', detect: { runtime: Object.assign({}, RUNTIME, { os: 'windows' }) } });
+test('on Windows the review environment line offers no Proton or Wine install', async () => {
+  const w = world({ step: 'done', os: 'windows', detect: { runtime: Object.assign({}, RUNTIME, { os: 'windows' }) } });
   await w.open();
-  assert.match(w.html(), /On Windows, recomps run as they are\./);
   assert.doesNotMatch(w.html(), /sudo (apt|dnf|pacman)/);
   assert.doesNotMatch(w.html(), /data-o="open-steam"/);
+  assert.doesNotMatch(w.html(), /data-o="sw" data-k="proton"/);
 });
 
 test('the review reads back the choices made, jumps to their steps, and finishes once', async () => {
@@ -346,14 +391,11 @@ test('the review reads back the choices made, jumps to their steps, and finishes
   await w.open();
   await w.click('theme', { data: { k: 'light' } });
   await w.change('accent', '#112233');
-  await w.click('next'); // choices
-  await w.change('dl-limit', '5');
+  await w.change('dl-limit', '5'); // preferences live on the same merged screen
   await w.click('next'); // sources
   await w.change('src-check', '', { checked: true, data: { srcurl: 'https://hydra.example/list.json' } });
   await w.click('src-import');
-  await w.click('next'); // env (detection loads)
-  await w.click('next'); // data
-  await w.click('next'); // done, the review
+  await w.click('next'); // done, the review (runtime detection loads there)
   assert.equal(w.step(), 'done');
   const html = w.html();
   assert.match(html, /\/games\/lib/);
@@ -364,7 +406,7 @@ test('the review reads back the choices made, jumps to their steps, and finishes
   // Back to a step from the review, then forward to the review again.
   await w.click('goto', { data: { k: 'appearance' } });
   assert.equal(w.step(), 'appearance');
-  for (let i = 0; i < 5; i++) await w.click('next');
+  for (let i = 0; i < 2; i++) await w.click('next'); // sources, then done
   assert.equal(w.step(), 'done');
   await w.click('finish');
   await w.click('finish');
