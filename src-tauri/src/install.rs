@@ -356,6 +356,8 @@ pub struct DlEntry {
     pub option: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bt_infohash: Option<String>,
     pub asset_name: String,
     pub part_path: PathBuf,
     pub total_bytes: u64,
@@ -490,7 +492,7 @@ async fn download_with_api(
     let part = dir.join(format!("{safe}.{tag}.part"));
     // In the download journal from the start, rewritten every few seconds below: if this
     // process stops now, the next start resumes from this entry and its part file.
-    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone() });
+    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), bt_infohash: None, asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone() });
     if let Some(e) = &entry {
         dl_journal_upsert(dir, e);
     }
@@ -2053,7 +2055,7 @@ mod tests {
     }
 
     fn dl_entry(id: &str, asset: &str, total: u64) -> DlEntry {
-        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")) }
+        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")) }
     }
 
     #[test]

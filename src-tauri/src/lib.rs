@@ -94,6 +94,7 @@ pub mod gog;
 pub mod steam;
 pub mod steam_sync;
 pub mod swap;
+pub mod torrent;
 pub mod trail;
 #[cfg(desktop)]
 pub mod tray;
