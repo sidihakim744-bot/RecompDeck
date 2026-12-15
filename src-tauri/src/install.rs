@@ -511,6 +511,13 @@ pub struct DlEntry {
     /// global one. Absent on entries written before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent_limit_kbps: Option<i64>,
+    /// A torrent download only: the indices of the files the player chose to take (see
+    /// `torrent::validate_selection`), written when the download starts and read back on a
+    /// resume, so the same selection carries on with no new question. Absent on every other
+    /// road and in journals written before torrent file choice existed: those resume with
+    /// the automatic selection (`torrent::select_files`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bt_files: Option<Vec<usize>>,
     pub asset_name: String,
     pub part_path: PathBuf,
     pub total_bytes: u64,
@@ -698,7 +705,7 @@ async fn download_with_api(
     let part = dir.join(format!("{safe}.{tag}.part"));
     // In the download journal from the start, rewritten every few seconds below: if this
     // process stops now, the next start resumes from this entry and its part file.
-    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), bt_infohash: None, torrent_limit_kbps: None, asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone(), order: 0, queued: false, tag: None, dir: None, host: None, torrent_native: false, waits_build: false, group: None });
+    let entry = meta.map(|m| DlEntry { id: id.to_string(), kind: m.kind.to_string(), source_id: m.source_id.clone(), option: m.option, repo: m.repo.clone(), bt_infohash: None, torrent_limit_kbps: None, bt_files: None, asset_name: asset.name.clone(), part_path: part.clone(), total_bytes: asset.size, dest: file.clone(), order: 0, queued: false, tag: None, dir: None, host: None, torrent_native: false, waits_build: false, group: None });
     if let Some(e) = &entry {
         dl_journal_upsert(dir, e);
     }
@@ -2388,7 +2395,7 @@ mod tests {
     }
 
     fn dl_entry(id: &str, asset: &str, total: u64) -> DlEntry {
-        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, torrent_limit_kbps: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")), order: 0, queued: false, tag: None, dir: None, host: None, torrent_native: false, waits_build: false, group: None }
+        DlEntry { id: id.into(), kind: "release".into(), source_id: None, option: None, repo: Some("o/r".into()), bt_infohash: None, torrent_limit_kbps: None, bt_files: None, asset_name: asset.into(), part_path: PathBuf::from(format!("/lib/.downloads/{asset}.part")), total_bytes: total, dest: PathBuf::from(format!("/lib/.downloads/{asset}")), order: 0, queued: false, tag: None, dir: None, host: None, torrent_native: false, waits_build: false, group: None }
     }
 
     #[test]
@@ -2436,6 +2443,40 @@ mod tests {
         assert_eq!(loaded[0].tag.as_deref(), Some("v2"));
         assert!(!loaded[0].queued);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_torrent_entrys_file_choice_round_trips_through_the_journal() {
+        // The selection the player picked is part of the entry: written at the download's
+        // start, it is what a resume after a restart reads back, with no new question.
+        let dir = tmp("dl-journal-bt-files");
+        let _ = std::fs::create_dir_all(&dir);
+        let e = DlEntry { bt_infohash: Some("abc123".into()), bt_files: Some(vec![0, 2]), ..dl_entry("src-1", "bt-abc123", 30) };
+        dl_journal_upsert(&dir, &e);
+        assert_eq!(dl_journal_load(&dir), vec![e]);
+        // An entry with no choice (every other road) writes no `bt_files` key at all.
+        let raw = std::fs::read_to_string(dl_journal_path(&dir)).unwrap();
+        let plain = DlEntry { ..dl_entry("g", "g.zip", 1) };
+        dl_journal_upsert(&dir, &plain);
+        let raw = std::fs::read_to_string(dl_journal_path(&dir)).unwrap();
+        let entries: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        let plain_json = entries.iter().find(|v| v["id"] == "g").unwrap();
+        assert!(plain_json.get("bt_files").is_none(), "{raw}");
+        assert!(raw.contains("\"bt_files\""), "the torrent entry keeps its choice: {raw}");
+    }
+
+    #[test]
+    fn a_journal_written_before_file_choice_reads_back_with_no_selection() {
+        // A journal from before `bt_files` existed: the field is absent, and the entry
+        // loads with no choice — a resume of it takes the automatic selection.
+        let dir = tmp("dl-journal-old");
+        let _ = std::fs::create_dir_all(&dir);
+        let old = r#"[{"id":"src-1","kind":"source","source_id":"src-1","option":0,"bt_infohash":"abc123","asset_name":"bt-abc123","part_path":"/lib/.downloads/bt-abc123","total_bytes":100,"dest":"/lib/.downloads/bt-abc123"}]"#;
+        std::fs::write(dl_journal_path(&dir), old).unwrap();
+        let entries = dl_journal_load(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].bt_files, None);
+        assert_eq!(entries[0].bt_infohash.as_deref(), Some("abc123"));
     }
 
     #[test]

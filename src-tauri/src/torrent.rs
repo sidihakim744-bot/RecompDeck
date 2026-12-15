@@ -672,6 +672,60 @@ pub fn select_files(meta: &TorrentMeta) -> Vec<usize> {
     if kept.is_empty() { all } else { kept }
 }
 
+/// One file of a torrent as the file-choice step shows it: its index into `TorrentMeta::files`
+/// (the selection's own numbering), its path inside the torrent and its length.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TorrentFileChoice {
+    pub index: usize,
+    pub name: String,
+    pub size: u64,
+}
+
+/// Every file of `meta` as a choice for the player, in torrent order. The name is the torrent
+/// path with `/` separators, whatever platform reads it.
+pub fn file_choices(meta: &TorrentMeta) -> Vec<TorrentFileChoice> {
+    meta.files
+        .iter()
+        .enumerate()
+        .map(|(index, f)| TorrentFileChoice {
+            index,
+            name: f
+                .relative_path
+                .components()
+                .filter_map(|c| match c {
+                    Component::Normal(s) => Some(s.to_string_lossy().to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/"),
+            size: f.len,
+        })
+        .collect()
+}
+
+/// A player's choice checked against a torrent's metadata: sorted, deduplicated, and refused
+/// when it picks nothing ("No file selected.") or names a file the torrent doesn't have. The
+/// answer is the selection a download then takes exactly, instead of `select_files`' rule.
+pub fn validate_selection(meta: &TorrentMeta, selection: &[usize]) -> Res<Vec<usize>> {
+    let mut picked: Vec<usize> = selection.to_vec();
+    picked.sort_unstable();
+    picked.dedup();
+    if picked.is_empty() {
+        return Err(Error::Msg("No file selected.".into()));
+    }
+    if let Some(&bad) = picked.iter().find(|&&i| i >= meta.files.len()) {
+        return Err(Error::Msg(format!("That torrent has no file number {bad}.")));
+    }
+    Ok(picked)
+}
+
+/// The bytes a selection would download, over the selected files' lengths. Indices are taken
+/// as `validate_selection` left them (in range, no repeats); an out-of-range one counts nothing
+/// rather than panicking, so a stale journal choice can never crash the guard that reads it.
+pub fn selection_total(meta: &TorrentMeta, selection: &[usize]) -> u64 {
+    selection.iter().fold(0u64, |acc, &i| acc.saturating_add(meta.files.get(i).map(|f| f.len).unwrap_or(0)))
+}
+
 /// Options for a download-only session with no network discovery at all: no listener, no
 /// DHT, no local discovery, no uploads. The tests' leech sessions are built exactly like
 /// this and pointed at a loopback seeder as their only peer.
@@ -1130,6 +1184,7 @@ async fn download_with(
     disable_trackers: bool,
     download_limit_bps: u64,
     diag_path: Option<&Path>,
+    requested: Option<&[usize]>,
 ) -> Res<Outcome> {
     if cancelled(cancel) {
         return Err(Error::Cancelled);
@@ -1152,15 +1207,18 @@ async fn download_with(
         .ok_or_else(|| Error::Msg("The download folder isn't a usable path.".into()))?
         .to_string();
     std::fs::create_dir_all(out_dir)?;
-    // Only the selected files are downloaded (see `select_files`); progress and the
-    // anticipated finish are about those bytes, not the whole torrent the caller guarded
-    // against from `metadata`. The speed limit is the caller's snapshot at this start:
+    // Only the selected files are downloaded; progress and the anticipated finish are about
+    // those bytes, not the whole torrent the caller guarded against from `metadata`. The
+    // selection is the caller's own when it gave one (the player's choice, already checked —
+    // checked again here, so an empty or stale choice fails before any byte lands), and
+    // `select_files`' rule otherwise. The speed limit is the caller's snapshot at this start:
     // librqbit fixes a torrent's ratelimits when it creates the torrent and offers no
     // per-torrent update, so a later change applies to the next download.
-    let selected = select_files(&meta);
-    let selected_total: u64 = selected
-        .iter()
-        .fold(0u64, |acc, &i| acc.saturating_add(meta.files[i].len));
+    let selected = match requested {
+        Some(choice) => validate_selection(&meta, choice)?,
+        None => select_files(&meta),
+    };
+    let selected_total: u64 = selection_total(&meta, &selected);
     let selected_lens: Vec<u64> = selected.iter().map(|&i| meta.files[i].len).collect();
     // The same options for the first add and for a watchdog re-add: same selection, same
     // folder, same snapshot of the speed limit, same initial peers.
@@ -1364,7 +1422,29 @@ pub async fn download(
         return Err(Error::Cancelled);
     }
     let diag_path = diagnostics_path();
-    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps, diag_path.as_deref()).await?;
+    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps, diag_path.as_deref(), None).await?;
+    Ok(outcome.paths)
+}
+
+/// `download` with the player's own file choice instead of the automatic selection: exactly
+/// the files of `selection` (indices into the torrent's metadata, checked by
+/// `validate_selection` before any byte lands) are taken, and progress is over their bytes.
+/// `None` is the automatic selection, as in `download`. A resumed download reuses the files
+/// already in `out_dir` under this same selection, so the choice a paused run started with is
+/// the one it finishes with.
+pub async fn download_selected(
+    source: &TorrentSource,
+    out_dir: &Path,
+    cancel: &AtomicBool,
+    on_progress: &(dyn Fn(BtProgress) + Send + Sync),
+    download_limit_bps: u64,
+    selection: Option<&[usize]>,
+) -> Res<Vec<PathBuf>> {
+    if cancelled(cancel) {
+        return Err(Error::Cancelled);
+    }
+    let diag_path = diagnostics_path();
+    let outcome = download_with(&session().await?, source, out_dir, cancel, on_progress, None, false, download_limit_bps, diag_path.as_deref(), selection).await?;
     Ok(outcome.paths)
 }
 
@@ -1533,7 +1613,11 @@ mod tests {
             listen: Some(listen),
             ..Default::default()
         };
-        let folder = std::env::temp_dir().join("recompdeck-torrent-test-seed");
+        // Unique per seeder: loopback tests run in parallel, and a shared session folder
+        // let one test's seeder session interfere with another's.
+        static NEXT_SEED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT_SEED.fetch_add(1, Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("recompdeck-torrent-test-seed-{}-{n}", std::process::id()));
         let session = Session::new_with_opts(folder, opts).await.unwrap();
         let addr = session.listen_addr().unwrap();
         (session, addr)
@@ -1724,6 +1808,7 @@ mod tests {
                 false,
                 limit_bps,
                 None,
+                None,
             )
             .await
         });
@@ -1749,7 +1834,7 @@ mod tests {
         let report = |_p: BtProgress| {};
         tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(session, source, out_dir, &cancel, &report, Some(vec![seed_addr]), false, 0, None),
+            download_with(session, source, out_dir, &cancel, &report, Some(vec![seed_addr]), false, 0, None, None),
         )
         .await
         .unwrap()
@@ -1835,7 +1920,7 @@ mod tests {
         let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
         let outcome = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None, None),
         )
         .await
         .unwrap()
@@ -1937,6 +2022,7 @@ mod tests {
             Some(vec![seed_addr]),
             true,
             256 * 1024,
+            None,
             None,
         );
         let probe = async {
@@ -2048,7 +2134,7 @@ mod tests {
         let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
         let outcome = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None, None),
         )
         .await
         .unwrap()
@@ -2065,6 +2151,102 @@ mod tests {
         let last = progress.last().unwrap();
         assert_eq!(last.done_bytes, 20_000);
         assert_eq!(last.total_bytes, 20_000);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_partial_choice_downloads_only_the_chosen_files() {
+        // Seed tree: a dominant archive, a sample, and notes. The automatic rule takes the
+        // archive alone; the player's choice here is archive + notes — the sample is left
+        // behind and both chosen files arrive byte for byte.
+        let seed_dir = TempDir::new("seed-choice");
+        let pack = seed_dir.path().join("pack");
+        let archive = content(b'g', 30_000);
+        let sample = content(b's', 1_000);
+        let notes = content(b'n', 2_000);
+        write_file(&pack.join("game.zip"), &archive);
+        write_file(&pack.join("sample.mp4"), &sample);
+        write_file(&pack.join("notes.txt"), &notes);
+
+        let created = create_torrent(
+            &pack,
+            CreateTorrentOptions { piece_length: Some(16_384), ..Default::default() },
+            &BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let torrent_bytes = created.as_bytes().unwrap().to_vec();
+        let magnet = created.as_magnet().to_string();
+
+        let (seed_session, seed_addr) = seeder().await;
+        let seed_opts = AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(pack.to_str().unwrap().to_string()),
+            disable_trackers: true,
+            ..Default::default()
+        };
+        let seed_add = AddTorrent::TorrentFileBytes(torrent_bytes.clone().into());
+        let seed_handle = seed_session
+            .add_torrent(seed_add, Some(seed_opts))
+            .await
+            .unwrap()
+            .into_handle()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(30), seed_handle.wait_until_completed())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let leech = Session::new_with_opts(
+            std::env::temp_dir().join("recompdeck-torrent-test-leech-choice"),
+            download_only_options(),
+        )
+        .await
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        let source = TorrentSource::Magnet(magnet);
+        let peers = Some(vec![seed_addr]);
+
+        let (meta, _, _) = metadata_with(&leech, &source, Duration::from_secs(30), &cancel, peers.clone())
+            .await
+            .unwrap();
+        let at = |name: &str| meta.files.iter().position(|f| f.relative_path == Path::new(name)).unwrap();
+        let (zip, notes_i) = (at("game.zip"), at("notes.txt"));
+        // The automatic rule would take the archive alone; the choice adds the notes.
+        assert_eq!(select_files(&meta), vec![zip]);
+        let choice = validate_selection(&meta, &[notes_i, zip]).unwrap();
+        assert_eq!(choice, { let mut v = vec![zip, notes_i]; v.sort(); v });
+        let chosen_total = selection_total(&meta, &choice);
+        assert_eq!(chosen_total, 32_000);
+
+        let out_dir = TempDir::new("out-choice");
+        let seen: Arc<Mutex<Vec<BtProgress>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let report = move |p: BtProgress| seen2.lock().unwrap().push(p);
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(60),
+            download_with(&leech, &source, out_dir.path(), &cancel, &report, peers, true, 0, None, Some(&choice)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        // Only the chosen files are returned and on disk, byte for byte; the sample never landed.
+        let mut want = vec![out_dir.path().join("game.zip"), out_dir.path().join("notes.txt")];
+        want.sort();
+        // (Torrent order may spell the paths either way around; the set is what matters.)
+        assert_eq!(outcome.paths.len(), 2);
+        for p in &want {
+            assert!(outcome.paths.contains(p), "{} missing from {:?}", p.display(), outcome.paths);
+        }
+        assert_eq!(std::fs::read(out_dir.path().join("game.zip")).unwrap(), archive);
+        assert_eq!(std::fs::read(out_dir.path().join("notes.txt")).unwrap(), notes);
+        assert!(!out_dir.path().join("sample.mp4").exists());
+        assert_eq!(outcome.uploaded_bytes, 0);
+        // Progress was about the chosen bytes (archive + notes), not the whole torrent.
+        let progress = seen.lock().unwrap();
+        let last = progress.last().unwrap();
+        assert_eq!(last.done_bytes, chosen_total);
+        assert_eq!(last.total_bytes, chosen_total);
     }
 
     #[tokio::test]
@@ -2238,6 +2420,40 @@ mod tests {
         let meta = meta_of(&[("Game/Game.exe", 100), ("Game/sample/intro.mkv", 10), ("Game/data.bin", 10)]);
         assert_eq!(select_files(&meta), select_files(&meta));
         assert_eq!(select_files(&meta), vec![0, 2]);
+    }
+
+    #[test]
+    fn a_players_choice_is_sorted_deduplicated_and_summed() {
+        let meta = meta_of(&[("game.zip", 20_000), ("sample.mp4", 1_000), ("pack/notes.txt", 500)]);
+        // Out of order and repeated: the download takes each chosen file once, in torrent order.
+        assert_eq!(validate_selection(&meta, &[2, 0, 2]).unwrap(), vec![0, 2]);
+        assert_eq!(selection_total(&meta, &[0, 2]), 20_500);
+        // The choice may include what the automatic rule leaves out (a sample here).
+        assert_eq!(validate_selection(&meta, &[1]).unwrap(), vec![1]);
+        assert_eq!(selection_total(&meta, &[1]), 1_000);
+    }
+
+    #[test]
+    fn an_empty_choice_is_refused_and_an_unknown_file_is_named() {
+        let meta = meta_of(&[("game.zip", 10), ("notes.txt", 5)]);
+        let empty = validate_selection(&meta, &[]).unwrap_err().to_string();
+        assert!(empty.contains("No file selected"), "{empty}");
+        let bad = validate_selection(&meta, &[0, 7]).unwrap_err().to_string();
+        assert!(bad.contains('7'), "{bad}");
+        // A stale index counts nothing toward the total instead of panicking.
+        assert_eq!(selection_total(&meta, &[0, 7]), 10);
+    }
+
+    #[test]
+    fn file_choices_name_every_file_with_its_index_and_size() {
+        let meta = meta_of(&[("Game/game.exe", 42), ("Game/sample/intro.mkv", 7)]);
+        assert_eq!(
+            file_choices(&meta),
+            vec![
+                TorrentFileChoice { index: 0, name: "Game/game.exe".into(), size: 42 },
+                TorrentFileChoice { index: 1, name: "Game/sample/intro.mkv".into(), size: 7 },
+            ]
+        );
     }
 
     /// A live torrent's stats as librqbit reports them for the whole torrent: progress
@@ -2703,7 +2919,7 @@ mod tests {
         let report = |_p: BtProgress| {};
         let r = tokio::time::timeout(
             Duration::from_secs(60),
-            download_with(&session_b, &source, out_dir.path(), &cancel, &report, Some(vec![seed_addr]), false, 0, None),
+            download_with(&session_b, &source, out_dir.path(), &cancel, &report, Some(vec![seed_addr]), false, 0, None, None),
         )
         .await
         .unwrap();

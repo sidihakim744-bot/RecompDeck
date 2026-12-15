@@ -681,6 +681,7 @@ fn dl_entry_for_queued(job: &DlQueuedJob, dir: &Path, existing: Option<&install:
         option: job.option.or_else(|| existing.and_then(|e| e.option)),
         repo: existing.and_then(|e| e.repo.clone()),
         bt_infohash: existing.and_then(|e| e.bt_infohash.clone()),
+        bt_files: existing.and_then(|e| e.bt_files.clone()),
         part_path: part.clone(),
         total_bytes: existing.map(|e| e.total_bytes).unwrap_or(0),
         dest: existing.map(|e| e.dest.clone()).unwrap_or(part),
@@ -8205,11 +8206,13 @@ fn torrent_group_files(out_dir: &Path, meta: &torrent::TorrentMeta, paths: &[Pat
     }
 }
 
-/// Bytes of a torrent already on disk under `out_dir`, for the space guard: what a resumed
-/// download still needs is what it has not got yet, not its whole size again.
-fn torrent_bytes_on_disk(out_dir: &Path, meta: &torrent::TorrentMeta) -> u64 {
-    meta.files
+/// Bytes of a torrent's selected files already on disk under `out_dir`, for the space guard:
+/// what a resumed download still needs is what it has not got yet of the files it will take,
+/// not its whole size again.
+fn torrent_bytes_on_disk(out_dir: &Path, meta: &torrent::TorrentMeta, selection: &[usize]) -> u64 {
+    selection
         .iter()
+        .filter_map(|&i| meta.files.get(i))
         .map(|f| {
             let p = out_dir.join(&f.relative_path);
             std::fs::metadata(&p).map(|m| m.len().min(f.len)).unwrap_or(0)
@@ -8217,12 +8220,13 @@ fn torrent_bytes_on_disk(out_dir: &Path, meta: &torrent::TorrentMeta) -> u64 {
         .sum()
 }
 
-/// The guards checked against a torrent's metadata before any byte of it downloads, so a
-/// refused torrent is a group the install passes over, never a job that fails whole: the
-/// torrent's whole size against the size the source entry shows (when it shows one, within
-/// the tolerance a display size needs, `sources::size_matches`), and what it still needs
-/// against the free space on the downloads folder's drive (when that can be asked).
-fn check_torrent_meta(meta: &torrent::TorrentMeta, shown: Option<u64>, free: Option<u64>, already: u64) -> Result<(), Error> {
+/// The torrent's identity guard, checked against its metadata before any byte of it downloads
+/// and before the player is asked which files to take, so a refused torrent is a group the
+/// install passes over, never a job that fails whole: the torrent's whole size against the
+/// size the source entry shows (when it shows one, within the tolerance a display size needs,
+/// `sources::size_matches`). The whole torrent is the measure here, whatever subset the
+/// player then picks — a torrent carrying far more than the entry lists is not this copy.
+fn check_torrent_shown(meta: &torrent::TorrentMeta, shown: Option<u64>) -> Result<(), Error> {
     if let Some(want) = shown.filter(|n| *n > 0) {
         if !sources::size_matches(want, meta.total_bytes) {
             return Err(Error::Msg(format!(
@@ -8231,13 +8235,44 @@ fn check_torrent_meta(meta: &torrent::TorrentMeta, shown: Option<u64>, free: Opt
             )));
         }
     }
+    Ok(())
+}
+
+/// The space guard for the files actually to be taken: what the selection still needs (its
+/// total less what of those files is already on disk) against the free space on the downloads
+/// folder's drive (when that can be asked). Recalculated on the chosen selection, so picking
+/// fewer files can make a torrent fit that the whole of it would not.
+fn check_torrent_space(selected_total: u64, free: Option<u64>, already: u64) -> Result<(), Error> {
     if let Some(free) = free {
-        let still_needed = meta.total_bytes.saturating_sub(already);
+        let still_needed = selected_total.saturating_sub(already);
         if still_needed > free {
             return Err(Error::Msg(format!("There isn't enough space on that drive for that torrent ({} free).", human_size(free))));
         }
     }
     Ok(())
+}
+
+/// Which files a torrent download takes without asking again, and when it must ask: the
+/// decision `download_torrent_uri` makes from the download journal, kept pure so every road
+/// is testable without a window. `prior` is the selection a journal entry for this very
+/// torrent carries (the player's choice from the run that stopped, resumed now); `resumed`
+/// says an entry for this torrent is already in the journal at all — written by a run that
+/// asked nothing (a journal from before file choice, whose entry holds no selection), or
+/// left by a paused run of this one. A stored choice is reused as stored (checked again, so
+/// a stale one falls back to the automatic selection rather than failing the resume); a
+/// resumed download with no stored choice takes the automatic selection silently; a fresh
+/// multi-file torrent is the one case that asks. `Some(selection)` needs no question,
+/// `None` asks the player.
+fn torrent_selection_without_asking(meta: &torrent::TorrentMeta, resumed: bool, prior: Option<&[usize]>) -> Option<Vec<usize>> {
+    if let Some(choice) = prior {
+        if let Ok(checked) = torrent::validate_selection(meta, choice) {
+            return Some(checked);
+        }
+    }
+    if resumed || meta.files.len() <= 1 {
+        return Some(torrent::select_files(meta));
+    }
+    None
 }
 
 /// A torrent download stopped by the job's own flag, said the way the HTTP downloader says
@@ -8291,9 +8326,106 @@ fn torrent_tries_debrid_first(torrent_link: bool, debrid_configured: bool, force
     torrent_link && debrid_configured && !force_native
 }
 
+/// The `msg` prefix a torrent download carries while it waits for the player to say which of
+/// its files to take (see `ask_torrent_files`): `PICK_TORRENT_FILES|{json}` with the file
+/// list and the automatic selection, like `PICK_BUILD|…` an internal code, never shown. The
+/// window answers through the `torrent_files_answer` command, and the download starts with
+/// what it picked.
+pub(crate) const TORRENT_FILES_MSG: &str = "PICK_TORRENT_FILES";
+
+/// Downloads waiting for their file choice, by job id: the install task that resolved a
+/// torrent's metadata parks its answer's receiving end here (`ask_torrent_files`) until the
+/// window sends the choice (`torrent_files_answer`). One per job — a job asks about one
+/// torrent at a time — and dropped unanswered when the wait ends any other way (the job's
+/// cancel flag, say), so no sender outlives its download.
+static TORRENT_FILE_WAITERS: Mutex<Option<HashMap<String, tokio::sync::oneshot::Sender<Option<Vec<usize>>>>>> = Mutex::new(None);
+
+fn torrent_file_waiter_register(id: &str, tx: tokio::sync::oneshot::Sender<Option<Vec<usize>>>) {
+    let mut waiters = TORRENT_FILE_WAITERS.lock().unwrap();
+    waiters.get_or_insert_with(HashMap::new).insert(id.to_string(), tx);
+}
+
+fn torrent_file_waiter_forget(id: &str) {
+    if let Some(waiters) = TORRENT_FILE_WAITERS.lock().unwrap().as_mut() {
+        waiters.remove(id);
+    }
+}
+
+/// Asks the player which of a torrent's files to download, and waits for the answer: the
+/// file list with the automatic selection as the default (see `torrent::file_choices` and
+/// `torrent::select_files`) goes to the window as a `PICK_TORRENT_FILES|…` progress `msg`,
+/// and this waits — still answering the job's cancel flag at once — until the window's
+/// `torrent_files_answer` sends the choice. `Some(files)` is the player's selection, checked
+/// against the metadata here so an empty or stale answer fails as this group's error, never
+/// as a download of nothing; `None` (the player cancelled the choice) and a set cancel flag
+/// both come back as `Error::Cancelled`, which the caller turns into the job-level stop
+/// (`torrent_stop`): nothing of this group has been journaled or downloaded yet, so the stop
+/// leaves no orphan entry and no files behind. No choice is ever invented here: a window
+/// that never answers leaves the download waiting, cancellable from its job like any other
+/// wait (the metadata wait has the same shape).
+async fn ask_torrent_files(
+    id: &str,
+    meta: &torrent::TorrentMeta,
+    cancel: &AtomicBool,
+    report: &(dyn Fn(Progress) + Send + Sync),
+) -> Result<Vec<usize>, Error> {
+    let (tx, mut rx) = tokio::sync::oneshot::channel::<Option<Vec<usize>>>();
+    torrent_file_waiter_register(id, tx);
+    let default = torrent::select_files(meta);
+    let payload = serde_json::json!({
+        "infohash": meta.infohash,
+        "files": torrent::file_choices(meta),
+        "default": default,
+    });
+    let mut pg = Progress::new(id, "prepare", 0, torrent::selection_total(meta, &default));
+    pg.msg = Some(format!("{TORRENT_FILES_MSG}|{payload}"));
+    pg.bt_infohash = Some(meta.infohash.clone());
+    report(pg);
+    loop {
+        tokio::select! {
+            answered = &mut rx => {
+                torrent_file_waiter_forget(id);
+                return match answered {
+                    Ok(Some(choice)) => torrent::validate_selection(meta, &choice),
+                    // Cancelled in the window, or the answer was dropped with it.
+                    Ok(None) | Err(_) => Err(Error::Cancelled),
+                };
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
+                if cancel.load(Ordering::Relaxed) {
+                    torrent_file_waiter_forget(id);
+                    return Err(Error::Cancelled);
+                }
+            }
+        }
+    }
+}
+
+/// The window's answer to a file choice (see `ask_torrent_files`): the indices the player
+/// picked, or none when they cancelled the choice — which stops the download cleanly,
+/// nothing journaled, nothing downloaded. An answer for a download that isn't waiting is
+/// stale (it was cancelled, or already answered) and is refused plainly.
+#[tauri::command]
+fn torrent_files_answer(id: String, files: Option<Vec<usize>>) -> Res<()> {
+    let tx = TORRENT_FILE_WAITERS
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|waiters| waiters.remove(&id));
+    match tx {
+        Some(tx) => {
+            let _ = tx.send(files);
+            Ok(())
+        }
+        None => Err(Error::Msg("That download isn't asking which files to take right now.".into())),
+    }
+}
+
 /// One torrent URI downloaded natively: metadata first (bounded and cancellable, guarded
-/// against the shown size and the free space before any byte lands), journaled under its
-/// infohash from the moment the download starts, then downloaded into
+/// against the shown size before any byte lands), then the file choice — the player's own,
+/// a resumed run's stored one, or the automatic selection (`torrent_selection_without_asking`)
+/// — the space guard recalculated on that selection, journaled under its infohash from the
+/// moment the download starts, then downloaded into
 /// `downloads/bt-{infohash}/` reusing whatever a paused or stopped run left there. The
 /// caller has already had a configured debrid service's turn at this link when there is
 /// one; this is the road after it (or the only road, with no service). `attempted` is set
@@ -8328,8 +8460,37 @@ async fn download_torrent_uri(
         Err(e) => return Err(e),
     };
     let out_dir = downloads.join(torrent::download_dir_name(&meta.infohash)?);
-    let already = torrent_bytes_on_disk(&out_dir, &meta);
-    check_torrent_meta(&meta, shown, manage::free_space(downloads), already)?;
+    // The shown-size guard is the torrent's identity check: it runs, and refuses this group,
+    // before the player is asked anything (see `check_torrent_shown`).
+    check_torrent_shown(&meta, shown)?;
+    // Which files to take: what this download's journal entry already carries — a choice a
+    // stopped run made, read back here so a resume (paused, or after a restart) downloads
+    // the same files with no new question — else the automatic selection when this torrent
+    // was already under way (an old journal entry with no choice in it), else, for a fresh
+    // multi-file torrent, the player's own choice asked now (`ask_torrent_files`): nothing
+    // is journaled before that answer, so cancelling at the choice leaves no entry behind.
+    // A one-file torrent has no choice to make and is never asked about.
+    let prior_entry = install::dl_journal_load(downloads)
+        .into_iter()
+        .find(|e| e.id == id && e.bt_infohash.as_deref() == Some(meta.infohash.as_str()));
+    let resumed = prior_entry.is_some();
+    let prior_choice = prior_entry.as_ref().and_then(|e| e.bt_files.as_deref());
+    let selected = match torrent_selection_without_asking(&meta, resumed, prior_choice) {
+        Some(selection) => selection,
+        None => match ask_torrent_files(id, &meta, cancel, report).await {
+            Ok(selection) => selection,
+            Err(Error::Cancelled) => return Err(torrent_stop(id, Some(&meta.infohash), Some(&out_dir), downloads).await),
+            Err(e) => return Err(e),
+        },
+    };
+    let selected_total = torrent::selection_total(&meta, &selected);
+    // The space guard is recalculated on the selection actually to be taken (see
+    // `check_torrent_space`): fewer files chosen can fit where the whole torrent would not.
+    let already = torrent_bytes_on_disk(&out_dir, &meta, &selected);
+    check_torrent_space(selected_total, manage::free_space(downloads), already)?;
+    // Journaled from the moment the download starts, with the selection in it: a launcher
+    // that stops now resumes with exactly these files (`torrent_selection_without_asking`).
+    // The recorded total is the selection's, what there is to fetch.
     install::dl_journal_upsert(
         downloads,
         &install::DlEntry {
@@ -8340,9 +8501,10 @@ async fn download_torrent_uri(
             repo: None,
             bt_infohash: Some(meta.infohash.clone()),
             torrent_limit_kbps: torrent_limit_kbps.filter(|n| *n > 0),
+            bt_files: Some(selected.clone()),
             asset_name: out_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             part_path: out_dir.clone(),
-            total_bytes: meta.total_bytes,
+            total_bytes: selected_total,
             dest: out_dir.clone(),
             order: 0,
             queued: false,
@@ -8378,13 +8540,13 @@ async fn download_torrent_uri(
     // download's own limit (chosen at launch, 0/absent for none) only ever lowers it
     // (`install::torrent_limit_bps`), and starting while a game runs takes the
     // while-playing cap into the same snapshot (`install::torrent_start_bps`): a pause and
-    // resume is a new start, so all of it is re-taken then, never mid-flight. The size
-    // and space guards above stay on the whole torrent's total; only the download and its
-    // progress are about the files the torrent itself selects.
+    // resume is a new start, so all of it is re-taken then, never mid-flight. The shown-size
+    // guard above stayed on the whole torrent (its identity); the space guard and this
+    // download are about the selected files.
     apply_dl_limit(st);
-    let per_torrent_bps = torrent_limit_kbps.map_or(0, install::limit_from_kbps);
-    let dl_limit_bps = install::torrent_start_bps(per_torrent_bps);
-    let paths = match torrent::download(&source, &out_dir, cancel, &progress, dl_limit_bps).await {
+    let per_torrent_limit = torrent_limit_kbps.map_or(0, install::limit_from_kbps);
+    let dl_limit_bps = install::torrent_start_bps(per_torrent_limit);
+    let paths = match torrent::download_selected(&source, &out_dir, cancel, &progress, dl_limit_bps, Some(&selected)).await {
         Ok(p) => p,
         Err(Error::Cancelled) => return Err(torrent_stop(id, Some(&meta.infohash), Some(&out_dir), downloads).await),
         Err(e) => {
@@ -8675,7 +8837,7 @@ async fn install_from_source(
             // short file is a truncated download, and installing it would hand the player a
             // broken copy that looks complete. Absent size: nothing to check against. A
             // torrent group was already guarded against the shown size before it
-            // downloaded (`check_torrent_meta`), and its lengths were checked against its
+            // downloaded (`check_torrent_shown`), and its lengths were checked against its
             // metadata as it finished, so it is not checked twice here.
             if !failed && bt_dirs.is_empty() && uris.len() == 1 && resolved_count == 1 {
                 if let Some(want) = sources::size_bytes_of(dl) {
@@ -14858,7 +15020,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             setup_detect::setup_storage_info, setup_detect::setup_runtime_detect, setup_detect::setup_sources_detect,
-            take_link, ui_ready, ui_drew, ui_note, pause, android_sync, android_files_access, android_ask_files_access, android_back, android_orientation, android_edges, android_insets, android_device, android_haptic, android_to_back, android_played, android_apps, android_add_app, android_install_allowed, download_limits, torrent_peers,
+            take_link, ui_ready, ui_drew, ui_note, pause, android_sync, android_files_access, android_ask_files_access, android_back, android_orientation, android_edges, android_insets, android_device, android_haptic, android_to_back, android_played, android_apps, android_add_app, android_install_allowed, download_limits, torrent_peers, torrent_files_answer,
             emulator_folders,
             games_rom_folder,
             console_folders_make,
@@ -15160,7 +15322,7 @@ mod tests {
     #[test]
     fn a_restored_queue_takes_journal_order_and_keeps_an_old_journals_order() {
         let entry = |id: &str, order: u64| install::DlEntry {
-            id: id.into(), kind: "release".into(), source_id: None, option: None, repo: None, bt_infohash: None, torrent_limit_kbps: None,
+            id: id.into(), kind: "release".into(), source_id: None, option: None, repo: None, bt_infohash: None, torrent_limit_kbps: None, bt_files: None,
             asset_name: format!("{id}.zip"), part_path: PathBuf::from(format!("{id}.part")), total_bytes: 0,
             dest: PathBuf::from(format!("{id}.zip")), order, queued: true, tag: None, dir: None, host: None,
             torrent_native: false, waits_build: false, group: None,
@@ -16786,27 +16948,91 @@ mod tests {
     #[test]
     fn the_torrent_size_guard_refuses_a_torrent_far_bigger_than_the_shown_size() {
         let meta = torrent_meta(10 * 1024 * 1024 * 1024);
-        let err = check_torrent_meta(&meta, Some(100 * 1024 * 1024), None, 0).unwrap_err().to_string();
+        let err = check_torrent_shown(&meta, Some(100 * 1024 * 1024)).unwrap_err().to_string();
         assert!(err.contains("not the 104857600 the source lists"), "{err}");
     }
 
     #[test]
     fn the_torrent_size_guard_accepts_the_shown_size_and_an_unknown_one() {
         let meta = torrent_meta(104_857_600);
-        assert!(check_torrent_meta(&meta, Some(104_857_600), None, 0).is_ok());
-        assert!(check_torrent_meta(&meta, None, None, 0).is_ok());
-        assert!(check_torrent_meta(&meta, Some(0), None, 0).is_ok());
+        assert!(check_torrent_shown(&meta, Some(104_857_600)).is_ok());
+        assert!(check_torrent_shown(&meta, None).is_ok());
+        assert!(check_torrent_shown(&meta, Some(0)).is_ok());
     }
 
     #[test]
     fn the_torrent_space_guard_counts_only_what_is_still_needed() {
-        let meta = torrent_meta(100);
-        // 90 of the 100 bytes are already on disk: 10 free is enough, 5 is not.
-        assert!(check_torrent_meta(&meta, None, Some(10), 90).is_ok());
-        let err = check_torrent_meta(&meta, None, Some(5), 90).unwrap_err().to_string();
+        // 90 of the selected 100 bytes are already on disk: 10 free is enough, 5 is not.
+        assert!(check_torrent_space(100, Some(10), 90).is_ok());
+        let err = check_torrent_space(100, Some(5), 90).unwrap_err().to_string();
         assert!(err.contains("enough space"), "{err}");
         // Free space that cannot be asked for refuses nothing.
-        assert!(check_torrent_meta(&meta, None, None, 0).is_ok());
+        assert!(check_torrent_space(100, None, 0).is_ok());
+    }
+
+    #[test]
+    fn the_torrent_space_guard_is_recalculated_on_the_chosen_selection() {
+        // A 100-byte torrent of which the player takes only the 10-byte file: 10 free is
+        // enough (the whole torrent would need 90 more), and the already-downloaded bytes
+        // counted are the chosen file's, not the whole folder's.
+        let mut meta = torrent_meta(100);
+        meta.files = vec![
+            torrent::TorrentFile { relative_path: PathBuf::from("big.zip"), len: 90 },
+            torrent::TorrentFile { relative_path: PathBuf::from("small.txt"), len: 10 },
+        ];
+        assert!(check_torrent_space(torrent::selection_total(&meta, &[1]), Some(10), 0).is_ok());
+        assert!(check_torrent_space(torrent::selection_total(&meta, &[0, 1]), Some(10), 0).is_err());
+        let d = std::env::temp_dir().join(format!("rl-bt-selspace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("big.zip"), vec![0u8; 90]).unwrap();
+        // The unchosen file being wholly on disk counts nothing toward the chosen one's need.
+        assert_eq!(torrent_bytes_on_disk(&d, &meta, &[1]), 0);
+        std::fs::write(d.join("small.txt"), vec![0u8; 4]).unwrap();
+        assert_eq!(torrent_bytes_on_disk(&d, &meta, &[1]), 4);
+        assert_eq!(torrent_bytes_on_disk(&d, &meta, &[0, 1]), 94);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn many_files_meta() -> torrent::TorrentMeta {
+        torrent::TorrentMeta {
+            infohash: "0123456789abcdef0123456789abcdef01234567".into(),
+            files: vec![
+                torrent::TorrentFile { relative_path: PathBuf::from("game.zip"), len: 20_000 },
+                torrent::TorrentFile { relative_path: PathBuf::from("sample.mp4"), len: 1_000 },
+                torrent::TorrentFile { relative_path: PathBuf::from("notes.txt"), len: 500 },
+            ],
+            total_bytes: 21_500,
+        }
+    }
+
+    #[test]
+    fn a_fresh_multi_file_torrent_asks_which_files_to_take() {
+        let meta = many_files_meta();
+        // No journal entry, no stored choice: the player is asked (None = ask).
+        assert_eq!(torrent_selection_without_asking(&meta, false, None), None);
+    }
+
+    #[test]
+    fn a_resumed_download_reuses_its_stored_choice_without_asking() {
+        let meta = many_files_meta();
+        // The choice a stopped run journaled (notes included, though the automatic rule
+        // leaves it out) is the selection, checked and sorted, with no new question.
+        assert_eq!(torrent_selection_without_asking(&meta, true, Some(&[2, 0])), Some(vec![0, 2]));
+        // A stale stored choice (a file this torrent doesn't have, or nothing at all)
+        // falls back to the automatic selection instead of failing the resume.
+        assert_eq!(torrent_selection_without_asking(&meta, true, Some(&[9])), Some(torrent::select_files(&meta)));
+        assert_eq!(torrent_selection_without_asking(&meta, true, Some(&[])), Some(torrent::select_files(&meta)));
+    }
+
+    #[test]
+    fn an_old_journal_entry_without_a_choice_resumes_on_the_automatic_selection() {
+        let meta = many_files_meta();
+        // Resumed (the entry is in the journal) but carrying no `bt_files`: the automatic
+        // selection, silently — a journal from before file choice must not be asked about.
+        assert_eq!(torrent_selection_without_asking(&meta, true, None), Some(torrent::select_files(&meta)));
+        // A one-file torrent is never asked about either.
+        assert_eq!(torrent_selection_without_asking(&torrent_meta(10), false, None), Some(vec![0]));
     }
 
     #[test]
