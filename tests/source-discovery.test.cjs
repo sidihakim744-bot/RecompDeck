@@ -236,16 +236,62 @@ test('a browser row shows its facts and one Add; an added one reads Added and do
   assert.match(row, /data-act="registry-add-source" data-url="https:\/\/example\.com\/a\.json"/);
   assert.match(row, /<span class="btn sm main bb-add">Add<\/span>/);
   const have = c.bucketBrowserRow({ name: 'Beta Sources', url: 'https://example.com/b.json', status: [], alreadyAdded: true });
-  assert.match(have, /<span class="bb-have">Added<\/span>/);
+  assert.match(have, /<span class="bb-have">✓ Added<\/span>/);
   assert.doesNotMatch(have, /registry-add-source/);
 });
 
-test("a refused source's browser row carries the fallback, with its error", () => {
+test("a refused source's browser row becomes its guided panel, error and way in together", () => {
   const c = context({});
   const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], alreadyAdded: false, addError: 'The source answered 403.' });
   assert.match(row, /The source answered 403\./);
+  assert.match(row, /Solve the challenge in your browser\./);
+  assert.match(row, /Paste the JSON the page shows, then validate\./);
+  assert.match(row, /<textarea class="field bb-paste" data-bb-paste="https:\/\/example\.com\/blocked\.json"/);
   assert.match(row, /data-act="source-open-browser" data-url="https:\/\/example\.com\/blocked\.json">Open in browser</);
-  assert.match(row, /data-act="source-paste-json" data-url="https:\/\/example\.com\/blocked\.json">Paste the JSON</);
+  assert.match(row, /data-act="bb-validate" data-url="https:\/\/example\.com\/blocked\.json">Validate</);
+  assert.doesNotMatch(row, /registry-add-source|source-paste-json/);
+});
+
+test('Validate pastes the JSON to the core: the row reads Added, a refusal says so inline', async () => {
+  const c = context({ registries: [on], sources: [], settings: { ui: {} } });
+  vm.runInContext(fn(app, 'act'), c);
+  c.srcTwinReset = () => {};
+  c.loadCatalog = async () => {};
+  const toasts = [];
+  c.toast = (m) => toasts.push(m);
+  let drew = 0;
+  c.window.bucketBrowserDraw = () => { drew++; };
+  const asked = [];
+  c.invoke = async (command, args) => {
+    if (command === 'source_ingest_json') {
+      asked.push(args);
+      if (args.text === 'not json') throw new Error("INGEST|That text isn't a list the launcher can read.");
+      return { sources: [] };
+    }
+    if (command === 'source_list') return [];
+    return null;
+  };
+  const errEl = { textContent: '' };
+  const panel = { querySelector: () => errEl };
+  const box = { value: '', closest: () => panel };
+  c.document = { querySelector: (sel) => (sel.indexOf('blocked.json') >= 0 ? box : null) };
+  // An empty box asks for the paste before the core is bothered.
+  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
+  assert.deepEqual(asked, []);
+  assert.equal(errEl.textContent, 'Paste the JSON first.');
+  // A refusal: the core's own words land inline (its code prefix stripped), nothing added.
+  box.value = 'not json';
+  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].url, 'https://example.com/blocked.json');
+  assert.equal(asked[0].text, 'not json');
+  assert.match(errEl.textContent, /isn't a list the launcher can read/);
+  // A good paste: the source is in, the success toast shows, and the row reads Added.
+  box.value = '[{ "title": "Sky Racer", "url": "https://example.com/sky.json" }]';
+  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
+  assert.equal(asked.length, 2);
+  assert.deepEqual(toasts, ['Source added successfully.']);
+  assert.equal(drew, 1);
 });
 
 test("the browser's search filters by name and description, the way search spells things", () => {

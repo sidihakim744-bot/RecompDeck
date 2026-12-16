@@ -4235,5 +4235,10 @@
  "That pasted list is more than 64 MB, so the launcher won't take it.": "Cette liste collée dépasse 64 Mo, le lanceur ne la prendra pas.",
  "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.": "Ce texte n'est pas une liste lisible par le lanceur. Copie le JSON affiché par la page, exactement comme il apparaît, et colle-le à nouveau.",
  "Browse": "Parcourir",
- "No source matches your search.": "Aucune source ne correspond à ta recherche."
+ "No source matches your search.": "Aucune source ne correspond à ta recherche.",
+ "Solve the challenge in your browser.": "Résous le challenge dans ton navigateur.",
+ "Paste the JSON the page shows, then validate.": "Colle le JSON affiché par la page, puis valide.",
+ "Validate": "Valider",
+ "Source added successfully.": "Source ajoutée.",
+ "Sync Games": "Synchroniser les jeux"
 }

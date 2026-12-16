@@ -573,5 +573,10 @@
  "That pasted list is more than 64 MB, so the launcher won't take it.": "That pasted list is more than 64 MB, so the launcher won't take it.",
  "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.": "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.",
  "Browse": "Browse",
- "No source matches your search.": "No source matches your search."
+ "No source matches your search.": "No source matches your search.",
+ "Solve the challenge in your browser.": "Solve the challenge in your browser.",
+ "Paste the JSON the page shows, then validate.": "Paste the JSON the page shows, then validate.",
+ "Validate": "Validate",
+ "Source added successfully.": "Source added successfully.",
+ "Sync Games": "Sync Games"
 }

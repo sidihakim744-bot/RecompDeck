@@ -101,7 +101,7 @@ test('picking Without the Original Game installs only the recomp', async () => {
   assert.equal(c.S.twinChain, undefined);
 });
 
-test('a chooser row shows the core copy facts: source, score, sites, hosts, size, debrid', async () => {
+test('a chooser row shows the copy facts: source, score, size, debrid — the hosts wait for the next step', async () => {
   const hits = [{ id: 'a', name: 'Dantes Inferno', source: 'One', score: 90 }];
   const opts = { a: [{ index: 0, sites: 2, recommended: true, needsDebrid: true, hosts: [{ host: 'x.example' }, { host: 'y.example' }], fileSize: '700 MB' }] };
   const { c, calls } = sourceContext(hits, null, undefined, opts);
@@ -112,10 +112,10 @@ test('a chooser row shows the core copy facts: source, score, sites, hosts, size
   assert.equal(first.con, '');
   assert.match(first.sub, /One/);
   assert.match(first.sub, /90\/100/);
-  assert.match(first.sub, /2 sites/);
-  assert.match(first.sub, /x\.example/);
   assert.match(first.sub, /700 MB/);
   assert.match(first.sub, /Needs Debrid/);
+  // The hoster is the next step's choice: no site count and no host names here.
+  assert.doesNotMatch(first.sub, /sites|x\.example|y\.example/);
 });
 
 test('chooser rows carry their console badge and group under their console heads', async () => {

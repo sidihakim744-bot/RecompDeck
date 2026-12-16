@@ -6587,7 +6587,9 @@ function pageSettings() {
               + `<button type="button" class="btn sm" data-act="source-remove" data-url="${esc(s.url)}">${esc(t('Remove'))}</button>`
               + `</span>`;
             const sub = `${tf('{n} games', { n: s.games })} · ${age(s.age)}${s.enabled ? '' : ' · ' + t('Off')}`;
-            return `<div class="set-row src-row${s.enabled ? '' : ' off'}"><div class="k"><b><span class="src-idx" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><span class="src-dot" style="background:${esc(col)}" aria-hidden="true"></span>${esc(s.label || s.url)}</b><span>${esc(sub)}</span></div>${ctl}</div>`;
+            // An active source wears its check beside its name; an off one has none to show.
+            const ok = s.enabled ? `<span class="src-ok" aria-label="${esc(t('On'))}">✓</span>` : '';
+            return `<div class="set-row src-row${s.enabled ? '' : ' off'}"><div class="k"><b><span class="src-idx" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><span class="src-dot" style="background:${esc(col)}" aria-hidden="true"></span>${esc(s.label || s.url)}${ok}</b><span>${esc(sub)}</span></div>${ctl}</div>`;
           }).join('')
         : `<div class="set-row"><div class="k"><b>${esc(t('No source yet'))}</b><span>${esc(t('Add a list of games by its link, and its games show in the Catalog ready to install.'))}</span></div></div>`;
       // The optional debrid service: its name here, its key only in the app's own data folder.
@@ -6603,7 +6605,7 @@ function pageSettings() {
         + row(t('Download the game too'), t('When you install a recomp for the first time, RecompDeck offers the original game from your sources too — you confirm which copy.'),
           sw('auto_game_dl', (S.settings.ui || {}).auto_game_dl !== false, t('Download the game too'), 'ui-toggle'))
         + list,
-        `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Refresh all'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
+        `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Sync Games'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
         + (typeof sourceDiscoveryGroup === 'function' ? sourceDiscoveryGroup(group, row) : '')
         + group(t('Debrid (optional)'),
           row(t('Debrid service'), t('Unlocks 1fichier, Mega and torrent links, and makes the rest faster. Your key goes where this launcher keeps its other secrets (the system\'s credential store when it has one), never in the settings file.'),
@@ -9737,10 +9739,8 @@ async function downloadGame(id) {
     parts.push(`${x.score || 0}/100`);
     if (x.query && x.query !== x.name) parts.push(x.query);
     if (best) {
-      const sites = typeof best.sites === 'number' && Number.isFinite(best.sites) ? best.sites : (best.hosts || []).length;
-      if (sites) parts.push(tf('{n} sites', { n: sites }));
-      const hosts = (best.hosts || []).map((h) => h && h.host).filter(Boolean);
-      if (hosts.length) parts.push(hosts.join(' · '));
+      // The hoster is picked on the next step, inside the chosen source: this line stays
+      // the copy's own facts, with no host names and no site count on it.
       const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
       if (size) parts.push(size);
       if (best.needsDebrid === true || x.needsDebrid === true) parts.push(t('Needs Debrid'));
@@ -10773,20 +10773,27 @@ function sourceDiscoveryGroup(group, row) {
 
 // One source in the browser, as a full-width row: its name, what it is, the directory's
 // own statuses as listed, and one Add. The row itself is the gesture — clicking it adds
-// the source by the typed link's own road (nothing is added without that click).
+// the source by the typed link's own road (nothing is added without that click). A refused
+// add turns the row into its own guided panel: why it refused, the way in through the
+// player's browser, and the pasted JSON validated right there, replayable.
 function bucketBrowserRow(e) {
   const chips = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('');
   const bits = [e.gamesCount != null ? tf('{n} games', { n: e.gamesCount }) : '', e.description || ''].filter(Boolean).join(' · ');
-  const state = e.alreadyAdded ? `<span class="bb-have">${esc(t('Added'))}</span>`
-    : `<span class="btn sm main bb-add">${esc(t('Add'))}</span>`;
-  const fallback = e.addError ? `<span class="bb-fallback">`
-    + `<span class="bb-err">${esc(e.addError)}</span>`
+  const state = e.alreadyAdded ? `<span class="bb-have">✓ ${esc(t('Added'))}</span>`
+    : e.addError ? '' : `<span class="btn sm main bb-add">${esc(t('Add'))}</span>`;
+  const guide = e.addError ? `<div class="bb-guide">`
+    + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
+    + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
+    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>`
+    + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
+    + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
-    + `</span>` : '';
-  return `<div class="bb-row${e.alreadyAdded ? ' have' : ''}" data-act="${e.alreadyAdded ? '' : 'registry-add-source'}" data-url="${esc(e.url)}" role="${e.alreadyAdded ? 'note' : 'button'}" tabindex="${e.alreadyAdded ? -1 : 0}" aria-label="${esc(e.name || e.url)}">`
+    + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
+    + `</span></div>` : '';
+  const dead = e.alreadyAdded || !!e.addError;
+  return `<div class="bb-row${e.alreadyAdded ? ' have' : ''}${e.addError ? ' err' : ''}" data-act="${dead ? '' : 'registry-add-source'}" data-url="${esc(e.url)}" role="${dead ? 'note' : 'button'}" tabindex="${dead ? -1 : 0}" aria-label="${esc(e.name || e.url)}">`
     + `<span class="bb-main"><b>${esc(e.name || e.url)}</b>${bits ? `<span class="bb-sub">${esc(bits)}</span>` : ''}${chips ? `<span class="bb-chips">${chips}</span>` : ''}</span>`
-    + `<span class="bb-side">${state}${fallback}</span></div>`;
+    + `<span class="bb-side">${state}</span>${guide}</div>`;
 }
 
 // The rows a search word keeps, filtered the way search spells things: the whole
@@ -13007,6 +13014,30 @@ async function act(el, e) {
       // The browser dialog reads the same answers; redraw it while it's open.
       if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'bb-validate': {
+      // The Validate press in a refused row's panel: the pasted JSON goes to the core on
+      // the typed link's road. The row reads Added on success; a refusal keeps its message
+      // inline, with the paste left as it is so the player can fix it and replay.
+      const url = el.dataset.url;
+      const ta = document.querySelector(`[data-bb-paste="${url}"]`);
+      const panel = ta && ta.closest ? ta.closest('.bb-guide') : null;
+      const errEl = panel ? panel.querySelector('.bb-err') : null;
+      const say = (msg) => { if (errEl) errEl.textContent = msg; };
+      if (!ta || !String(ta.value || '').trim()) { say(t('Paste the JSON first.')); return; }
+      try {
+        const r = await invoke('source_ingest_json', { url, text: ta.value });
+        S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+        S.sources = await invoke('source_list'); srcTwinReset();
+        await loadCatalog(true);
+        toast(t('Source added successfully.'));
+        for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+        if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      } catch (e) {
+        say(String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, ''));
+      }
       return;
     }
     case 'source-refresh':
