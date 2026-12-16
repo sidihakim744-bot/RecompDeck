@@ -3,9 +3,8 @@
 //! an index of source links — nothing in it is a game list itself, and browsing one never
 //! adds anything.
 //!
-//! The default registry below is the only address named here, and only as an opt-in
-//! proposal: it starts off, is fetched only when the player turns it on and browses it,
-//! and can be turned off or removed like any registry the player adds by its own URL.
+//! No registry is supplied by the launcher: Discovery opens empty, and a registry
+//! appears here only when the player adds its own link, turned on by that gesture.
 //! Those choices live with the player's other settings (`ui.registries`), in the app's
 //! data folder — never in the project. The catalogue behind a registry stays the
 //! directory's own community list; its statuses are passed through exactly as listed.
@@ -15,11 +14,6 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-/// The one registry proposed by default. It is a community directory, not an official
-/// Hydra list, and it stays off until the player turns it on.
-pub const DEFAULT_URL: &str = "https://api.hydralibrary.com/sources";
-pub const DEFAULT_ID: &str = "hydra-library";
 
 const PAGE_LIMIT: u64 = 100;
 const MAX_PAGES: u64 = 20;
@@ -48,11 +42,8 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn is_default(&self) -> bool {
-        self.id == DEFAULT_ID
-    }
-
-    /// What Settings shows: the registry, and whether it is the proposed default.
+    /// What Settings shows, and the shape a saved registry is kept in: the player's
+    /// own entries (an older build's saved fields are read back the same way).
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
@@ -60,18 +51,7 @@ impl Registry {
             "kind": self.kind,
             "url": self.url,
             "enabled": self.enabled,
-            "default": self.is_default(),
         })
-    }
-}
-
-pub fn default_registry() -> Registry {
-    Registry {
-        id: DEFAULT_ID.to_string(),
-        name: "Hydra Library (community)".to_string(),
-        kind: "directory".to_string(),
-        url: DEFAULT_URL.to_string(),
-        enabled: false,
     }
 }
 
@@ -120,27 +100,27 @@ pub fn stored(ui: &Value) -> Vec<Registry> {
     out
 }
 
-/// Every registry Settings shows: the saved ones, plus the proposed default (off) when
-/// the player has neither saved it nor removed it. Removing the default is remembered
-/// (`ui.registry_default_removed`), so it does not come back as a proposal.
+/// Every registry Settings shows: exactly the saved ones (`ui.registries`, validated
+/// by `stored`). Nothing is proposed on top of them, so a player who has added
+/// nothing sees an empty list. A registry saved by an older build — the former
+/// proposed default included — is simply one of the saved ones here and stays
+/// listed exactly as saved; only the proposal is gone.
 pub fn listed(ui: &Value) -> Vec<Registry> {
-    let mut out = stored(ui);
-    let dismissed = ui.get("registry_default_removed").and_then(Value::as_bool).unwrap_or(false);
-    if !dismissed && !out.iter().any(|r| r.is_default()) {
-        out.insert(0, default_registry());
-    }
-    out
+    stored(ui)
 }
 
 /// Put the registries the core has saved into a settings copy that is about to
 /// replace them: registries change only through their own commands, so a window
 /// holding an older copy must not erase them by saving something else (the same
-/// reason the proxy and save folder are kept in `save_settings`).
+/// reason the proxy and save folder are kept in `save_settings`). The legacy
+/// `registry_default_removed` flag is no longer read or written, so it needs no
+/// keeping; the saved `registries` themselves — former default entry included —
+/// are what must survive.
 pub fn keep_in(ui: &mut Value, saved_ui: &Value) {
     if !ui.is_object() {
         return;
     }
-    for key in ["registries", "registry_default_removed"] {
+    for key in ["registries"] {
         match saved_ui.get(key) {
             Some(v) => ui[key] = v.clone(),
             None => {
@@ -162,45 +142,40 @@ pub fn find<'a>(list: &'a [Registry], id: &str) -> Option<&'a Registry> {
 
 /// Add (or turn on) the registry at `url`. Re-adding a link already listed turns that
 /// entry on instead of making a copy — adding it was the player's explicit gesture.
-/// Returns the new stored list and, when the default's proposed/stored state changed,
-/// the `registry_default_removed` value to keep.
+/// Every link is added the same way, as a custom registry with a stable id from the
+/// link; an entry saved by an older build for the same link is found by its
+/// normalized link and turned on as it stands, id and name included. The second
+/// element is the caller's legacy dismissed-flag slot: no registry is proposed any
+/// more, so no change settles it and it is always `None`.
 pub fn add_to(mut list: Vec<Registry>, raw_url: &str) -> Result<(Vec<Registry>, Option<bool>), Error> {
     let url = validate_registry_url(raw_url)?;
     let key = normalize_url(&url);
     if let Some(r) = list.iter_mut().find(|r| normalize_url(&r.url) == key) {
-        let was_default = r.is_default();
         r.enabled = true;
-        return Ok((list, was_default.then_some(false)));
+        return Ok((list, None));
     }
-    let entry = if key == normalize_url(DEFAULT_URL) {
-        let mut r = default_registry();
-        r.enabled = true;
-        r
-    } else {
-        Registry { id: registry_id(&url), name: crate::sources::label(&url), kind: "custom".to_string(), url, enabled: true }
-    };
-    let was_default = entry.is_default();
+    let entry = Registry { id: registry_id(&url), name: crate::sources::label(&url), kind: "custom".to_string(), url, enabled: true };
     list.push(entry);
-    Ok((list, was_default.then_some(false)))
+    Ok((list, None))
 }
 
-/// Turn one registry on or off. Turning the proposed default on saves it as a stored
-/// entry (still only ever fetched when the player browses it).
+/// Turn one registry on or off (still only ever fetched when the player browses it).
+/// The second element is the caller's legacy dismissed-flag slot, always `None`:
+/// no registry is proposed any more, so nothing settles it.
 pub fn set_enabled_in(mut list: Vec<Registry>, id: &str, enabled: bool) -> Result<(Vec<Registry>, Option<bool>), Error> {
     let Some(r) = list.iter_mut().find(|r| r.id == id) else { return Err(not_found()) };
     r.enabled = enabled;
-    let dismissed = r.is_default().then_some(false);
-    Ok((list, dismissed))
+    Ok((list, None))
 }
 
-/// Remove one registry. Removing the default — proposed or saved — is remembered, so
-/// the proposal does not reappear on the next opening.
+/// Remove one registry. The second element is the caller's legacy dismissed-flag
+/// slot, always `None`: no registry is proposed any more, so nothing settles it.
 pub fn remove_from(mut list: Vec<Registry>, id: &str) -> Result<(Vec<Registry>, Option<bool>), Error> {
     if find(&list, id).is_none() {
         return Err(not_found());
     }
     list.retain(|r| r.id != id);
-    Ok((list, (id == DEFAULT_ID).then_some(true)))
+    Ok((list, None))
 }
 
 /// One source a registry lists, as browsing shows it. Statuses go through exactly as
@@ -605,24 +580,73 @@ mod tests {
     }
 
     #[test]
-    fn the_default_registry_is_proposed_off_until_turned_on() {
-        let ui = json!({});
-        let list = listed(&ui);
-        assert_eq!(list.len(), 1);
-        assert!(list[0].is_default());
-        assert!(!list[0].enabled);
-        let (on, dismissed) = set_enabled_in(list, DEFAULT_ID, true).unwrap();
-        assert!(on[0].enabled);
-        assert_eq!(dismissed, Some(false));
+    fn listed_is_empty_when_no_registry_is_stored() {
+        assert!(listed(&json!({})).is_empty());
+        assert!(listed(&json!({"registries": []})).is_empty());
     }
 
     #[test]
-    fn removing_the_default_is_remembered() {
-        let (left, dismissed) = remove_from(listed(&json!({})), DEFAULT_ID).unwrap();
-        assert!(left.is_empty());
-        assert_eq!(dismissed, Some(true));
-        let ui = json!({"registries": [], "registry_default_removed": true});
-        assert!(listed(&ui).is_empty());
+    fn a_stored_registry_is_listed_exactly_as_saved() {
+        // The first entry is as the former proposed default saved it (id, name and
+        // kind included): it stays listed as it stands, only the proposal is gone.
+        let ui = json!({"registries": [
+            {"id": "hydra-library", "name": "Hydra Library (community)", "kind": "directory", "url": "https://api.hydralibrary.com/sources", "enabled": false},
+            {"id": "mine", "name": "Mine", "kind": "custom", "url": "https://example.com/api", "enabled": true}
+        ]});
+        let list = listed(&ui);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "hydra-library");
+        assert_eq!(list[0].name, "Hydra Library (community)");
+        assert_eq!(list[0].kind, "directory");
+        assert_eq!(list[0].url, "https://api.hydralibrary.com/sources");
+        assert!(!list[0].enabled);
+        assert!(list[1].enabled);
+    }
+
+    #[test]
+    fn adding_the_former_default_link_by_hand_makes_a_custom_registry() {
+        // Pasting that link is the player's own act: it gets no special treatment,
+        // just the custom entry (stable id from the link) any other link gets.
+        let (one, dismissed) = add_to(vec![], "https://api.hydralibrary.com/sources").unwrap();
+        assert_eq!(dismissed, None);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].kind, "custom");
+        assert!(one[0].enabled);
+        assert_ne!(one[0].id, "hydra-library");
+        assert!(one[0].id.starts_with("reg-"), "{}", one[0].id);
+        let (two, _) = add_to(one.clone(), "https://api.hydralibrary.com/sources").unwrap();
+        assert_eq!(two.len(), 1);
+        assert_eq!(two[0].id, one[0].id);
+    }
+
+    #[test]
+    fn a_registry_serializes_as_a_plain_saved_entry() {
+        let one = Registry { id: "mine".to_string(), name: "Mine".to_string(), kind: "custom".to_string(), url: "https://example.com/api".to_string(), enabled: true };
+        assert_eq!(one.to_json(), json!({"id": "mine", "name": "Mine", "kind": "custom", "url": "https://example.com/api", "enabled": true}));
+    }
+
+    #[test]
+    fn turning_a_stored_registry_on_and_off_changes_only_its_state() {
+        let saved = Registry { id: "hydra-library".to_string(), name: "Hydra Library (community)".to_string(), kind: "directory".to_string(), url: "https://api.hydralibrary.com/sources".to_string(), enabled: false };
+        let (on, dismissed) = set_enabled_in(vec![saved.clone()], "hydra-library", true).unwrap();
+        assert!(on[0].enabled);
+        assert_eq!(dismissed, None);
+        let (off, _) = set_enabled_in(on, "hydra-library", false).unwrap();
+        assert!(!off[0].enabled);
+        assert!(set_enabled_in(vec![saved], "missing", true).is_err());
+    }
+
+    #[test]
+    fn removing_a_stored_registry_removes_only_that_one() {
+        let ui = json!({"registries": [
+            {"id": "hydra-library", "name": "Hydra Library (community)", "kind": "directory", "url": "https://api.hydralibrary.com/sources", "enabled": true},
+            {"id": "mine", "name": "Mine", "kind": "custom", "url": "https://example.com/api", "enabled": true}
+        ]});
+        let (left, dismissed) = remove_from(listed(&ui), "hydra-library").unwrap();
+        assert_eq!(dismissed, None);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "mine");
+        assert!(remove_from(left, "hydra-library").is_err());
     }
 
     #[test]
@@ -659,22 +683,19 @@ mod tests {
 
     #[test]
     fn a_settings_save_keeps_the_registries_the_core_saved() {
-        let saved = json!({"registries": [{"id": "a", "url": "https://example.com/api", "enabled": true}], "registry_default_removed": true});
+        let saved = json!({"registries": [{"id": "a", "url": "https://example.com/api", "enabled": true}]});
         let mut ui = json!({"registries": [], "other": 1});
         keep_in(&mut ui, &saved);
         assert_eq!(ui["registries"], saved["registries"]);
-        assert_eq!(ui["registry_default_removed"], true);
         assert_eq!(ui["other"], 1);
         keep_in(&mut ui, &json!({}));
         assert!(ui.get("registries").is_none());
-        assert!(ui.get("registry_default_removed").is_none());
     }
 
     #[tokio::test]
     async fn an_off_registry_is_never_fetched() {
-        let reg = default_registry();
-        assert!(!reg.enabled);
-        let err = browse(&reqwest::Client::new(), &reg, "", &[]).await.unwrap_err();
+        let off = reg("offdir", "Off Directory", false);
+        let err = browse(&reqwest::Client::new(), &off, "", &[]).await.unwrap_err();
         assert!(err.to_string().contains("off"), "{err}");
     }
 
@@ -754,7 +775,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_all_with_no_registry_on_answers_empty() {
-        let off = [default_registry(), reg("r2", "Also Off", false)];
+        let off = [reg("r1", "First Off", false), reg("r2", "Also Off", false)];
         let out = search_all(&reqwest::Client::new(), &off, "anything", &[]).await;
         assert_eq!(out, json!({"entries": [], "registries": []}));
     }
