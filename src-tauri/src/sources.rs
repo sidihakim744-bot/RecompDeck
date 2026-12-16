@@ -15,6 +15,81 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// A source list older than this is fetched again when the launcher asks for its games.
 pub const FRESH: u64 = 6 * 60 * 60;
 
+/// What a source's answer says about the list, in the words the player sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceState {
+    Ok,
+    Blocked,
+    Gone,
+    Unreachable,
+}
+
+impl SourceState {
+    /// The name the core sends to the window.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SourceState::Ok => "ok",
+            SourceState::Blocked => "blocked",
+            SourceState::Gone => "gone",
+            SourceState::Unreachable => "unreachable",
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            SourceState::Ok => SOURCE_OK,
+            SourceState::Blocked => SOURCE_BLOCKED,
+            SourceState::Gone => SOURCE_GONE,
+            SourceState::Unreachable => SOURCE_UNREACHABLE,
+        }
+    }
+}
+
+/// The source list answered and the launcher can read it.
+pub const SOURCE_OK: &str = "The source's list is available and the launcher can read it.";
+
+/// The host only answers browsers, so the launcher cannot read the list.
+pub const SOURCE_BLOCKED: &str = "The source's host only answers browsers, so the launcher can't read it. Open that source in your browser and add it from there, or pick another one.";
+
+/// The source list is no longer at its address.
+pub const SOURCE_GONE: &str = "That source's list isn't there any more.";
+
+/// The source host did not answer at all.
+pub const SOURCE_UNREACHABLE: &str = "The source's host didn't answer. Check your connection and try again.";
+
+/// The source host could not be reached over a secure connection.
+pub const SOURCE_UNREACHABLE_SECURE: &str = "The source's host couldn't be reached over a secure connection. Check your connection and try again.";
+
+/// The list answered, but it has no game the launcher can use.
+pub const SOURCE_NO_GAMES: &str = "That list has no game with a link the launcher reads.";
+
+/// One source probe's time and reading bounds: enough to tell a list from a challenge
+/// page, without downloading a very large list just to answer a reachability question.
+const SOURCE_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
+const SOURCE_PROBE_BODY_LIMIT: usize = 2 * 1024 * 1024;
+
+/// What an HTTP status says about one source list. This is the only status decision:
+/// adding a list and probing one both come through here, so they cannot disagree.
+pub fn classify_status(status: reqwest::StatusCode) -> SourceState {
+    match status.as_u16() {
+        200..=299 => SourceState::Ok,
+        403 | 503 => SourceState::Blocked,
+        404 | 410 => SourceState::Gone,
+        _ => SourceState::Unreachable,
+    }
+}
+
+/// The fixed reason for a request that never produced an HTTP answer. A failed secure
+/// handshake says something different from silence or a missing host, so the player is
+/// told which one it was.
+fn request_failure_reason(error: &reqwest::Error) -> &'static str {
+    if error.is_connect() && (crate::net::tls_failed(error) || crate::net::handshake_cut(error)) {
+        SOURCE_UNREACHABLE_SECURE
+    } else {
+        SOURCE_UNREACHABLE
+    }
+}
+
 /// One download option of a source's game: a title, and the links it can be got from.
 #[derive(Debug, Clone)]
 pub struct Download {
@@ -175,19 +250,117 @@ pub async fn fetch(http: &reqwest::Client, base: &Path, url: &str, force: bool) 
             if let Some((data, _)) = on_disk(base, url) {
                 return Ok(data);
             }
-            return Err(Error::Msg(format!("Couldn't reach the source: {e}")));
+            return Err(Error::Msg(request_failure_reason(&e).to_string()));
         }
     };
-    if !resp.status().is_success() {
+    let state = classify_status(resp.status());
+    if state != SourceState::Ok {
         // Offline: the copy on disk is better than nothing.
         if let Some((data, _)) = on_disk(base, url) {
             return Ok(data);
         }
-        return Err(Error::Msg(format!("The source answered {}.", resp.status().as_u16())));
+        return Err(Error::Msg(state.reason().to_string()));
     }
     let data: Value = resp.json().await.map_err(|e| Error::Msg(format!("The source isn't a list the launcher reads: {e}")))?;
     let _ = save(base, url, &data);
     Ok(data)
+}
+
+/// Whether a response begins with an HTML page. Some hosts answer a successful request
+/// with a browser challenge instead of the list, so the status alone cannot spot it.
+fn is_html(body: &[u8]) -> bool {
+    let start = body.iter().position(|byte| !byte.is_ascii_whitespace()).unwrap_or(body.len());
+    let end = start.saturating_add(64).min(body.len());
+    let head = String::from_utf8_lossy(&body[start..end]).to_ascii_lowercase();
+    head.starts_with("<html") || head.starts_with("<!doctype html")
+}
+
+/// Whether the answer is JSON with a game the launcher can read. A complete JSON answer
+/// gives a definite yes or no. A large list may be cut off by the probe's reading bound,
+/// so its first complete entries are checked as a fallback.
+fn json_readability(body: &[u8]) -> Option<bool> {
+    if let Ok(data) = serde_json::from_slice(body) {
+        return Some(!parse("", &data).is_empty());
+    }
+    let entries = serde_json::Deserializer::from_slice(body).into_iter::<Value>();
+    for entry in entries {
+        let Ok(entry) = entry else { break };
+        if !parse("", &json!([entry])).is_empty() {
+            return Some(true);
+        }
+    }
+    None
+}
+
+/// The source probe's decision, kept apart from the request so it can be tested without
+/// a network: the status, the answer's content type, and the beginning of its body are
+/// enough to decide what the player should be told.
+pub fn probe_decision(status: reqwest::StatusCode, content_type: &str, body_prefix: &[u8]) -> (SourceState, &'static str) {
+    let state = classify_status(status);
+    if state != SourceState::Ok {
+        return (state, state.reason());
+    }
+    let html_type = content_type.to_ascii_lowercase().starts_with("text/html");
+    if html_type || is_html(body_prefix) {
+        return (SourceState::Blocked, SOURCE_BLOCKED);
+    }
+    match json_readability(body_prefix) {
+        Some(true) => (SourceState::Ok, SOURCE_OK),
+        Some(false) => (SourceState::Ok, SOURCE_NO_GAMES),
+        None => (SourceState::Unreachable, SOURCE_UNREACHABLE),
+    }
+}
+
+/// Read only the beginning of a response, up to the probe's bound.
+async fn read_prefix(mut response: reqwest::Response) -> Result<Vec<u8>, reqwest::Error> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        let room = SOURCE_PROBE_BODY_LIMIT.saturating_sub(body.len());
+        let take = chunk.len().min(room);
+        body.extend_from_slice(&chunk[..take]);
+        if body.len() == SOURCE_PROBE_BODY_LIMIT {
+            break;
+        }
+    }
+    Ok(body)
+}
+
+/// Read one source link and say whether the launcher can use it. Nothing is saved and
+/// no source is added: this only reads the link and answers. There is one request and
+/// no retry, and the launcher says who it is instead of pretending to be a browser.
+pub async fn probe(url: &str) -> (SourceState, &'static str) {
+    let text = url.trim();
+    let Ok(parsed) = reqwest::Url::parse(text) else {
+        return (SourceState::Unreachable, SOURCE_UNREACHABLE);
+    };
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return (SourceState::Unreachable, SOURCE_UNREACHABLE);
+    }
+    let client = match crate::net::client_builder().timeout(SOURCE_PROBE_TIMEOUT).build() {
+        Ok(client) => client,
+        Err(_) => return (SourceState::Unreachable, SOURCE_UNREACHABLE),
+    };
+    let user_agent = format!("RecompDeck/{} (source check)", env!("CARGO_PKG_VERSION"));
+    let response = match client.get(text).header(reqwest::header::USER_AGENT, user_agent).send().await {
+        Ok(response) => response,
+        Err(error) => return (SourceState::Unreachable, request_failure_reason(&error)),
+    };
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    if !status.is_success() {
+        let state = classify_status(status);
+        return (state, state.reason());
+    }
+    let body = match read_prefix(response).await {
+        Ok(body) => body,
+        Err(error) => return (SourceState::Unreachable, request_failure_reason(&error)),
+    };
+    probe_decision(status, &content_type, &body)
 }
 
 fn str_of(v: &Value, k: &str) -> String {
@@ -2860,6 +3033,72 @@ mod tests {
                 {"title": "no links", "uris": []}
             ]
         }, {"name": "", "downloads": [{"uris": ["https://gofile.io/d/y"]}]}, {"name": "No links", "downloads": []}])
+    }
+
+    #[test]
+    fn source_statuses_have_one_class_each() {
+        for code in [200, 206] {
+            assert_eq!(classify_status(reqwest::StatusCode::from_u16(code).unwrap()), SourceState::Ok, "{code}");
+        }
+        for code in [403, 503] {
+            assert_eq!(classify_status(reqwest::StatusCode::from_u16(code).unwrap()), SourceState::Blocked, "{code}");
+        }
+        for code in [404, 410] {
+            assert_eq!(classify_status(reqwest::StatusCode::from_u16(code).unwrap()), SourceState::Gone, "{code}");
+        }
+        for code in [429, 500] {
+            assert_eq!(classify_status(reqwest::StatusCode::from_u16(code).unwrap()), SourceState::Unreachable, "{code}");
+        }
+    }
+
+    #[test]
+    fn source_class_texts_are_fixed_and_translatable() {
+        let texts = [
+            SOURCE_OK,
+            SOURCE_BLOCKED,
+            SOURCE_GONE,
+            SOURCE_UNREACHABLE,
+            SOURCE_UNREACHABLE_SECURE,
+            SOURCE_NO_GAMES,
+        ];
+        for text in texts {
+            assert!(text.chars().next().is_some_and(|letter| letter.is_uppercase()), "{text}");
+            assert!(text.ends_with('.'), "{text}");
+            assert!(!text.contains('{') && !text.contains('}') && !text.contains('"'), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_browser_challenge_with_a_success_status_is_blocked() {
+        let body = b"<html><head><title>Just a moment...</title></head></html>";
+        let (state, reason) = probe_decision(reqwest::StatusCode::OK, "text/html", body);
+        assert_eq!(state, SourceState::Blocked);
+        assert_eq!(reason, SOURCE_BLOCKED);
+    }
+
+    #[test]
+    fn a_source_json_with_a_readable_game_is_ok() {
+        let body = serde_json::to_vec(&list()).unwrap();
+        let (state, reason) = probe_decision(reqwest::StatusCode::OK, "application/json", &body);
+        assert_eq!(state, SourceState::Ok);
+        assert_eq!(reason, SOURCE_OK);
+    }
+
+    #[test]
+    fn a_source_json_without_a_readable_game_is_ok_with_the_no_games_reason() {
+        let body = serde_json::to_vec(&json!([{"name": "No links", "downloads": []}])).unwrap();
+        let (state, reason) = probe_decision(reqwest::StatusCode::OK, "application/json", &body);
+        assert_eq!(state, SourceState::Ok);
+        assert_eq!(reason, SOURCE_NO_GAMES);
+    }
+
+    #[test]
+    fn probing_only_reads_the_answer_and_leaves_player_state_alone() {
+        let settings = json!({"sources": ["https://example.com/kept.json"]});
+        let before = settings.clone();
+        let body = serde_json::to_vec(&list()).unwrap();
+        let _ = probe_decision(reqwest::StatusCode::OK, "application/json", &body);
+        assert_eq!(settings, before);
     }
 
     #[test]

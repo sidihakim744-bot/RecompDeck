@@ -7163,12 +7163,24 @@ async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
     let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
     let games = sources::parse(&url, &data).len();
     if games == 0 {
-        return Err(Error::Msg("That list has no game with a link the launcher reads.".into()));
+        return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
     }
     set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
     let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
     // The list comes back so the window's copy stays in step (it saves the whole settings next).
     Ok(json!({"games": games, "sources": list}))
+}
+
+/// Read one source link and say whether the launcher can use it. This only reads the
+/// link: it never adds a source, changes settings, or writes the source cache.
+#[tauri::command(async)]
+async fn source_probe(url: String) -> Res<Value> {
+    let (state, reason) = sources::probe(&url).await;
+    Ok(json!({
+        "state": state.as_str(),
+        "ok": state == sources::SourceState::Ok,
+        "reason": reason,
+    }))
 }
 
 /// Add a source list from a file on this PC (a JSON list the player saved themselves).
@@ -7182,7 +7194,7 @@ async fn source_add_file(st: State<'_, App>, path: String) -> Res<Value> {
     let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
     let games = sources::parse(&url, &data).len();
     if games == 0 {
-        return Err(Error::Msg("That list has no game with a link the launcher reads.".into()));
+        return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
     }
     set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
     let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
@@ -15037,7 +15049,7 @@ pub fn run() {
             android_cloud_saves,
             android_log,
             add_github,
-            source_list, source_add, source_add_file, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
+            source_list, source_add, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
             source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse, registry_search_all,
             github_lookup,
             github_art,
