@@ -2367,8 +2367,7 @@ button.choice:hover,button.choice:focus-visible{border-color:var(--cyan)}
 @media (max-width:820px){
   .page{padding-left:20px;padding-right:20px}
   .set-wrap{grid-template-columns:minmax(0,1fr);gap:16px}
-  .set-nav{position:static;flex-direction:row;overflow-x:auto;overflow-y:hidden;max-height:none;scrollbar-width:none;gap:4px;padding-bottom:4px}
-  .set-nav::-webkit-scrollbar{display:none}
+  .set-nav{position:static;flex-direction:row;flex-wrap:wrap;overflow:visible;max-height:none;gap:4px;padding-bottom:4px}
   .set-nav .set-tab{flex:none;white-space:nowrap}
   .set-row{flex-wrap:wrap}
   .set-row .k{flex:1 1 220px}
@@ -3924,8 +3923,15 @@ body.light .gp-hero-in .gp-chips .tag{background:rgba(255,255,255,.7)}
 /* ---- Settings: sections as a horizontal bar that sticks under the top of the page ---- */
 .set-page{max-width:1320px}
 .set-wrap{display:flex;flex-direction:column;gap:24px}
-.set-nav{position:sticky;top:10px;flex-direction:row;gap:6px;max-height:none;overflow-x:auto;overflow-y:hidden;z-index:8;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l)}
+/* The bar wraps instead of hiding tabs past its edge: every section stays reachable. */
+.set-nav{position:sticky;top:10px;flex-direction:row;flex-wrap:wrap;gap:6px;max-height:none;overflow:visible;z-index:8;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l)}
 .set-tab{height:48px;padding:0 16px;border-radius:var(--r-m);font-size:15.5px}
+/* A setting's title that acts: a registry's name opens it. It reads as the row's own bold
+   title, underlined only on hover, so it doesn't look like a second button in the row. */
+.linklike{font:inherit;font-weight:inherit;color:inherit;text-align:left;padding:0;border:0;background:none;cursor:pointer}
+.linklike:hover,.linklike:focus-visible{text-decoration:underline;color:var(--cyan)}
+.paste-json{width:100%;min-height:150px;resize:vertical;font-family:var(--mono,monospace);font-size:13px;white-space:pre;overflow:auto}
+.paste-err{color:var(--bad,var(--cyan));min-height:18px;margin:6px 0 0}
 .set-body .switch{width:60px;height:34px}
 .set-body .switch::after{width:28px;height:28px}
 .set-body .switch[aria-checked=true]::after{transform:translateX(26px)}

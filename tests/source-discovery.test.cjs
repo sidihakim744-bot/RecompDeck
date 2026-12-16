@@ -25,7 +25,7 @@ function context(s, listAnswer, searchAnswer) {
   c.calls = calls;
   c.group = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   c.row = (b, sub, ctl) => `<div class="set-row"><b>${c.esc(b)}</b><span>${c.esc(sub)}</span>${ctl}</div>`;
-  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'registryPickedEntries', 'registrySetPicked', 'registryForgetPicked', 'registryForgetSearchPicked', 'addSelectedRegistrySources', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
+  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'registryPickedEntries', 'registrySetPicked', 'registryForgetPicked', 'registryForgetSearchPicked', 'addSelectedRegistrySources', 'browseRegistryById', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
   return c;
 }
 
@@ -302,4 +302,93 @@ test('forgetting a registry drops its ticks, and unticking drops a source', () =
   assert.equal(c.registryPickedEntries().map((e) => e.url).join(','), 'https://example.com/other.json');
   c.registrySetPicked('https://example.com/other.json', false);
   assert.equal(c.registryPickedEntries().length, 0);
+});
+
+test('with no registry at all, the screen invites adding a library and names no directory as required', () => {
+  const c = context({ registries: [] });
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /No library yet\./);
+  // The well-known directory is only a grey hint: the field starts empty.
+  assert.match(html, /id="registry-url" type="url" placeholder="https:\/\/library\.hydra\.wiki\/"/);
+  assert.doesNotMatch(html, /id="registry-url"[^>]*value="/);
+  assert.doesNotMatch(html, /registry-toggle/);
+});
+
+test('a source that refused the launcher keeps its own way in: open in browser, or paste the JSON', () => {
+  const s = browsed();
+  s.registryBrowse.r1.items[0].addError = 'The source answered 403.';
+  const c = context(s);
+  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  assert.match(html, /data-act="source-open-browser" data-url="https:\/\/example\.com\/a\.json">Open in browser</);
+  assert.match(html, /data-act="source-paste-json" data-url="https:\/\/example\.com\/a\.json">Paste the JSON</);
+  // An entry that failed for no reason of its own keeps the plain Add only.
+  assert.doesNotMatch(html, /source-open-browser" data-url="https:\/\/example\.com\/c\.json"/);
+});
+
+test('clicking a registry name opens it: an off registry is turned on first, with the player’s yes, then browsed', async () => {
+  const s = { registries: [{ id: 'r1', name: 'Off Directory', url: 'https://example.com/api', enabled: false }] };
+  const c = context(s);
+  vm.runInContext(fn(app, 'act'), c);
+  c.ask = async () => 'go';
+  const calls = [];
+  c.invoke = async (command, args) => {
+    calls.push([command, args]);
+    if (command === 'registry_set_enabled') return [{ id: 'r1', name: 'Off Directory', url: 'https://example.com/api', enabled: true }];
+    if (command === 'registry_browse') return [{ name: 'Alpha Sources', url: 'https://example.com/a.json', status: [], alreadyAdded: false }];
+    return null;
+  };
+  await c.act({ dataset: { act: 'registry-open', id: 'r1' } });
+  assert.deepEqual(calls.map((x) => x[0]), ['registry_set_enabled', 'registry_browse']);
+  assert.equal(calls[0][1].id, 'r1');
+  assert.equal(calls[0][1].enabled, true);
+  assert.equal(s.registries[0].enabled, true);
+  assert.equal(s.registryBrowse.r1.items.length, 1);
+});
+
+test('a registry click the player cancels asks nothing', async () => {
+  const c = context({ registries: [{ id: 'r1', name: 'Off', url: 'https://example.com/api', enabled: false }] });
+  vm.runInContext(fn(app, 'act'), c);
+  c.ask = async () => null;
+  await c.act({ dataset: { act: 'registry-open', id: 'r1' } });
+  assert.deepEqual(c.calls, []);
+});
+
+test('Open in browser opens the source link, and Paste the JSON opens the pasting dialog', async () => {
+  const c = context(browsed());
+  vm.runInContext(fn(app, 'act'), c);
+  const pasted = [];
+  c.pasteSourceModal = (u) => pasted.push(u);
+  await c.act({ dataset: { act: 'source-open-browser', url: 'https://example.com/a.json' } });
+  await c.act({ dataset: { act: 'source-paste-json', url: 'https://example.com/a.json' } });
+  assert.equal(c.calls.length, 1);
+  assert.equal(c.calls[0][0], 'open_url');
+  assert.equal(c.calls[0][1].url, 'https://example.com/a.json');
+  assert.deepEqual(pasted, ['https://example.com/a.json']);
+});
+
+test('pasting an empty box says to paste first, and a refused list shows the core’s error in the dialog', async () => {
+  const c = context({});
+  vm.runInContext(fn(app, 'pasteSourceModal'), c);
+  let click, closed = false;
+  c.modal = (html, onClick) => { click = onClick; return {}; };
+  const errEl = { textContent: '' };
+  const box = { value: '   ' };
+  c.document = { getElementById: (id) => (id === 'paste-json' ? box : errEl) };
+  const asked = [];
+  c.invoke = async (command, args) => {
+    asked.push([command, args]);
+    throw new Error("That text isn't a list the launcher can read.");
+  };
+  c.pasteSourceModal('https://example.com/a.json');
+  await click({ dataset: { x: 'yes' } }, () => { closed = true; });
+  assert.equal(errEl.textContent, 'Paste the JSON first.');
+  assert.deepEqual(asked, []);
+  box.value = 'not json';
+  await click({ dataset: { x: 'yes' } }, () => { closed = true; });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0][0], 'source_ingest_json');
+  assert.equal(asked[0][1].url, 'https://example.com/a.json');
+  assert.equal(asked[0][1].text, 'not json');
+  assert.match(errEl.textContent, /isn't a list the launcher can read/);
+  assert.equal(closed, false);
 });

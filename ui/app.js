@@ -10752,11 +10752,35 @@ async function addSelectedRegistrySources() {
   S.registryAddSummary = { added, failed };
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
 }
+// One registry's list asked for and kept on S: the Search press and opening a
+// registry both come here, so a registry is browsed the same way from either.
+async function browseRegistryById(id) {
+  const qEl = document.getElementById('registry-q-' + id);
+  const query = qEl ? qEl.value : '';
+  // A new browse starts clean: ticks from the list it replaces don't carry onto the new one.
+  registryForgetPicked(id);
+  S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { loading: true } });
+  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+  try {
+    const items = await invoke('registry_browse', { id, query });
+    S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { items: Array.isArray(items) ? items : [] } });
+  } catch (err) {
+    S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { error: String(err && err.message ? err.message : err) } });
+  }
+  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+}
+
 function sourceDiscoveryGroup(group, row) {
   if (S.registries === undefined) {
     S.registries = null;
     invoke('registry_list').then((v) => { S.registries = Array.isArray(v) ? v : []; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.registries = []; });
   }
+  // The same row as `row`, but its title may hold markup: a registry's name is a
+  // button that opens it, so clicking the name does something instead of nothing.
+  const rowH = (bHtml, s, ctl) => `<div class="set-row"><div class="k"><b>${bHtml}</b><span>${esc(s)}</span></div>${ctl}</div>`;
+  // Nothing is shipped with a library link: the list is the player's own, and an
+  // empty one says how to start, without naming any directory as if it were required.
+  const emptyInvite = (S.registries && S.registries.length) ? '' : row(t('No library yet.'), t('Paste the link of a source directory above to add it. Then search it for the sources you want.'), '');
   const foundRows = (r) => {
     const b = (S.registryBrowse || {})[r.id];
     if (!r.enabled || !b) return '';
@@ -10780,7 +10804,14 @@ function sourceDiscoveryGroup(group, row) {
     const add = e.alreadyAdded
       ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
       : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>`;
-    return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${box}${add}</span></div>`;
+    // A source that refused the launcher's request keeps its own way in: the player
+    // opens it in their browser and pastes back the JSON it shows (nothing is
+    // solved or bypassed, and nothing is saved until the pasted list is valid).
+    const fallback = e.addError ? `<span class="acts">`
+      + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
+      + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
+      + `</span>` : '';
+    return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${box}${add}</span>${fallback}</div>`;
   };
   // The merged answer of a search across every enabled registry: a registry that
   // did not answer gets its own sober line, and the others' sources still show.
@@ -10802,7 +10833,7 @@ function sourceDiscoveryGroup(group, row) {
           + `<button type="button" class="btn sm danger" data-act="registry-remove" data-id="${esc(r.id)}">${esc(t('Remove'))}</button>`
           + `</span>`;
         const sub = `${r.url || ''}${r.enabled ? '' : ' · ' + t('Off')}`;
-        const head = row(r.name || r.url, sub, ctl);
+        const head = rowH(`<button type="button" class="linklike" data-act="registry-open" data-id="${esc(r.id)}">${esc(r.name || r.url)}</button>`, sub, ctl);
         const search = r.enabled ? row(t('Search the registry'), r.name || '', `<span class="acts"><input class="field sm" id="registry-q-${esc(r.id)}" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-browse" data-id="${esc(r.id)}">${esc(t('Search'))}</button></span>`) : '';
         return head + search + foundRows(r);
       }).join('');
@@ -10813,9 +10844,41 @@ function sourceDiscoveryGroup(group, row) {
   return group(t('Discover Sources'),
     `<p class="set-note">${esc(t('Community catalogue — not official, as-is. Check a source before you add it.'))}</p>`
     + searchHead + searchRows()
+    // The link field starts empty, with the well-known directory only as a grey
+    // hint: nothing is fetched or added until the player types a link and presses Add.
     + row(t('Add a Registry'), t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'),
-        `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
-    + regRows + bar);
+        `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://library.hydra.wiki/" spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
+    + emptyInvite + regRows + bar);
+}
+
+// The way in for a source that only answers browsers: the player opens it in their
+// own browser, copies the JSON the page shows, and pastes it here. The core checks
+// it like any list and keeps it as that source's own copy; cancelling saves nothing.
+function pasteSourceModal(url) {
+  modal(`<h3>${esc(t('Add a Source by Hand'))}</h3>
+    <p class="muted">${esc(t('That source only answers browsers. Open it in your browser, copy the JSON it shows, and paste it here.'))}</p>
+    <p class="muted path">${esc(url)}</p>
+    <textarea class="field paste-json" id="paste-json" rows="8" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>
+    <p class="paste-err" id="paste-err" role="alert"></p>
+    <div class="acts"><button type="button" class="btn" data-x="open">${esc(t('Open in browser'))}</button><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn main" data-x="yes">${esc(t('Add'))}</button></div>`,
+  async (x, close) => {
+    if (x.dataset.x === 'open') { invoke('open_url', { url }).catch(fail); return; }
+    if (x.dataset.x !== 'yes') return;
+    const ta = document.getElementById('paste-json'), err = document.getElementById('paste-err');
+    const text = ta ? ta.value : '';
+    if (!text.trim()) { if (err) err.textContent = t('Paste the JSON first.'); return; }
+    try {
+      const r = await invoke('source_ingest_json', { url, text });
+      S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+      S.sources = await invoke('source_list'); srcTwinReset();
+      await loadCatalog(true);
+      toast(tf('{n} games added from the source.', { n: r.games }));
+      close();
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+    } catch (e) {
+      if (err) err.textContent = String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, '');
+    }
+  }, t('Add a Source by Hand'));
 }
 
 function gameAccountsGroup(group, row) {
@@ -12916,20 +12979,30 @@ async function act(el, e) {
     case 'registry-browse': {
       // The Search press is the browse gesture: nothing asked this registry before it,
       // and turning it on alone asks for nothing either.
+      await browseRegistryById(el.dataset.id);
+      return;
+    }
+    case 'registry-open': {
+      // Opening a registry by its name is the gesture the player expected: an off one
+      // is turned on first, with their yes, then its list is asked for.
       const id = el.dataset.id;
-      const qEl = document.getElementById('registry-q-' + id);
-      const query = qEl ? qEl.value : '';
-      // A new browse starts clean: ticks from the list it replaces don't carry onto the new one.
-      registryForgetPicked(id);
-      S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { loading: true } });
-      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      try {
-        const items = await invoke('registry_browse', { id, query });
-        S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { items: Array.isArray(items) ? items : [] } });
-      } catch (err) {
-        S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { error: String(err && err.message ? err.message : err) } });
+      const cur = (S.registries || []).find((r) => r.id === id);
+      if (!cur) return;
+      if (!cur.enabled) {
+        const go = await ask(t('Open this library?'), `<p>${esc(t('It is off. Opening it turns it on and asks it for its sources.'))}</p>`,
+          [{ label: t('Open'), v: 'go', main: true }, { label: t('Cancel'), v: null }]);
+        if (go !== 'go') return;
+        try { S.registries = await invoke('registry_set_enabled', { id, enabled: true }); } catch (err) { return fail(err); }
       }
-      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      await browseRegistryById(id);
+      return;
+    }
+    case 'source-open-browser': {
+      try { await invoke('open_url', { url: el.dataset.url }); } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-paste-json': {
+      pasteSourceModal(el.dataset.url);
       return;
     }
     case 'registry-search-all': {
