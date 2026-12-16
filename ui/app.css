@@ -3923,15 +3923,39 @@ body.light .gp-hero-in .gp-chips .tag{background:rgba(255,255,255,.7)}
 /* ---- Settings: sections as a horizontal bar that sticks under the top of the page ---- */
 .set-page{max-width:1320px}
 .set-wrap{display:flex;flex-direction:column;gap:24px}
-/* The bar wraps instead of hiding tabs past its edge: every section stays reachable. */
-.set-nav{position:sticky;top:10px;flex-direction:row;flex-wrap:wrap;gap:6px;max-height:none;overflow:visible;z-index:8;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l)}
-.set-tab{height:48px;padding:0 16px;border-radius:var(--r-m);font-size:15.5px}
+/* The bar wraps instead of hiding tabs past its edge: every section stays reachable,
+   and the pills sit in tidy rows (same height, shared gap) rather than a loose spill. */
+.set-nav{position:sticky;top:10px;flex-direction:row;flex-wrap:wrap;align-items:center;gap:5px;max-height:none;overflow:visible;z-index:8;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-l)}
+.set-tab{height:38px;padding:0 14px;border-radius:10px;font-size:14px;letter-spacing:.01em}
+.set-nav::before{content:none}
 /* A setting's title that acts: a registry's name opens it. It reads as the row's own bold
    title, underlined only on hover, so it doesn't look like a second button in the row. */
 .linklike{font:inherit;font-weight:inherit;color:inherit;text-align:left;padding:0;border:0;background:none;cursor:pointer}
 .linklike:hover,.linklike:focus-visible{text-decoration:underline;color:var(--cyan)}
 .paste-json{width:100%;min-height:150px;resize:vertical;font-family:var(--mono,monospace);font-size:13px;white-space:pre;overflow:auto}
 .paste-err{color:var(--bad,var(--cyan));min-height:18px;margin:6px 0 0}
+/* The source browser: one library's sources in a dialog, a row clicked to add
+   (the External Sources way). Rows are full-width, statuses as listed. */
+.bb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.bb-head h3{margin:0}
+.bb-url{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;word-break:break-all}
+.bb-bar{margin-bottom:10px}
+.bb-list{display:flex;flex-direction:column;max-height:min(56vh,520px);overflow-y:auto;border:1px solid var(--line);border-radius:var(--r-m)}
+.bb-row{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer;transition:background .15s}
+.bb-row:last-child{border-bottom:0}
+.bb-row:hover{background:var(--fill2)}
+.bb-row.have{cursor:default}
+.bb-row.have:hover{background:none}
+.bb-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.bb-main b{font-size:14.5px}
+.bb-sub{color:var(--muted);font-size:12.5px}
+.bb-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+.bb-side{display:flex;align-items:center;gap:8px;flex:none}
+.bb-add{pointer-events:none}
+.bb-have{color:var(--muted);font-weight:700;font-size:13px}
+.bb-fallback{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.bb-err{color:var(--bad,var(--cyan));font-size:12px;max-width:280px;text-align:right}
+.bb-state{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:34px 20px;color:var(--muted);font-size:14px;text-align:center}
 .set-body .switch{width:60px;height:34px}
 .set-body .switch::after{width:28px;height:28px}
 .set-body .switch[aria-checked=true]::after{transform:translateX(26px)}

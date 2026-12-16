@@ -10675,9 +10675,8 @@ function registryUrlKey(u) {
     return `${scheme}//${x.hostname.toLowerCase()}${port}${path || '/'}${x.search || ''}`;
   } catch (e) { return String(u || '').trim(); }
 }
-// The sources ticked in the browsed lists, kept on S by their link's key so a redraw of
-// the section doesn't lose the player's picks. A new browse of a registry drops its own
-// picks (registryForgetPicked), so a tick never reappears on a different list.
+// Every source the browsed lists answered with, wherever it was listed: the Add
+// press marks it Added in each list that shows it, so no list disagrees.
 function registryBrowseEntries() {
   const out = [];
   for (const b of Object.values(S.registryBrowse || {})) for (const e of (b && b.items) || []) out.push(e);
@@ -10689,80 +10688,37 @@ function registrySearchEntries() {
   const r = S.registrySearch;
   return (r && r.entries) || [];
 }
-function registryPickedEntries() {
-  const picked = S.registryPicked || {}, seen = {}, out = [];
-  for (const e of registryBrowseEntries()) {
-    if (e.alreadyAdded) continue;
-    const k = registryUrlKey(e.url);
-    if (!picked[k] || seen[k]) continue;
-    seen[k] = true; out.push(e);
-  }
-  return out;
+// One found source, wherever it was found: its own registry's list passes no
+// provenance (the registry is the block it sits in), the merged list passes every
+// registry that listed it, so a source found in several still shows them all.
+// A source that refused the launcher's request keeps its own way in: the player
+// opens it in their browser and pastes back the JSON it shows (nothing is solved
+// or bypassed, and nothing is saved until the pasted list is valid).
+function discoveryEntryRow(e, from) {
+  const bits = [];
+  if (e.gamesCount != null) bits.push(tf('{n} games', { n: e.gamesCount }));
+  if (e.description) bits.push(String(e.description));
+  if (from && from.length) bits.push(tf('From {names}', { names: from.join(', ') }));
+  if (e.addError) bits.push(String(e.addError));
+  const tags = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`);
+  const sub = [esc(bits.join(' · ')), ...tags].filter(Boolean).join(' · ');
+  const add = e.alreadyAdded
+    ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
+    : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>`;
+  const fallback = e.addError ? `<span class="acts">`
+    + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
+    + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
+    + `</span>` : '';
+  return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${add}</span>${fallback}</div>`;
 }
-function registrySetPicked(url, on) {
-  const picked = S.registryPicked || (S.registryPicked = {});
-  const k = registryUrlKey(url);
-  if (on) picked[k] = true; else delete picked[k];
-  // A new choice makes the last lot's summary stale.
-  S.registryAddSummary = null;
-  return k;
-}
-function registryForgetPicked(id) {
-  const b = (S.registryBrowse || {})[id];
-  const picked = S.registryPicked || (S.registryPicked = {});
-  for (const e of (b && b.items) || []) delete picked[registryUrlKey(e.url)];
-  S.registryAddSummary = null;
-}
-// A new search across all registries starts clean, like a new browse of one
-// registry does: ticks from the merged list it replaces don't carry onto the new one.
-function registryForgetSearchPicked() {
-  const picked = S.registryPicked || (S.registryPicked = {});
-  for (const e of registrySearchEntries()) delete picked[registryUrlKey(e.url)];
-  S.registryAddSummary = null;
-}
-// Adds the ticked sources one after another by the typed link's own road. Each one is
-// judged on its own: in the player's list afterwards means Added (and unticked), anything
-// else keeps its tick and carries that source's own error from source_add, so one refusal
-// neither stops the rest nor is hidden behind the lot's summary.
-async function addSelectedRegistrySources() {
-  if (S.registryAdding) return;
-  const targets = registryPickedEntries();
-  if (!targets.length) return;
-  const picked = S.registryPicked || (S.registryPicked = {});
-  let added = 0, failed = 0;
-  S.registryAdding = true;
-  S.registryAddSummary = null;
-  for (const e of targets) {
-    e.addError = '';
-    let errMsg = null;
-    try { errMsg = await addSourceByUrl(e.url, true); } catch (err) { errMsg = String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, ''); }
-    const have = (S.sources || []).some((s) => registryUrlKey(s.url) === registryUrlKey(e.url));
-    if (have || !errMsg) {
-      // Every list showing this source (its registry's, the merged one) reads Added.
-      for (const x of registryBrowseEntries()) if (registryUrlKey(x.url) === registryUrlKey(e.url)) x.alreadyAdded = true;
-      delete picked[registryUrlKey(e.url)];
-      added++;
-    } else {
-      e.addError = errMsg;
-      failed++;
-    }
-    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-  }
-  S.registryAdding = false;
-  S.registryAddSummary = { added, failed };
-  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-}
-// One registry's list asked for and kept on S: the Search press and opening a
-// registry both come here, so a registry is browsed the same way from either.
-async function browseRegistryById(id) {
-  const qEl = document.getElementById('registry-q-' + id);
-  const query = qEl ? qEl.value : '';
-  // A new browse starts clean: ticks from the list it replaces don't carry onto the new one.
-  registryForgetPicked(id);
+
+// One registry's list asked for and kept on S: the browser's open and its own
+// re-search both come here, so a registry is browsed the same way from either.
+async function browseRegistryById(id, query) {
   S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { loading: true } });
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
   try {
-    const items = await invoke('registry_browse', { id, query });
+    const items = await invoke('registry_browse', { id, query: query || '' });
     S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { items: Array.isArray(items) ? items : [] } });
   } catch (err) {
     S.registryBrowse = Object.assign({}, S.registryBrowse, { [id]: { error: String(err && err.message ? err.message : err) } });
@@ -10775,44 +10731,9 @@ function sourceDiscoveryGroup(group, row) {
     S.registries = null;
     invoke('registry_list').then((v) => { S.registries = Array.isArray(v) ? v : []; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.registries = []; });
   }
-  // The same row as `row`, but its title may hold markup: a registry's name is a
-  // button that opens it, so clicking the name does something instead of nothing.
-  const rowH = (bHtml, s, ctl) => `<div class="set-row"><div class="k"><b>${bHtml}</b><span>${esc(s)}</span></div>${ctl}</div>`;
   // Nothing is shipped with a library link: the list is the player's own, and an
   // empty one says how to start, without naming any directory as if it were required.
   const emptyInvite = (S.registries && S.registries.length) ? '' : row(t('No library yet.'), t('Paste the link of a source directory above to add it. Then search it for the sources you want.'), '');
-  const foundRows = (r) => {
-    const b = (S.registryBrowse || {})[r.id];
-    if (!r.enabled || !b) return '';
-    if (b.loading) return row(t('Reading the registry…'), t('Asking the directory for its sources.'), '');
-    if (b.error) return row(t("Couldn't read the registry."), String(b.error || ''), '');
-    if (!b.items || !b.items.length) return row(t('No source listed there yet.'), t('Nothing came back from that registry.'), '');
-    return b.items.map((e) => entryRow(e, null)).join('');
-  };
-  // One found source, wherever it was found: its own registry's list passes no
-  // provenance (the registry is the block it sits in), the merged list passes every
-  // registry that listed it, so a source found in several still shows them all.
-  const entryRow = (e, from) => {
-    const bits = [];
-    if (e.gamesCount != null) bits.push(tf('{n} games', { n: e.gamesCount }));
-    if (e.description) bits.push(String(e.description));
-    if (from && from.length) bits.push(tf('From {names}', { names: from.join(', ') }));
-    if (e.addError) bits.push(String(e.addError));
-    const tags = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`);
-    const sub = [esc(bits.join(' · ')), ...tags].filter(Boolean).join(' · ');
-    const box = e.alreadyAdded ? '' : `<input type="checkbox" data-act="registry-select-source" data-url="${esc(e.url)}" aria-label="${esc(e.name || e.url)}"${(S.registryPicked || {})[registryUrlKey(e.url)] ? ' checked' : ''}${S.registryAdding ? ' disabled' : ''}>`;
-    const add = e.alreadyAdded
-      ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
-      : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>`;
-    // A source that refused the launcher's request keeps its own way in: the player
-    // opens it in their browser and pastes back the JSON it shows (nothing is
-    // solved or bypassed, and nothing is saved until the pasted list is valid).
-    const fallback = e.addError ? `<span class="acts">`
-      + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
-      + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
-      + `</span>` : '';
-    return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${box}${add}</span>${fallback}</div>`;
-  };
   // The merged answer of a search across every enabled registry: a registry that
   // did not answer gets its own sober line, and the others' sources still show.
   const searchRows = () => {
@@ -10822,10 +10743,14 @@ function sourceDiscoveryGroup(group, row) {
     if (r.error) return row(t("Couldn't read the registries."), String(r.error || ''), '');
     if (r.noneEnabled) return row(t('No registry is turned on.'), t('Turn a registry on to search all of them at once.'), '');
     const failed = (r.registries || []).filter((x) => x && !x.ok).map((x) => row(tf('{name} registry did not answer.', { name: x.name || x.id || '' }), '', '')).join('');
-    const entries = registrySearchEntries().map((e) => entryRow(e, e.registries && e.registries.length ? e.registries : (e.registry ? [e.registry] : null))).join('');
+    const entries = registrySearchEntries().map((e) => discoveryEntryRow(e, e.registries && e.registries.length ? e.registries : (e.registry ? [e.registry] : null))).join('');
     const empty = entries ? '' : row(t('No source listed in the enabled registries yet.'), t('Nothing came back from those registries.'), '');
     return failed + empty + entries;
   };
+  // One library row: its name is the only way in — clicking it opens the browser (the
+  // Ascendara way), and an off one is turned on first, with the player's yes. Enable and
+  // Remove stay the player's own levers. The name is raw markup, so this row draws itself.
+  const rowH = (bHtml, s, ctl) => `<div class="set-row"><div class="k"><b>${bHtml}</b><span>${esc(s)}</span></div>${ctl}</div>`;
   const regRows = S.registries === null ? row(t('Reading your registries…'), '', '')
     : (S.registries || []).map((r) => {
         const ctl = `<span class="set-ctl2">`
@@ -10833,13 +10758,8 @@ function sourceDiscoveryGroup(group, row) {
           + `<button type="button" class="btn sm danger" data-act="registry-remove" data-id="${esc(r.id)}">${esc(t('Remove'))}</button>`
           + `</span>`;
         const sub = `${r.url || ''}${r.enabled ? '' : ' · ' + t('Off')}`;
-        const head = rowH(`<button type="button" class="linklike" data-act="registry-open" data-id="${esc(r.id)}">${esc(r.name || r.url)}</button>`, sub, ctl);
-        const search = r.enabled ? row(t('Search the registry'), r.name || '', `<span class="acts"><input class="field sm" id="registry-q-${esc(r.id)}" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-browse" data-id="${esc(r.id)}">${esc(t('Search'))}</button></span>`) : '';
-        return head + search + foundRows(r);
+        return rowH(`<button type="button" class="linklike" data-act="registry-open" data-id="${esc(r.id)}">${esc(r.name || r.url)}</button>`, sub, ctl);
       }).join('');
-  const pickedCount = registryPickedEntries().length, summary = S.registryAddSummary;
-  const bar = !registryBrowseEntries().some((e) => !e.alreadyAdded) && !summary ? '' : row(summary ? tf('{a} added, {b} failed', { a: summary.added, b: summary.failed }) : '', '',
-    `<button type="button" class="btn sm main" data-act="registry-add-selected"${pickedCount && !S.registryAdding ? '' : ' disabled'}>${esc(S.registryAdding ? t('Adding…') : tf('Add selected ({n})', { n: pickedCount }))}</button>`);
   const searchHead = row(t('Search all registries'), t('All enabled registries'), `<span class="acts"><input class="field sm" id="registry-q-all" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-search-all">${esc(t('Search'))}</button></span>`);
   return group(t('Discover Sources'),
     `<p class="set-note">${esc(t('Community catalogue — not official, as-is. Check a source before you add it.'))}</p>`
@@ -10848,7 +10768,61 @@ function sourceDiscoveryGroup(group, row) {
     // hint: nothing is fetched or added until the player types a link and presses Add.
     + row(t('Add a Registry'), t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'),
         `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://library.hydra.wiki/" spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
-    + emptyInvite + regRows + bar);
+    + emptyInvite + regRows);
+}
+
+// One source in the browser, as a full-width row: its name, what it is, the directory's
+// own statuses as listed, and one Add. The row itself is the gesture — clicking it adds
+// the source by the typed link's own road (nothing is added without that click).
+function bucketBrowserRow(e) {
+  const chips = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('');
+  const bits = [e.gamesCount != null ? tf('{n} games', { n: e.gamesCount }) : '', e.description || ''].filter(Boolean).join(' · ');
+  const state = e.alreadyAdded ? `<span class="bb-have">${esc(t('Added'))}</span>`
+    : `<span class="btn sm main bb-add">${esc(t('Add'))}</span>`;
+  const fallback = e.addError ? `<span class="bb-fallback">`
+    + `<span class="bb-err">${esc(e.addError)}</span>`
+    + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
+    + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
+    + `</span>` : '';
+  return `<div class="bb-row${e.alreadyAdded ? ' have' : ''}" data-act="${e.alreadyAdded ? '' : 'registry-add-source'}" data-url="${esc(e.url)}" role="${e.alreadyAdded ? 'note' : 'button'}" tabindex="${e.alreadyAdded ? -1 : 0}" aria-label="${esc(e.name || e.url)}">`
+    + `<span class="bb-main"><b>${esc(e.name || e.url)}</b>${bits ? `<span class="bb-sub">${esc(bits)}</span>` : ''}${chips ? `<span class="bb-chips">${chips}</span>` : ''}</span>`
+    + `<span class="bb-side">${state}${fallback}</span></div>`;
+}
+
+// The rows a search word keeps, filtered the way search spells things: the whole
+// list was asked for once, so filtering here asks the directory for nothing.
+function bucketBrowserRows(items, q) {
+  return (items || []).filter((e) => sMatch(`${e.name || ''} ${e.description || ''}`, q));
+}
+
+// The source browser: one library's sources in a dialog, searched as you type, a row
+// clicked to add. The way Ascendara's External Sources browser works, on the registry
+// road the launcher already has. Nothing here adds anything by itself: the click is
+// the import, an added row reads Added, and a refused one keeps its own way in.
+function bucketBrowserModal(reg) {
+  const box = modal(`<div class="bb-head"><div><h3>${esc(reg.name || reg.url)}</h3><span class="bb-url">${esc(reg.url)}</span></div><button type="button" class="btn sm" data-x="no">${esc(t('Close'))}</button></div>`
+    + `<div class="bb-bar"><input class="field" id="bb-q" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"></div>`
+    + `<div class="bb-list" id="bb-list" role="list" aria-label="${esc(reg.name || reg.url)}"></div>`,
+  (x, close) => { if (x.dataset.x === 'no') { window.bucketBrowserDraw = null; close(); } }, reg.name || reg.url);
+  const list = $('#bb-list', box), qEl = $('#bb-q', box);
+  const draw = () => {
+    const b = (S.registryBrowse || {})[reg.id] || {};
+    if (b.loading) { list.innerHTML = `<div class="bb-state">${esc(t('Reading the registry…'))}</div>`; return; }
+    if (b.error) { list.innerHTML = `<div class="bb-state"><b>${esc(t("Couldn't read the registry."))}</b><span>${esc(String(b.error || ''))}</span></div>`; return; }
+    const rows = bucketBrowserRows(b.items, qEl ? qEl.value : '');
+    if (!rows.length) { list.innerHTML = `<div class="bb-state">${esc(t((b.items || []).length ? 'No source matches your search.' : 'No source listed there yet.'))}</div>`; return; }
+    list.innerHTML = rows.map(bucketBrowserRow).join('');
+  };
+  window.bucketBrowserDraw = draw;
+  if (qEl) qEl.addEventListener('input', draw);
+  // A library never asked before is asked now, with the whole list (the dialog's
+  // search filters locally, so one answer serves every word typed here).
+  if (!((S.registryBrowse || {})[reg.id] || {}).items && !((S.registryBrowse || {})[reg.id] || {}).error) {
+    browseRegistryById(reg.id).then(draw).catch(() => draw());
+  } else {
+    draw();
+  }
+  return box;
 }
 
 // The way in for a source that only answers browsers: the player opens it in their
@@ -10874,6 +10848,9 @@ function pasteSourceModal(url) {
       await loadCatalog(true);
       toast(tf('{n} games added from the source.', { n: r.games }));
       close();
+      // The source reads Added now, wherever it was listed (the browser included).
+      for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+      if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
     } catch (e) {
       if (err) err.textContent = String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, '');
@@ -12948,8 +12925,6 @@ async function act(el, e) {
       if (!cur) return;
       try {
         S.registries = await invoke('registry_set_enabled', { id, enabled: !cur.enabled });
-        registryForgetPicked(id);
-        registryForgetSearchPicked();
         delete S.registrySearch;
         if (S.registryBrowse) delete S.registryBrowse[id];
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
@@ -12960,8 +12935,6 @@ async function act(el, e) {
       const id = el.dataset.id;
       try {
         S.registries = await invoke('registry_remove', { id });
-        registryForgetPicked(id);
-        registryForgetSearchPicked();
         delete S.registrySearch;
         if (S.registryBrowse) delete S.registryBrowse[id];
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
@@ -12976,15 +12949,9 @@ async function act(el, e) {
       } catch (err) { fail(err); }
       return;
     }
-    case 'registry-browse': {
-      // The Search press is the browse gesture: nothing asked this registry before it,
-      // and turning it on alone asks for nothing either.
-      await browseRegistryById(el.dataset.id);
-      return;
-    }
     case 'registry-open': {
-      // Opening a registry by its name is the gesture the player expected: an off one
-      // is turned on first, with their yes, then its list is asked for.
+      // Opening a library by its name is the gesture: an off one is turned on first,
+      // with the player's yes, then the browser asks it for its sources.
       const id = el.dataset.id;
       const cur = (S.registries || []).find((r) => r.id === id);
       if (!cur) return;
@@ -12994,7 +12961,7 @@ async function act(el, e) {
         if (go !== 'go') return;
         try { S.registries = await invoke('registry_set_enabled', { id, enabled: true }); } catch (err) { return fail(err); }
       }
-      await browseRegistryById(id);
+      bucketBrowserModal(cur);
       return;
     }
     case 'source-open-browser': {
@@ -13007,11 +12974,9 @@ async function act(el, e) {
     }
     case 'registry-search-all': {
       // The Search press is the gesture here too: with no registry turned on there
-      // is nothing to ask, and nothing is fetched. A new search starts clean: ticks
-      // from the merged list it replaces don't carry onto the new one.
+      // is nothing to ask, and nothing is fetched.
       const qEl = document.getElementById('registry-q-all');
       const query = qEl ? qEl.value : '';
-      registryForgetSearchPicked();
       if (!(S.registries || []).some((r) => r.enabled)) {
         S.registrySearch = { entries: [], registries: [], noneEnabled: true };
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
@@ -13036,20 +13001,12 @@ async function act(el, e) {
       const have = new Set((S.sources || []).map((s) => registryUrlKey(s.url)));
       for (const e of registryBrowseEntries()) {
         const k = registryUrlKey(e.url);
-        if (have.has(k)) { e.alreadyAdded = true; e.addError = ''; if (S.registryPicked) delete S.registryPicked[k]; }
+        if (have.has(k)) { e.alreadyAdded = true; e.addError = ''; }
         else if (errMsg && k === registryUrlKey(url)) e.addError = errMsg;
       }
-      S.registryAddSummary = null;
+      // The browser dialog reads the same answers; redraw it while it's open.
+      if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      return;
-    }
-    case 'registry-select-source': {
-      registrySetPicked(el.dataset.url, !!el.checked);
-      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      return;
-    }
-    case 'registry-add-selected': {
-      await addSelectedRegistrySources();
       return;
     }
     case 'source-refresh':

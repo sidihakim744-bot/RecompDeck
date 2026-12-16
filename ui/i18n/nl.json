@@ -4220,5 +4220,7 @@
  "The source's host couldn't be reached over a secure connection. Check your connection and try again.": "The source's host couldn't be reached over a secure connection. Check your connection and try again.",
  "That list has no game with a link the launcher reads.": "That list has no game with a link the launcher reads.",
  "That pasted list is more than 64 MB, so the launcher won't take it.": "That pasted list is more than 64 MB, so the launcher won't take it.",
- "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.": "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again."
+ "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.": "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.",
+ "Browse": "Browse",
+ "No source matches your search.": "No source matches your search."
 }
