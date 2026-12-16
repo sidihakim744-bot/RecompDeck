@@ -63,6 +63,19 @@ pub const SOURCE_UNREACHABLE_SECURE: &str = "The source's host couldn't be reach
 /// The list answered, but it has no game the launcher can use.
 pub const SOURCE_NO_GAMES: &str = "That list has no game with a link the launcher reads.";
 
+/// The largest pasted list the launcher will take: a source list is a few megabytes at
+/// most, and a paste comes through the window, so anything past this is a mistake (the
+/// whole game collection copied along with the list, say) rather than a list to save.
+pub const SOURCE_INGEST_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// The pasted text is bigger than any list the launcher will take.
+pub const SOURCE_INGEST_TOO_LARGE: &str = "That pasted list is more than 64 MB, so the launcher won't take it.";
+
+/// The pasted text is not JSON the launcher can read at all (a challenge page copied
+/// instead of the list, say). Kept distinct from "no games": the text itself was wrong,
+/// not the list it holds.
+pub const SOURCE_INGEST_NOT_JSON: &str = "That text isn't a list the launcher can read. Copy the JSON the page shows, exactly as it appears, and paste it again.";
+
 /// One source probe's time and reading bounds: enough to tell a list from a challenge
 /// page, without downloading a very large list just to answer a reachability question.
 const SOURCE_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -112,7 +125,8 @@ pub struct Game {
 }
 
 /// What the player made of one source (Settings' `ui.sources_meta`): its own name, colour,
-/// whether it's shown, and its place in the list. Every field is optional.
+/// whether it's shown, its place in the list, and whether the player pasted its list
+/// themselves (`userProvided`, see `user_provided`). Every field is optional.
 pub fn meta(ui: &Value, url: &str) -> Value {
     ui.get("sources_meta").and_then(|m| m.get(url)).cloned().unwrap_or_else(|| json!({}))
 }
@@ -138,6 +152,45 @@ pub fn display_color(ui: &Value, url: &str) -> String {
 /// A source is on unless the player turned it off.
 pub fn is_enabled(ui: &Value, url: &str) -> bool {
     meta(ui, url).get("enabled").and_then(Value::as_bool).unwrap_or(true)
+}
+
+/// Whether the player pasted this source's list themselves (opened the address in their
+/// browser, copied the JSON it showed, and pasted it in: `source_ingest_json`). Such a
+/// list is the player's own copy: it is served from disk and never fetched again on its
+/// own, only when the player asks for a refresh. Older settings have no such field, and
+/// read as false — the source behaves exactly as it always did.
+pub fn user_provided(ui: &Value, url: &str) -> bool {
+    meta(ui, url).get("userProvided").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Mark a source as pasted by the player, keeping everything else the player set for it
+/// (its name, colour, place and on/off): renaming a pasted source must not unmark it.
+pub fn mark_user_provided(ui: &mut Value, url: &str) {
+    if !ui.is_object() {
+        *ui = json!({});
+    }
+    let mut entry = meta(ui, url);
+    if !entry.is_object() {
+        entry = json!({});
+    }
+    entry["userProvided"] = json!(true);
+    let mut all = ui.get("sources_meta").and_then(Value::as_object).cloned().unwrap_or_default();
+    all.insert(url.to_string(), entry);
+    ui["sources_meta"] = Value::Object(all);
+}
+
+/// Put a source in the player's list if it isn't there yet: the same addition
+/// `source_add` makes, so pasting a list for a source the player already has changes
+/// its copy and its mark, never its place or a second entry.
+pub fn ensure_listed(ui: &mut Value, url: &str) {
+    if !ui.is_object() {
+        *ui = json!({});
+    }
+    let mut list = urls(ui);
+    if !list.contains(&url.to_string()) {
+        list.push(url.to_string());
+    }
+    ui["sources"] = json!(list);
 }
 
 /// The sources in the player's order (one without a place comes last, in the order it was added).
@@ -226,21 +279,60 @@ pub(crate) fn save(base: &Path, url: &str, data: &Value) -> std::io::Result<()> 
     std::fs::rename(&tmp, &dest)
 }
 
-/// Fetch a source list (from disk when it's fresh enough and `force` is off). An imported
+/// Save a list the player pasted themselves as this source's copy on disk, and say how
+/// many of its games the launcher can use. The text is taken exactly as pasted: too big
+/// is refused before it is read, text that isn't JSON gets its own answer, and a list
+/// with no usable game saves nothing — a bad paste must never replace a good copy, and
+/// a failed one must leave no copy behind at all. Nothing here touches the player's
+/// settings: marking the source and listing it are the caller's next step, once this
+/// has succeeded (`mark_user_provided`, `ensure_listed`).
+pub fn ingest_json(base: &Path, url: &str, text: &str) -> Result<usize, Error> {
+    if text.len() > SOURCE_INGEST_MAX_BYTES {
+        return Err(Error::Msg(SOURCE_INGEST_TOO_LARGE.into()));
+    }
+    let data: Value = serde_json::from_str(text).map_err(|_| Error::Msg(SOURCE_INGEST_NOT_JSON.into()))?;
+    let games = parse(url, &data).len();
+    if games == 0 {
+        return Err(Error::Msg(SOURCE_NO_GAMES.into()));
+    }
+    save(base, url, &data)?;
+    Ok(games)
+}
+
+/// The copy on disk `fetch` may answer from without asking the network, decided apart
+/// from the request so it can be tested without one. A list the player pasted themselves
+/// is answered from disk at any age when `force` is off: it was the player's copy, and
+/// asking again on our own would only meet the browser challenge that made them paste
+/// it. `force` is the player's own Refresh press, so it always asks again — and a
+/// failed ask leaves the pasted copy standing (see `fetch`'s fallbacks). Any other list
+/// keeps the usual rule: fresh enough answers from disk, stale asks again. No copy on
+/// disk at all answers nothing either way, marker or not.
+pub fn cached_answer(user_provided: bool, force: bool, on_disk: Option<&(Value, u64)>) -> Option<Value> {
+    if force {
+        return None;
+    }
+    let (data, age) = on_disk?;
+    if user_provided || *age < FRESH {
+        Some(data.clone())
+    } else {
+        None
+    }
+}
+
+/// Fetch a source list (from disk when `cached_answer` allows it). An imported
 /// file is read from its path, and read again on every refresh (the player may have edited it).
-pub async fn fetch(http: &reqwest::Client, base: &Path, url: &str, force: bool) -> Result<Value, Error> {
+pub async fn fetch(http: &reqwest::Client, base: &Path, ui: &Value, url: &str, force: bool) -> Result<Value, Error> {
     if let Some(path) = local_path(url) {
         let text = std::fs::read_to_string(path).map_err(|e| Error::Msg(format!("Couldn't read {path}: {e}")))?;
         let data: Value = serde_json::from_str(&text).map_err(|e| Error::Msg(format!("That file isn't a list the launcher reads: {e}")))?;
         let _ = save(base, url, &data);
         return Ok(data);
     }
-    if !force {
-        if let Some((data, age)) = on_disk(base, url) {
-            if age < FRESH {
-                return Ok(data);
-            }
-        }
+    // A pasted list (or a fresh one) answers from disk here; a pasted one whose copy is
+    // gone or unreadable gets no answer and falls through to the network as usual — the
+    // marker alone never turns into an error.
+    if let Some(data) = cached_answer(user_provided(ui, url), force, on_disk(base, url).as_ref()) {
+        return Ok(data);
     }
     let resp = match http.get(url).timeout(Duration::from_secs(30)).send().await {
         Ok(r) => r,
@@ -3060,6 +3152,8 @@ mod tests {
             SOURCE_UNREACHABLE,
             SOURCE_UNREACHABLE_SECURE,
             SOURCE_NO_GAMES,
+            SOURCE_INGEST_TOO_LARGE,
+            SOURCE_INGEST_NOT_JSON,
         ];
         for text in texts {
             assert!(text.chars().next().is_some_and(|letter| letter.is_uppercase()), "{text}");
@@ -3400,6 +3494,111 @@ mod tests {
         assert!(age < 5);
         assert_eq!(parse(url, &data).len(), 1);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ingesting_a_pasted_list_saves_it_and_lists_the_source_once() {
+        let base = std::env::temp_dir().join(format!("recompdeck-ingest-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/pasted.json";
+        let pack = json!({"name": "Some Pack", "downloads": [
+            {"title": "Game One", "fileSize": "1 GB", "uris": ["https://example.com/a"]},
+            {"title": "Game Two", "uris": ["https://example.com/b"]},
+        ]});
+        let text = pack.to_string();
+        let mut ui = json!({});
+        for _ in 0..2 {
+            // Twice: a second paste replaces the copy, never lists the source twice.
+            assert_eq!(ingest_json(&base, url, &text).unwrap(), 2);
+            mark_user_provided(&mut ui, url);
+            ensure_listed(&mut ui, url);
+        }
+        assert_eq!(urls(&ui), vec![url]);
+        assert!(user_provided(&ui, url));
+        let (data, _) = on_disk(&base, url).unwrap();
+        assert_eq!(data, pack);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ingesting_text_that_isnt_json_persists_nothing() {
+        let base = std::env::temp_dir().join(format!("recompdeck-ingest-notjson-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/pasted.json";
+        let err = ingest_json(&base, url, "<html><head><title>Just a moment...</title></head></html>").unwrap_err();
+        assert_eq!(err.to_string(), SOURCE_INGEST_NOT_JSON);
+        assert!(on_disk(&base, url).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ingesting_a_list_without_a_game_persists_nothing() {
+        let base = std::env::temp_dir().join(format!("recompdeck-ingest-nogames-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/pasted.json";
+        let text = json!({"name": "No Links", "downloads": [{"title": "No Links", "uris": []}]}).to_string();
+        let err = ingest_json(&base, url, &text).unwrap_err();
+        assert_eq!(err.to_string(), SOURCE_NO_GAMES);
+        assert!(on_disk(&base, url).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ingesting_more_than_the_bound_is_refused_before_reading() {
+        let base = std::env::temp_dir().join(format!("recompdeck-ingest-toolarge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/pasted.json";
+        let text = "x".repeat(SOURCE_INGEST_MAX_BYTES + 1);
+        let err = ingest_json(&base, url, &text).unwrap_err();
+        assert_eq!(err.to_string(), SOURCE_INGEST_TOO_LARGE);
+        assert!(on_disk(&base, url).is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_pasted_source_answers_from_disk_at_any_age_until_a_refresh() {
+        let data = list();
+        let stale = Some((data.clone(), FRESH + 1000));
+        // Pasted by the player: its copy answers however old it is, with no network look.
+        assert_eq!(cached_answer(true, false, stale.as_ref()), Some(data.clone()));
+        // Refresh is the player's own press: it asks again, however the copy reads.
+        assert_eq!(cached_answer(true, true, stale.as_ref()), None);
+        // The marker alone, with nothing on disk, never answers: fetch falls through.
+        assert_eq!(cached_answer(true, false, None), None);
+    }
+
+    #[test]
+    fn a_source_never_marked_keeps_the_usual_freshness_rule() {
+        let data = list();
+        assert_eq!(cached_answer(false, false, Some(&(data.clone(), 0))), Some(data.clone()));
+        assert_eq!(cached_answer(false, false, Some(&(data.clone(), FRESH))), None);
+        assert_eq!(cached_answer(false, true, Some(&(data.clone(), 0))), None);
+    }
+
+    #[test]
+    fn a_corrupt_pasted_copy_falls_back_to_the_normal_path() {
+        let base = std::env::temp_dir().join(format!("recompdeck-ingest-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(dir(&base)).unwrap();
+        let url = "https://example.com/pasted.json";
+        std::fs::write(cache_file(&base, url), "not a saved list").unwrap();
+        assert!(on_disk(&base, url).is_none());
+        assert_eq!(cached_answer(true, false, on_disk(&base, url).as_ref()), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_pasted_mark_defaults_to_false_in_older_settings() {
+        let url = "https://example.com/pasted.json";
+        let older: Value = serde_json::from_str(&json!({"sources_meta": {url: {"name": "Mine"}}}).to_string()).unwrap();
+        assert!(!user_provided(&older, url));
+        assert!(!user_provided(&older, "https://example.com/never-marked.json"));
+        let mut ui = older.clone();
+        mark_user_provided(&mut ui, url);
+        let round_tripped: Value = serde_json::from_str(&ui.to_string()).unwrap();
+        assert!(user_provided(&round_tripped, url));
+        // Marking keeps what the player had already set for the source.
+        assert_eq!(meta(&round_tripped, url)["name"], "Mine");
     }
 
     #[test]

@@ -7131,7 +7131,8 @@ async fn source_import(st: State<'_, App>, path: String) -> Res<Value> {
         if sources::urls(&st.lib.lock().unwrap().settings.ui).contains(&u) {
             continue;
         }
-        match sources::fetch(&st.http, &st.dir, &u, false).await {
+        let ui = st.lib.lock().unwrap().settings.ui.clone();
+        match sources::fetch(&st.http, &st.dir, &ui, &u, false).await {
             Ok(_) => {
                 set_source_urls(&st, |l| if !l.contains(&u) { l.push(u.clone()) })?;
                 added.push(u);
@@ -7160,7 +7161,8 @@ async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
     if !url.starts_with("http") {
         return Err(Error::Msg("That isn't a link.".into()));
     }
-    let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let data = sources::fetch(&st.http, &st.dir, &ui, &url, false).await?;
     let games = sources::parse(&url, &data).len();
     if games == 0 {
         return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
@@ -7168,6 +7170,34 @@ async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
     set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
     let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
     // The list comes back so the window's copy stays in step (it saves the whole settings next).
+    Ok(json!({"games": games, "sources": list}))
+}
+
+/// Add a source list the player copied themselves: its host answers only browsers, so
+/// they opened the address in their own browser, copied the JSON it showed, and paste
+/// it here. The pasted text becomes this source's copy on disk and the source is marked
+/// as pasted by the player (`sources::mark_user_provided`), so it is served from that
+/// copy and not fetched again until Refresh — which asks again and only replaces the
+/// pasted copy when the host answers with a readable list. Nothing is saved unless the
+/// text reads as a list with a game: cancelling in the window simply never calls this.
+#[tauri::command(async)]
+async fn source_ingest_json(st: State<'_, App>, url: String, text: String) -> Res<Value> {
+    let url = url.trim().to_string();
+    if !url.starts_with("http") {
+        return Err(Error::Msg("That isn't a link.".into()));
+    }
+    let games = sources::ingest_json(&st.dir, &url, &text)?;
+    // The mark and the listing are saved in one settings write, so a pasted source can
+    // never end up listed without its mark (or marked without being listed): the same
+    // add-if-absent the URL list always gets, applied beside the mark. The list comes
+    // back in the answer so the window's copy stays in step, as `source_add` does.
+    let mut l = st.lib.lock().unwrap();
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    sources::mark_user_provided(&mut ui, &url);
+    sources::ensure_listed(&mut ui, &url);
+    l.settings.ui = ui;
+    l.save(&st.dir).map_err(Error::Io)?;
+    let list = sources::urls(&l.settings.ui);
     Ok(json!({"games": games, "sources": list}))
 }
 
@@ -7191,7 +7221,8 @@ async fn source_add_file(st: State<'_, App>, path: String) -> Res<Value> {
         return Err(Error::Msg("That file isn't there.".into()));
     }
     let url = format!("file://{}", p.display());
-    let data = sources::fetch(&st.http, &st.dir, &url, false).await?;
+    let ui = st.lib.lock().unwrap().settings.ui.clone();
+    let data = sources::fetch(&st.http, &st.dir, &ui, &url, false).await?;
     let games = sources::parse(&url, &data).len();
     if games == 0 {
         return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
@@ -7217,7 +7248,7 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
     };
     let mut out = vec![];
     for u in list {
-        let r = sources::fetch(&st.http, &st.dir, &u, true).await;
+        let r = sources::fetch(&st.http, &st.dir, &ui, &u, true).await;
         out.push(json!({"url": u, "ok": r.is_ok(), "games": r.map(|d| sources::parse(&u, &d).len()).unwrap_or(0)}));
     }
     Ok(Value::Array(out))
@@ -11632,8 +11663,10 @@ fn merged_mine(app: &AppHandle, st: &App, data: &mut Value) {
 fn merged_sources(st: &App, data: &mut Value) {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
     // A source older than its fresh time is fetched again in the background, once at a time;
-    // the window is told ("sources-fresh") and reads the list again.
-    let stale: Vec<String> = sources::urls(&ui).into_iter().filter(|u| sources::on_disk(&st.dir, u).map(|(_, age)| age >= sources::FRESH).unwrap_or(true)).collect();
+    // the window is told ("sources-fresh") and reads the list again. A source whose list the
+    // player pasted themselves is never fetched again on its own: its pasted copy stands
+    // until the player presses Refresh for it.
+    let stale: Vec<String> = sources::urls(&ui).into_iter().filter(|u| !sources::user_provided(&ui, u) && sources::on_disk(&st.dir, u).map(|(_, age)| age >= sources::FRESH).unwrap_or(true)).collect();
     if !stale.is_empty() {
         static IN_FLIGHT: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
         let go: Vec<String> = {
@@ -11642,10 +11675,10 @@ fn merged_sources(st: &App, data: &mut Value) {
             stale.into_iter().filter(|u| set.insert(u.clone())).collect()
         };
         if !go.is_empty() {
-            let (http, dir) = (st.http.clone(), st.dir.clone());
+            let (http, dir, ui_bg) = (st.http.clone(), st.dir.clone(), ui.clone());
             tauri::async_runtime::spawn(async move {
                 for u in &go {
-                    let _ = sources::fetch(&http, &dir, u, true).await;
+                    let _ = sources::fetch(&http, &dir, &ui_bg, u, true).await;
                 }
                 IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).clear();
                 if let Some(app) = net::app() {
@@ -15049,7 +15082,7 @@ pub fn run() {
             android_cloud_saves,
             android_log,
             add_github,
-            source_list, source_add, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
+            source_list, source_add, source_ingest_json, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
             source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse, registry_search_all,
             github_lookup,
             github_art,
