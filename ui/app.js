@@ -11292,14 +11292,17 @@ function pasteSourceModal(url) {
     try {
       const r = await invoke('source_ingest_json', { url, text });
       S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-      S.sources = await invoke('source_list'); srcTwinReset();
-      await loadCatalog(true);
+      // The source is in: confirm and close at once. A big list's catalogue reload rebuilds
+      // everything and can take a long time, so it runs on behind the closed window instead
+      // of leaving the window hanging on it with no word back.
       toast(tf('{n} games added from the source.', { n: r.games }));
       close();
+      S.sources = await invoke('source_list'); srcTwinReset();
       // The source reads Added now, wherever it was listed (the browser included).
       for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
       if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      await loadCatalog(true);
     } catch (e) {
       if (err) err.textContent = String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, '');
     }
@@ -13498,13 +13501,16 @@ async function act(el, e) {
       try {
         const r = await invoke('source_ingest_json', { url, text: ta.value });
         S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-        S.sources = await invoke('source_list'); srcTwinReset();
-        await loadCatalog(true);
+        // The source is in: say so and let the row read Added at once. A big list's catalogue
+        // reload rebuilds everything and can take a long time, so it runs on afterwards
+        // instead of leaving the row (and the window) hanging on it with no word back.
         toast(t('Source added successfully.'));
         if (S.registryPaste) delete S.registryPaste[url];
         for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
         if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+        S.sources = await invoke('source_list'); srcTwinReset();
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+        await loadCatalog(true);
       } catch (e) {
         say(String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, ''));
       }
