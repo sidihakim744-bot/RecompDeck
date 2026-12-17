@@ -4228,5 +4228,8 @@
  "Paste the JSON the page shows, then validate.": "Paste the JSON the page shows, then validate.",
  "Validate": "Validate",
  "Source added successfully.": "Source added successfully.",
- "Sync Games": "Sync Games"
+ "Sync Games": "Sync Games",
+ "{n} d ago": "قبل يومين|قبل {n} أيام|قبل {n} يومًا|قبل {n} يوم",
+ "{n} min ago": "قبل دقيقتين|قبل {n} دقائق|قبل {n} دقيقة|قبل {n} دقيقة",
+ "{n} h ago": "قبل ساعتين|قبل {n} ساعات|قبل {n} ساعة|قبل {n} ساعة"
 }

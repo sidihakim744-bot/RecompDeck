@@ -35,7 +35,7 @@ function context(s, listAnswer, searchAnswer) {
   c.calls = calls;
   c.group = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   c.row = (b, sub, ctl) => `<div class="set-row"><b>${c.esc(b)}</b><span>${c.esc(sub)}</span>${ctl}</div>`;
-  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'discoveryEntryRow', 'browseRegistryById', 'bucketBrowserRow', 'bucketBrowserRows', 'sourceDiscoveryGroup'].map((name) => fn(app, name)).join('\n'), c);
+  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'discoveryProvenance', 'discoveryState', 'discoveryStateLabel', 'SourceDiscoveryCard', 'RegistryCard', 'browseRegistryById', 'bucketBrowserRow', 'bucketBrowserRows', 'SourceDiscovery'].map((name) => fn(app, name)).join('\n'), c);
   // The search helpers are const arrows in app.js, so they come out by their own road.
   vm.runInContext([konst('fold'), konst('sfold'), konst('sMatch')].join('\n'), c);
   return c;
@@ -46,7 +46,7 @@ const off = { id: 'r2', name: 'Sleepy Directory', kind: 'custom', url: 'https://
 
 test('with no library yet, the screen invites adding one, names none, and fetches nothing', () => {
   const c = context({ registries: [] });
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /No library yet\./);
   // The well-known directory is only a grey hint: the field starts empty.
   assert.match(html, /id="registry-url" type="url" placeholder="https:\/\/library\.hydra\.wiki\/"/);
@@ -55,19 +55,19 @@ test('with no library yet, the screen invites adding one, names none, and fetche
   assert.deepEqual(c.calls, []);
 });
 
-test('opening the group asks for the registry list once, then rows show', async () => {
+test('opening the section asks for the registry list once, then the cards show', async () => {
   const c = context({}, [on]);
-  const first = c.sourceDiscoveryGroup(c.group, c.row);
+  const first = c.SourceDiscovery();
   assert.match(first, /Reading your registries…/);
   await new Promise((res) => setImmediate(res));
   assert.equal(c.S.registries.length, 1);
-  c.sourceDiscoveryGroup(c.group, c.row);
+  c.SourceDiscovery();
   assert.deepEqual(c.calls, [['registry_list', undefined]]);
 });
 
 test('an enabled library opens its browser by its name alone, and render fetches nothing', () => {
   const c = context({ registries: [on] });
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /class="linklike" data-act="registry-open" data-id="r1">Example Directory</);
   assert.doesNotMatch(html, />Browse</);
   assert.match(html, /data-act="registry-toggle" data-id="r1">Disable<\/button>/);
@@ -75,11 +75,11 @@ test('an enabled library opens its browser by its name alone, and render fetches
   assert.deepEqual(c.calls, []);
 });
 
-test('an off library offers Enable, reads Off, and its name is still the way in', () => {
+test('an off library offers Enable, reads Disabled, and its name is still the way in', () => {
   const c = context({ registries: [off] });
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /data-act="registry-toggle" data-id="r2">Enable<\/button>/);
-  assert.match(html, /· Off/);
+  assert.match(html, /source-status disabled">Disabled</);
   assert.match(html, /class="linklike" data-act="registry-open" data-id="r2">Sleepy Directory</);
 });
 
@@ -135,7 +135,7 @@ test('Search all registries asks the core once and shows the merged answer', asy
   assert.equal(c.calls.length, 1);
   assert.equal(c.calls[0][0], 'registry_search_all');
   assert.equal(c.calls[0][1].query, '');
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /Alpha Sources/);
   assert.match(html, /From Example Directory/);
 });
@@ -145,7 +145,7 @@ test('Search all registries with none turned on asks for nothing', async () => {
   vm.runInContext(fn(app, 'act'), c);
   await c.act({ dataset: { act: 'registry-search-all' } });
   assert.deepEqual(c.calls, []);
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /No registry is turned on\./);
 });
 
@@ -163,7 +163,7 @@ test('the merged search shows provenance and statuses, and a registry that did n
       ],
     },
   });
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
   assert.match(html, /From Example Directory, Other Directory/);
   assert.match(html, /Down Directory registry did not answer\./);
   assert.doesNotMatch(html, /The registry answered 403\./);
@@ -174,7 +174,7 @@ test('the merged search shows provenance and statuses, and a registry that did n
   assert.deepEqual(c.calls, []);
 });
 
-test('a refused source keeps its own way in: Open in browser, or Paste the JSON', () => {
+test('a refused source keeps its own guided way in on its card: Open in browser and the pasted JSON', () => {
   const c = context({
     registries: [on],
     registrySearch: {
@@ -185,10 +185,81 @@ test('a refused source keeps its own way in: Open in browser, or Paste the JSON'
       registries: [{ id: 'r1', name: 'Example Directory', ok: true, error: null, count: 2 }],
     },
   });
-  const html = c.sourceDiscoveryGroup(c.group, c.row);
+  const html = c.SourceDiscovery();
+  assert.match(html, /data-sd-state="attention"/);
+  assert.match(html, /The source answered 403\./);
   assert.match(html, /data-act="source-open-browser" data-url="https:\/\/example\.com\/blocked\.json">Open in browser</);
-  assert.match(html, /data-act="source-paste-json" data-url="https:\/\/example\.com\/blocked\.json">Paste the JSON</);
+  assert.match(html, /<textarea class="field bb-paste" data-bb-paste="https:\/\/example\.com\/blocked\.json"/);
+  assert.match(html, /data-act="bb-validate" data-url="https:\/\/example\.com\/blocked\.json">Validate</);
   assert.doesNotMatch(html, /source-open-browser" data-url="https:\/\/example\.com\/plain\.json"/);
+  assert.doesNotMatch(html, /data-bb-paste="https:\/\/example\.com\/plain\.json"/);
+});
+
+test('the grid lists nothing before a search asks, and invites one once registries exist', () => {
+  const c = context({ registries: [on] });
+  const html = c.SourceDiscovery();
+  assert.match(html, /Search your registries to find community sources\./);
+  assert.doesNotMatch(html, /sd-grid/);
+});
+
+test('a registry filter keeps that registry slice of the answer, and the same chip lets it go', async () => {
+  const s = {
+    registries: [on, off],
+    registrySearch: {
+      entries: [
+        { name: 'Alpha Sources', url: 'https://example.com/a.json', status: [], alreadyAdded: false, registries: ['Example Directory'], registry: 'Example Directory' },
+        { name: 'Sleepy Sources', url: 'https://example.com/s.json', status: [], alreadyAdded: false, registries: ['Sleepy Directory'], registry: 'Sleepy Directory' },
+      ],
+      registries: [{ id: 'r1', name: 'Example Directory', ok: true, error: null, count: 1 }],
+    },
+  };
+  const c = context(s);
+  vm.runInContext(fn(app, 'act'), c);
+  let html = c.SourceDiscovery();
+  assert.match(html, /Alpha Sources/);
+  assert.match(html, /Sleepy Sources/);
+  await c.act({ dataset: { act: 'registry-filter', id: 'r2' } });
+  assert.equal(s.registryFilter, 'r2');
+  html = c.SourceDiscovery();
+  assert.match(html, /Sleepy Sources/);
+  assert.doesNotMatch(html, /Alpha Sources/);
+  // The off registry's own slice says Disabled: its card is never a surprise Add.
+  assert.match(html, /data-sd-state="disabled"/);
+  await c.act({ dataset: { act: 'registry-filter', id: 'r2' } });
+  assert.equal(s.registryFilter, '');
+  html = c.SourceDiscovery();
+  assert.match(html, /Alpha Sources/);
+  assert.match(html, /Sleepy Sources/);
+  assert.deepEqual(c.calls, []);
+});
+
+test('a card state comes from the core answers alone: added, refused, no link, else available', () => {
+  const c = context({});
+  const regs = [on, off];
+  assert.equal(c.discoveryState({ url: 'https://e.com/a.json', alreadyAdded: true }, regs), 'added');
+  assert.equal(c.discoveryState({ url: 'https://e.com/a.json', addError: 'no' }, regs), 'attention');
+  assert.equal(c.discoveryState({ name: 'No Link' }, regs), 'unavailable');
+  assert.equal(c.discoveryState({ url: 'https://e.com/a.json', registries: ['Sleepy Directory'] }, regs), 'disabled');
+  assert.equal(c.discoveryState({ url: 'https://e.com/a.json', registries: ['Example Directory'] }, regs), 'available');
+  assert.equal(c.discoveryState({ url: 'https://e.com/a.json', registries: ['Example Directory', 'Sleepy Directory'] }, regs), 'available');
+  assert.equal(c.discoveryStateLabel('added'), 'Already Added');
+  assert.equal(c.discoveryStateLabel('attention'), 'Requires Attention');
+  assert.equal(c.discoveryStateLabel('disabled'), 'Disabled');
+  assert.equal(c.discoveryStateLabel('unavailable'), 'Unavailable');
+  assert.equal(c.discoveryStateLabel('available'), 'Available');
+});
+
+test('the disclaimer says the catalogue is not official, and the statuses stay the directory words', () => {
+  const c = context({
+    registries: [on],
+    registrySearch: {
+      entries: [{ name: 'Alpha Sources', url: 'https://example.com/a.json', status: ['Use At Your Own Risk'], alreadyAdded: false, registries: ['Example Directory'] }],
+      registries: [{ id: 'r1', name: 'Example Directory', ok: true, error: null, count: 1 }],
+    },
+  });
+  const html = c.SourceDiscovery();
+  assert.match(html, /Community catalogue — Not official\. Check each source before installation\./);
+  assert.match(html, /<span class="tag">Use At Your Own Risk<\/span>/);
 });
 
 test('the Add press marks the source Added in every list and redraws the browser', async () => {

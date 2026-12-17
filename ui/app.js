@@ -6464,6 +6464,167 @@ function pathGroup(g) {
     + (g.foot ? `<p class="pl-foot">${g.foot}</p>` : '')
     + (g.more ? `<div class="card">${g.more}</div>` : '') + '</section>';
 }
+// Download Sources: the page is a set of small, named views over source_list. The core remains
+// the only owner of sources, counts and synchronization; transient busy and error state here
+// describes calls the window is really waiting on, never a second copy of their result.
+function sourceSummary(sources) {
+  const list = Array.isArray(sources) ? sources : null;
+  if (!list) return { loaded: false, total: 0, active: 0, games: 0, lastAge: null };
+  const ages = list.filter((s) => s && s.age != null && Number.isFinite(Number(s.age))).map((s) => Number(s.age));
+  return {
+    loaded: true,
+    total: list.length,
+    active: list.filter((s) => s && s.enabled).length,
+    games: list.reduce((sum, s) => sum + (Number(s && s.games) || 0), 0),
+    lastAge: ages.length ? Math.min(...ages) : null,
+  };
+}
+function sourceAge(age) {
+  if (age == null || !Number.isFinite(Number(age))) return t('Not Synchronized Yet');
+  const seconds = Math.max(0, Number(age));
+  if (seconds < 60) return t('Just Now');
+  if (seconds < 3600) return tf('{n} min ago', { n: Math.max(1, Math.floor(seconds / 60)) });
+  if (seconds < 86400) return tf('{n} h ago', { n: Math.floor(seconds / 3600) });
+  return tf('{n} d ago', { n: Math.floor(seconds / 86400) });
+}
+function PageHeader({ title, subtitle, actions = '', stats = '' }) {
+  return `<header class="page-header"><div class="page-header-main"><div class="page-header-copy"><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><div class="page-header-actions">${actions}</div></div>${stats}</header>`;
+}
+function SourceSummary(sources) {
+  const sum = sourceSummary(sources);
+  const value = (n) => sum.loaded ? esc(typeof fmtNum === 'function' ? fmtNum(n) : n) : '—';
+  const stat = (label, val) => `<div class="source-stat"><span>${esc(label)}</span><b>${val}</b></div>`;
+  return `<div class="source-summary" aria-label="${esc(t('Source Summary'))}">`
+    + stat(t('Total Sources'), value(sum.total))
+    + stat(t('Active Sources'), value(sum.active))
+    + stat(t('Total Games'), value(sum.games))
+    + stat(t('Last Synchronization'), sum.loaded ? esc(sourceAge(sum.lastAge)) : '—')
+    + '</div>';
+}
+function DownloadSourcesPageHeader() {
+  const busy = sourceSyncBusy();
+  const noSources = !Array.isArray(S.sources) || !S.sources.length;
+  const actions = `<button type="button" class="btn sm" data-act="source-import-list">${plSvg('down', 15)}${esc(t('Import Sources'))}</button>`
+    + `<button type="button" class="btn sm" data-act="source-export">${plSvg('share', 15)}${esc(t('Export Sources'))}</button>`
+    + `<button type="button" class="btn sm main" data-act="source-refresh"${busy || noSources ? ' disabled' : ''}>${plSvg('refresh', 15)}${esc(busy ? t('Synchronizing…') : t('Sync Games'))}</button>`;
+  return PageHeader({
+    title: t('Download Sources'),
+    subtitle: t('Manage your game catalogs, discover community sources and synchronize your library.'),
+    actions,
+    stats: SourceSummary(S.sources),
+  });
+}
+function AddSource(autoGameCtl) {
+  const busy = !!S.sourceAddBusy;
+  const error = S.sourceAddError || '';
+  const draft = S.sourceAddDraft || '';
+  return `<section class="source-section add-source" aria-labelledby="add-source-title"><div class="source-section-head"><div><span class="source-kicker">${esc(t('Add Source'))}</span><h3 id="add-source-title">${esc(t('A New Game Catalog'))}</h3></div></div>`
+    + `<div class="source-add-line"><div class="source-url-field"><label class="sr" for="src-url">${esc(t('JSON Source URL'))}</label><input class="field" id="src-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" value="${esc(draft)}" aria-describedby="source-add-error"${error ? ' aria-invalid="true"' : ''}${busy ? ' disabled' : ''}><button type="button" class="btn main" data-act="source-add"${busy ? ' disabled' : ''}>${esc(busy ? t('Adding…') : t('Add'))}</button></div><button type="button" class="btn" data-act="source-import"${busy ? ' disabled' : ''}>${esc(t('Import a file…'))}</button></div>`
+    + `<p class="source-inline-error${error ? ' show' : ''}" id="source-add-error" role="alert">${esc(error)}</p>`
+    + `<div class="source-add-option"><span><b>${esc(t('Download the game too'))}</b><small>${esc(t('When you install a recomp for the first time, RecompDeck offers the original game from your sources too — you confirm which copy.'))}</small></span>${autoGameCtl}</div></section>`;
+}
+function sourceSyncing(url = '') {
+  const sync = S.sourceSync || {};
+  return !!sync[url] || !!sync['*'];
+}
+function sourceSyncBusy() {
+  return Object.values(S.sourceSync || {}).some(Boolean);
+}
+function SyncProgress() {
+  if (sourceSyncBusy()) return `<span class="sync-progress" role="status"><i aria-hidden="true"></i>${esc(t('Synchronizing…'))}</span>`;
+  const error = (S.sourceErrors || {})['*'] || '';
+  return error ? `<span class="sync-progress error" role="alert">${esc(error)}</span>` : '';
+}
+function SourceStatusIndicator(source) {
+  const url = source.url || '';
+  const error = (S.sourceErrors || {})[url] || '';
+  if (sourceSyncing(url)) return `<span class="source-status syncing" role="status"><i aria-hidden="true"></i>${esc(t('Synchronizing…'))}</span>`;
+  if (error) return `<span class="source-status error" title="${esc(error)}">${esc(t('Error'))}</span>`;
+  if (!source.enabled) return `<span class="source-status disabled">${esc(t('Disabled'))}</span>`;
+  if (S.offline) return `<span class="source-status offline">${esc(t('Offline'))}</span>`;
+  return `<span class="source-status active">${esc(t('Active'))}</span>`;
+}
+function SourceCard(source) {
+  const name = source.label || source.site || source.url;
+  const color = /^#[0-9a-f]{6}$/i.test(source.color || '') ? source.color : '#E8B84F';
+  const error = (S.sourceErrors || {})[source.url] || '';
+  const ok = source.enabled ? `<span class="src-ok" aria-label="${esc(t('Active'))}" title="${esc(t('Active'))}">✓</span>` : '';
+  const more = typeof MORE === 'string' ? MORE : '<span aria-hidden="true">⋮</span>';
+  return `<article class="source-card${source.enabled ? '' : ' off'}${error ? ' has-error' : ''}" data-key="${esc(source.url)}" data-source-url="${esc(source.url)}"><div class="source-identity"><span class="src-dot" style="background:${esc(color)}" aria-hidden="true"></span><div class="source-name"><div class="source-title"><h4>${esc(name)}</h4>${ok}</div><span>${esc(source.site || source.url)}</span></div></div>`
+    + `<div class="source-fact"><span>${esc(t('Games'))}</span><b>${esc(Number(source.games) || 0)}</b></div>`
+    + `<div class="source-fact"><span>${esc(t('Last Synchronization'))}</span><b>${esc(sourceAge(source.age))}</b></div>`
+    + `<div class="source-state">${SourceStatusIndicator(source)}</div>`
+    + `<div class="source-actions"><button type="button" class="switch" role="switch" aria-checked="${!!source.enabled}" aria-label="${esc(tf('Toggle {name}', { name }))}" data-act="source-toggle" data-url="${esc(source.url)}"></button><button type="button" class="btn sm" data-act="source-browse" data-url="${esc(source.url)}">${esc(t('Games'))}</button><button type="button" class="btn sm icon source-more" data-act="source-menu" data-url="${esc(source.url)}" aria-label="${esc(tf('More Actions For {name}', { name }))}" aria-haspopup="menu" aria-expanded="false" title="${esc(t('More'))}">${more}</button></div>`
+    + (error ? `<p class="source-error" role="alert">${esc(error)}</p>` : '') + '</article>';
+}
+function sourceLibraryItems(sources, view = {}) {
+  const query = String(view.q || '').trim().toLowerCase();
+  const status = view.status || 'all';
+  const filtered = (Array.isArray(sources) ? sources : []).filter((source) => {
+    if (!source) return false;
+    if (status === 'active' && !source.enabled) return false;
+    if (status === 'disabled' && source.enabled) return false;
+    const haystack = `${source.label || ''} ${source.site || ''} ${source.url || ''}`.toLowerCase();
+    return !query || haystack.includes(query);
+  });
+  if (view.sort === 'name') filtered.sort((a, b) => String(a.label || a.site || a.url).localeCompare(String(b.label || b.site || b.url)));
+  if (view.sort === 'games') filtered.sort((a, b) => (Number(b.games) || 0) - (Number(a.games) || 0));
+  if (view.sort === 'sync') filtered.sort((a, b) => (a.age == null ? Infinity : Number(a.age)) - (b.age == null ? Infinity : Number(b.age)));
+  return filtered;
+}
+function SourceLibrary() {
+  const view = Object.assign({ q: '', sort: 'order', status: 'all' }, S.sourceLibrary || {});
+  S.sourceLibrary = view;
+  const items = sourceLibraryItems(S.sources, view);
+  const loading = S.sources === null || S.sources === undefined;
+  const empty = !loading && !(S.sources || []).length;
+  let content = '';
+  if (loading) content = `<div class="source-list source-loading" role="status" aria-label="${esc(t('Reading your sources…'))}">${[0, 1, 2].map(() => '<div class="source-skeleton" aria-hidden="true"><i></i><span></span><span></span></div>').join('')}<span class="sr">${esc(t('Reading your sources…'))}</span></div>`;
+  else if (empty) content = `<div class="source-empty"><h4>${esc(t('No source yet'))}</h4><p>${esc(t('Add a list of games by its link, and its games show in the Catalog ready to install.'))}</p></div>`;
+  else if (!items.length) content = `<div class="source-empty"><h4>${esc(t('No Sources Match'))}</h4><p>${esc(t('Try another search or status filter.'))}</p></div>`;
+  else content = `<div class="source-list">${items.map(SourceCard).join('')}</div>`;
+  return `<section class="source-section source-library" aria-labelledby="my-sources-title"><div class="source-section-head"><div><span class="source-kicker">${esc(t('Your Library'))}</span><h3 id="my-sources-title">${esc(t('My Sources'))}</h3></div>${SyncProgress()}</div>`
+    + `<div class="source-toolbar"><label class="source-search"><span class="sr">${esc(t('Search Sources'))}</span>${typeof SEARCH === 'string' ? SEARCH : ''}<input id="source-q" type="search" value="${esc(view.q)}" placeholder="${esc(t('Search Sources'))}" autocomplete="off" spellcheck="false"></label><label><span class="sr">${esc(t('Sort'))}</span><select class="sel" data-act="source-sort" aria-label="${esc(t('Sort'))}">${[['order', t('Manual Order')], ['name', t('Name')], ['games', t('Games')], ['sync', t('Last Synchronization')]].map(([key, label]) => `<option value="${key}"${view.sort === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label><label><span class="sr">${esc(t('Status'))}</span><select class="sel" data-act="source-status" aria-label="${esc(t('Status'))}">${[['all', t('All Statuses')], ['active', t('Active')], ['disabled', t('Disabled')]].map(([key, label]) => `<option value="${key}"${view.status === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>${content}</section>`;
+}
+async function saveSourceMeta(url, name, color) {
+  try {
+    S.sources = await invoke('source_meta_set', { url, patch: { name, color } });
+    srcTwinReset();
+    await loadCatalog(true);
+    toast(t('Saved.'));
+    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+    return true;
+  } catch (err) {
+    fail(err);
+    return false;
+  }
+}
+function sourceEditModal(url) {
+  const source = (S.sources || []).find((s) => s.url === url);
+  if (!source) return;
+  const name = source.label || source.site || source.url;
+  const color = /^#[0-9a-f]{6}$/i.test(source.color || '') ? source.color : '#E8B84F';
+  modal(`<h2>${esc(t('Edit Name & Colour'))}</h2><p class="muted path">${esc(source.url)}</p><label class="source-edit-field"><span>${esc(t('Name'))}</span><input class="field" id="source-edit-name" maxlength="40" value="${esc(source.label || '')}" placeholder="${esc(source.site || '')}"></label><label class="source-edit-field"><span>${esc(t('Colour'))}</span><input type="color" class="src-color" id="source-edit-color" value="${esc(color)}" aria-label="${esc(t('Colour'))}"></label><div class="acts"><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn main" data-x="yes">${esc(t('Save'))}</button></div>`, async (x, close) => {
+    if (x.dataset.x !== 'yes') return;
+    const nameEl = $('#source-edit-name');
+    const colorEl = $('#source-edit-color');
+    if (await saveSourceMeta(url, nameEl ? nameEl.value.trim() : '', colorEl ? colorEl.value : '')) close();
+  }, tf('Edit {name}', { name }));
+}
+function sourceMenu(el) {
+  const url = el.dataset.url;
+  const index = (S.sources || []).findIndex((s) => s.url === url);
+  if (index < 0) return;
+  const items = [
+    { label: t('Sync Games'), icon: 'refresh', act: 'source-refresh', url },
+    { label: t('Edit Name & Colour'), icon: 'look', act: 'source-edit', url },
+    '-',
+  ];
+  if (index > 0) items.push({ label: t('Move up'), icon: 'move', act: 'source-up', url });
+  if (index < S.sources.length - 1) items.push({ label: t('Move down'), icon: 'move', act: 'source-down', url });
+  items.push('-', { label: t('Remove'), icon: 'bin', act: 'source-remove', url, cls: 'danger' });
+  menu(el, items);
+}
 function pageSettings() {
   const st = S.settings, ui = st.ui || {}, sw = (k, on, label, act = 'toggle', off = false) => `<button type="button" class="switch" role="switch" aria-checked="${!!on && !off}" aria-label="${esc(label)}" data-act="${act}" data-k="${k}"${off ? ' disabled' : ''}></button>`;
   const libs = S.libs.length ? S.libs : [{ path: st.library_dir, default: true, games: Object.keys(S.library).length }];
@@ -6584,29 +6745,9 @@ function pageSettings() {
         S.sources = null;
         invoke('source_list').then((v) => { S.sources = v; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.sources = []; });
       }
-      const age = (a) => (a == null ? t('not read yet') : a < 3600 ? tf('{n} min ago', { n: Math.max(1, Math.floor(a / 60)) }) : tf('{n} h ago', { n: Math.floor(a / 3600) }));
-      const list = S.sources === null ? `<div class="set-row"><div class="k"><b>${esc(t('Reading your sources…'))}</b></div></div>`
-        : (S.sources || []).length ? S.sources.map((s, i) => {
-            // One numbered entry per source (the player's own list, in their order), with a
-            // square in its chosen colour. Name, colour, order and on/off stay theirs to set.
-            const col = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#E8B84B';
-            const ctl = `<span class="set-ctl2 src-ctl">`
-              + `<input class="field sm" data-src-name="${esc(s.url)}" value="${esc(s.label || '')}" maxlength="40" placeholder="${esc(s.site || '')}" aria-label="${esc(t('Name'))}">`
-              + `<input type="color" class="src-color" data-src-color="${esc(s.url)}" value="${esc(col)}" aria-label="${esc(t('Colour'))}">`
-              + `<button type="button" class="btn sm" data-act="source-save" data-url="${esc(s.url)}">${esc(t('Save'))}</button>`
-              + `<button type="button" class="btn sm" data-act="source-toggle" data-url="${esc(s.url)}">${esc(s.enabled ? t('On') : t('Off'))}</button>`
-              + `<button type="button" class="btn sm" data-act="source-browse" data-url="${esc(s.url)}">${esc(t('Games'))}</button>`
-              + `<button type="button" class="btn sm" data-act="source-up" data-url="${esc(s.url)}"${i === 0 ? ' disabled' : ''} aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">↑</button>`
-              + `<button type="button" class="btn sm" data-act="source-down" data-url="${esc(s.url)}"${i === S.sources.length - 1 ? ' disabled' : ''} aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">↓</button>`
-              + `<button type="button" class="btn sm" data-act="source-refresh" data-url="${esc(s.url)}">${esc(t('Refresh'))}</button>`
-              + `<button type="button" class="btn sm" data-act="source-remove" data-url="${esc(s.url)}">${esc(t('Remove'))}</button>`
-              + `</span>`;
-            const sub = `${tf('{n} games', { n: s.games })} · ${age(s.age)}${s.enabled ? '' : ' · ' + t('Off')}`;
-            // An active source wears its check beside its name; an off one has none to show.
-            const ok = s.enabled ? `<span class="src-ok" aria-label="${esc(t('On'))}">✓</span>` : '';
-            return `<div class="set-row src-row${s.enabled ? '' : ' off'}"><div class="k"><b><span class="src-idx" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><span class="src-dot" style="background:${esc(col)}" aria-hidden="true"></span>${esc(s.label || s.url)}${ok}</b><span>${esc(sub)}</span></div>${ctl}</div>`;
-          }).join('')
-        : `<div class="set-row"><div class="k"><b>${esc(t('No source yet'))}</b><span>${esc(t('Add a list of games by its link, and its games show in the Catalog ready to install.'))}</span></div></div>`;
+      const pageHeader = DownloadSourcesPageHeader();
+      const addSource = AddSource(sw('auto_game_dl', (S.settings.ui || {}).auto_game_dl !== false, t('Download the game too'), 'ui-toggle'));
+      const mySources = SourceLibrary();
       // The optional debrid service: its name here, its key only in the app's own data folder.
       if (S.debrid === undefined) {
         S.debrid = null;
@@ -6614,14 +6755,8 @@ function pageSettings() {
       }
       const db = S.debrid || {};
       const dbServices = [['', t('None')], ['realdebrid', 'Real-Debrid'], ['alldebrid', 'AllDebrid']];
-      body = group(t('Download sources'),
-        row(t('Add a source'), t('A link to a list of games (a JSON list, like Hydra\'s source files), or a file on this PC. Its games join the Catalog with a badge.'),
-          `<span class="acts"><input class="field sm" id="src-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a source'))}"><button type="button" class="btn sm main" data-act="source-add">${esc(t('Add'))}</button><button type="button" class="btn sm" data-act="source-import">${esc(t('Import a file…'))}</button></span>`)
-        + row(t('Download the game too'), t('When you install a recomp for the first time, RecompDeck offers the original game from your sources too — you confirm which copy.'),
-          sw('auto_game_dl', (S.settings.ui || {}).auto_game_dl !== false, t('Download the game too'), 'ui-toggle'))
-        + list,
-        `<span class="acts"><button type="button" class="btn sm" data-act="source-refresh">${esc(t('Sync Games'))}</button><button type="button" class="btn sm" data-act="source-export">${esc(t('Export…'))}</button><button type="button" class="btn sm" data-act="source-import-list">${esc(t('Import sources…'))}</button></span>`)
-        + (typeof sourceDiscoveryGroup === 'function' ? sourceDiscoveryGroup(group, row) : '')
+      body = pageHeader + addSource + mySources
+        + (typeof SourceDiscovery === 'function' ? SourceDiscovery() : '')
         + group(t('Debrid (optional)'),
           row(t('Debrid service'), t('Unlocks 1fichier, Mega and torrent links, and makes the rest faster. Your key goes where this launcher keeps its other secrets (the system\'s credential store when it has one), never in the settings file.'),
             `<span class="acts"><select class="sel" id="db-service" aria-label="${esc(t('Debrid service'))}">${dbServices.map(([v, n]) => `<option value="${v}"${(db.service || '') === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><input class="field sm" id="db-key" type="password" autocomplete="off" placeholder="${db.has_key ? '••••••' : t('API key')}" aria-label="${esc(t('API key'))}"><button type="button" class="btn sm main" data-act="debrid-save">${esc(t('Save'))}</button></span>`)
@@ -10703,28 +10838,82 @@ function registrySearchEntries() {
   const r = S.registrySearch;
   return (r && r.entries) || [];
 }
-// One found source, wherever it was found: its own registry's list passes no
-// provenance (the registry is the block it sits in), the merged list passes every
-// registry that listed it, so a source found in several still shows them all.
-// A source that refused the launcher's request keeps its own way in: the player
-// opens it in their browser and pastes back the JSON it shows (nothing is solved
-// or bypassed, and nothing is saved until the pasted list is valid).
-function discoveryEntryRow(e, from) {
-  const bits = [];
-  if (e.gamesCount != null) bits.push(tf('{n} games', { n: e.gamesCount }));
-  if (e.description) bits.push(String(e.description));
-  if (from && from.length) bits.push(tf('From {names}', { names: from.join(', ') }));
-  if (e.addError) bits.push(String(e.addError));
-  const tags = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`);
-  const sub = [esc(bits.join(' · ')), ...tags].filter(Boolean).join(' · ');
-  const add = e.alreadyAdded
-    ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
-    : `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>`;
-  const fallback = e.addError ? `<span class="acts">`
+// One discovered source's state, worked out from the core's real answers only: whether
+// it is already in the player's list (alreadyAdded), whether it refused the last add
+// (addError), whether it has a link to add at all, and whether every registry that
+// listed it is turned off. Nothing else marks a card, and no state is invented.
+function discoveryState(e, regs) {
+  if (!e || !e.url) return 'unavailable';
+  if (e.alreadyAdded) return 'added';
+  if (e.addError) return 'attention';
+  const names = discoveryProvenance(e);
+  const list = Array.isArray(regs) ? regs : [];
+  const listed = names.length ? list.filter((r) => r && names.includes(r.name)) : [];
+  if (listed.length && listed.every((r) => !r.enabled)) return 'disabled';
+  return 'available';
+}
+function discoveryStateLabel(state) {
+  if (state === 'added') return t('Already Added');
+  if (state === 'attention') return t('Requires Attention');
+  if (state === 'disabled') return t('Disabled');
+  if (state === 'unavailable') return t('Unavailable');
+  return t('Available');
+}
+// The registries that listed one entry: the merged search passes every one of them, so
+// a source found in several still shows them all.
+function discoveryProvenance(e) {
+  if (!e) return [];
+  if (e.registries && e.registries.length) return e.registries;
+  return e.registry ? [e.registry] : [];
+}
+
+// One found source as a card in the Discover grid: its name, what it is, how many games
+// it lists, where it was found, and the directory's own statuses exactly as they are
+// listed (never translated here — they are the registry's words). A source already in
+// the player's list reads Added and offers no second Add; one that refused keeps its
+// own guided way in (the same panel the browser dialog gives it): open it, paste the
+// JSON it shows, validate — nothing is saved until the pasted list is valid.
+function SourceDiscoveryCard(e, regs) {
+  const state = discoveryState(e, regs);
+  const facts = [];
+  if (e.gamesCount != null) facts.push(tf('{n} games', { n: e.gamesCount }));
+  const names = discoveryProvenance(e);
+  if (names.length) facts.push(tf('From {names}', { names: names.join(', ') }));
+  const chips = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('');
+  const side = state === 'added' ? `<button type="button" class="btn sm" disabled>${esc(t('Added'))}</button>`
+    : state === 'available' ? `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>` : '';
+  const guide = state === 'attention' ? `<div class="bb-guide">`
+    + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
+    + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
+    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>`
+    + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
+    + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-paste-json" data-url="${esc(e.url)}">${esc(t('Paste the JSON'))}</button>`
-    + `</span>` : '';
-  return `<div class="set-row"><div class="k"><b>${esc(e.name || e.url)}</b><span>${sub}</span></div><span class="acts">${add}</span>${fallback}</div>`;
+    + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
+    + `</span></div>` : '';
+  const off = state === 'disabled' || state === 'unavailable' ? ' off' : '';
+  return `<article class="sd-card${off}" data-sd-state="${state}">`
+    + `<div class="sd-top"><h4>${esc(e.name || e.url || '')}</h4><span class="sd-state ${state}">${esc(discoveryStateLabel(state))}</span></div>`
+    + (e.description ? `<p class="sd-desc">${esc(e.description)}</p>` : '')
+    + (facts.length ? `<p class="sd-facts">${esc(facts.join(' · '))}</p>` : '')
+    + (chips ? `<div class="sd-chips">${chips}</div>` : '')
+    + (side ? `<div class="sd-side">${side}</div>` : '')
+    + guide + '</article>';
+}
+
+// One of the player's own registries: its name is the way into its browser (the same
+// gesture as before, and an off one is asked about first by the registry-open handler),
+// Enable/Disable and Remove stay their own levers, and an off one says so.
+function RegistryCard(r) {
+  const state = `<span class="source-status${r.enabled ? ' active' : ' disabled'}">${esc(r.enabled ? t('Active') : t('Disabled'))}</span>`;
+  const ctl = `<span class="set-ctl2">`
+    + `<button type="button" class="btn sm${r.enabled ? '' : ' main'}" data-act="registry-toggle" data-id="${esc(r.id)}">${esc(r.enabled ? t('Disable') : t('Enable'))}</button>`
+    + `<button type="button" class="btn sm danger" data-act="registry-remove" data-id="${esc(r.id)}">${esc(t('Remove'))}</button>`
+    + `</span>`;
+  return `<article class="reg-card${r.enabled ? '' : ' off'}">`
+    + `<div class="reg-top"><button type="button" class="linklike" data-act="registry-open" data-id="${esc(r.id)}">${esc(r.name || r.url)}</button>${state}</div>`
+    + `<p class="reg-url">${esc(r.url || '')}</p>`
+    + ctl + '</article>';
 }
 
 // One registry's list asked for and kept on S: the browser's open and its own
@@ -10741,49 +10930,74 @@ async function browseRegistryById(id, query) {
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
 }
 
-function sourceDiscoveryGroup(group, row) {
+// Discover Sources: the community catalogue as a grid of cards over one unified search.
+// The mechanics are the ones the rest of the app already runs on — registry_list fills
+// the player's own registries, registry_search_all answers one search across every
+// enabled registry (kept on S, with each registry that did not answer said soberly),
+// and the Add press travels the typed link's own road. The grid shows that answer and
+// nothing else: no source is listed before a search asks for it, and a registry's whole
+// list stays one name-click away in its browser.
+function SourceDiscovery() {
   if (S.registries === undefined) {
     S.registries = null;
     invoke('registry_list').then((v) => { S.registries = Array.isArray(v) ? v : []; if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }).catch(() => { S.registries = []; });
   }
-  // Nothing is shipped with a library link: the list is the player's own, and an
-  // empty one says how to start, without naming any directory as if it were required.
-  const emptyInvite = (S.registries && S.registries.length) ? '' : row(t('No library yet.'), t('Paste the link of a source directory above to add it. Then search it for the sources you want.'), '');
-  // The merged answer of a search across every enabled registry: a registry that
-  // did not answer gets its own sober line, and the others' sources still show.
-  const searchRows = () => {
-    const r = S.registrySearch;
-    if (!r) return '';
-    if (r.loading) return row(t('Searching all registries…'), t('Asking every enabled registry for its sources.'), '');
-    if (r.error) return row(t("Couldn't read the registries."), String(r.error || ''), '');
-    if (r.noneEnabled) return row(t('No registry is turned on.'), t('Turn a registry on to search all of them at once.'), '');
-    const failed = (r.registries || []).filter((x) => x && !x.ok).map((x) => row(tf('{name} registry did not answer.', { name: x.name || x.id || '' }), '', '')).join('');
-    const entries = registrySearchEntries().map((e) => discoveryEntryRow(e, e.registries && e.registries.length ? e.registries : (e.registry ? [e.registry] : null))).join('');
-    const empty = entries ? '' : row(t('No source listed in the enabled registries yet.'), t('Nothing came back from those registries.'), '');
-    return failed + empty + entries;
-  };
-  // One library row: its name is the only way in — clicking it opens the browser (the
-  // Ascendara way), and an off one is turned on first, with the player's yes. Enable and
-  // Remove stay the player's own levers. The name is raw markup, so this row draws itself.
-  const rowH = (bHtml, s, ctl) => `<div class="set-row"><div class="k"><b>${bHtml}</b><span>${esc(s)}</span></div>${ctl}</div>`;
-  const regRows = S.registries === null ? row(t('Reading your registries…'), '', '')
-    : (S.registries || []).map((r) => {
-        const ctl = `<span class="set-ctl2">`
-          + `<button type="button" class="btn sm${r.enabled ? '' : ' main'}" data-act="registry-toggle" data-id="${esc(r.id)}">${esc(r.enabled ? t('Disable') : t('Enable'))}</button>`
-          + `<button type="button" class="btn sm danger" data-act="registry-remove" data-id="${esc(r.id)}">${esc(t('Remove'))}</button>`
-          + `</span>`;
-        const sub = `${r.url || ''}${r.enabled ? '' : ' · ' + t('Off')}`;
-        return rowH(`<button type="button" class="linklike" data-act="registry-open" data-id="${esc(r.id)}">${esc(r.name || r.url)}</button>`, sub, ctl);
-      }).join('');
-  const searchHead = row(t('Search all registries'), t('All enabled registries'), `<span class="acts"><input class="field sm" id="registry-q-all" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search'))}" aria-label="${esc(t('Search'))}"><button type="button" class="btn sm main" data-act="registry-search-all">${esc(t('Search'))}</button></span>`);
-  return group(t('Discover Sources'),
-    `<p class="set-note">${esc(t('Community catalogue — not official, as-is. Check a source before you add it.'))}</p>`
-    + searchHead + searchRows()
-    // The link field starts empty, with the well-known directory only as a grey
-    // hint: nothing is fetched or added until the player types a link and presses Add.
-    + row(t('Add a Registry'), t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'),
-        `<span class="acts"><input class="field sm" id="registry-url" type="url" placeholder="https://library.hydra.wiki/" spellcheck="false" autocomplete="off" maxlength="300" aria-label="${esc(t('Add a Registry'))}"><button type="button" class="btn sm main" data-act="registry-add">${esc(t('Add'))}</button></span>`)
-    + emptyInvite + regRows);
+  const regs = Array.isArray(S.registries) ? S.registries : [];
+  const filter = S.registryFilter || '';
+  const r = S.registrySearch;
+  // The search's own answers before its sources: still asking, refused, nothing turned
+  // on, or a registry that did not answer (the others' sources still show below it).
+  let statusHtml = '';
+  if (r) {
+    if (r.loading) statusHtml = `<p class="sd-status" role="status">${esc(t('Searching all registries…'))}</p>`;
+    else if (r.error) statusHtml = `<p class="sd-status error" role="alert"><b>${esc(t("Couldn't read the registries."))}</b> ${esc(String(r.error || ''))}</p>`;
+    else if (r.noneEnabled) statusHtml = `<p class="sd-status">${esc(t('No registry is turned on.'))} ${esc(t('Turn a registry on to search all of them at once.'))}</p>`;
+    else statusHtml = (r.registries || []).filter((x) => x && !x.ok).map((x) => `<p class="sd-status warn">${esc(tf('{name} registry did not answer.', { name: x.name || x.id || '' }))}</p>`).join('');
+  }
+  // The grid: the merged answer, kept to one registry when a filter chip picks it.
+  let gridHtml = '';
+  if (!regs.length) gridHtml = '';
+  else if (!r) gridHtml = `<div class="sd-empty"><h4>${esc(t('Search your registries to find community sources.'))}</h4><p>${esc(t('One search asks every registry you have turned on for the sources it lists.'))}</p></div>`;
+  else if (r.loading || r.error || r.noneEnabled) gridHtml = '';
+  else {
+    const picked = regs.find((x) => x.id === filter);
+    const entries = registrySearchEntries().filter((e) => {
+      if (!filter) return true;
+      if (!picked) return false;
+      return discoveryProvenance(e).includes(picked.name);
+    });
+    if (!entries.length) {
+      const words = filter ? t('Nothing in this registry matched the search.') : t('No source listed in the enabled registries yet.');
+      const sub = filter ? t('Pick All Registries to see what the others listed.') : t('Nothing came back from those registries.');
+      gridHtml = `<div class="sd-empty"><h4>${esc(words)}</h4><p>${esc(sub)}</p></div>`;
+    } else gridHtml = `<div class="sd-grid">${entries.map((e) => SourceDiscoveryCard(e, regs)).join('')}</div>`;
+  }
+  // The filter chips: one per registry of the player's, plus All. An off registry stays
+  // listable (its cards say Disabled), so the chip is never hidden.
+  const chips = regs.length ? `<div class="sd-filters" role="group" aria-label="${esc(t('Filter by registry'))}">`
+    + `<button type="button" class="sd-chip${filter ? '' : ' on'}" data-act="registry-filter" data-id="" aria-pressed="${!filter}">${esc(t('All Registries'))}</button>`
+    + regs.map((x) => `<button type="button" class="sd-chip${filter === x.id ? ' on' : ''}${x.enabled ? '' : ' off'}" data-act="registry-filter" data-id="${esc(x.id)}" aria-pressed="${filter === x.id}">${esc(x.name || x.url)}</button>`).join('')
+    + '</div>' : '';
+  // The search field keeps its words across redraws (S.registryQuery), and the Search
+  // press is the gesture: with no registry turned on there is nothing to ask.
+  const search = `<div class="sd-search"><label class="sr" for="registry-q-all">${esc(t('Search all registries'))}</label>`
+    + `<input class="field" id="registry-q-all" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('Search all registries'))}" value="${esc(S.registryQuery || '')}" aria-label="${esc(t('Search all registries'))}">`
+    + `<button type="button" class="btn main" data-act="registry-search-all">${esc(t('Search'))}</button></div>`;
+  // The player's own registries under the grid. Nothing is shipped with a library link:
+  // the list is theirs, and an empty one says how to start, without naming any directory
+  // as if it were required. The link field starts empty, with the well-known directory
+  // only as a grey hint: nothing is fetched or added until the player types a link.
+  const regArea = S.registries === null ? `<p class="sd-status" role="status">${esc(t('Reading your registries…'))}</p>`
+    : regs.length ? `<div class="sd-regs">${regs.map(RegistryCard).join('')}</div>`
+      : `<div class="source-empty"><h4>${esc(t('No library yet.'))}</h4><p>${esc(t('Paste the link of a source directory above to add it. Then search it for the sources you want.'))}</p></div>`;
+  const addReg = `<div class="sd-addreg"><div><b>${esc(t('Add a Registry'))}</b><small>${esc(t('A link to a directory that lists sources (JSON). Nothing is fetched until you search a registry or add a source from it.'))}</small></div>`
+    + `<div class="sd-addreg-line"><label class="sr" for="registry-url">${esc(t('Add a Registry'))}</label><input class="field" id="registry-url" type="url" placeholder="https://library.hydra.wiki/" spellcheck="false" autocomplete="off" maxlength="300"><button type="button" class="btn main" data-act="registry-add">${esc(t('Add'))}</button></div></div>`;
+  return `<section class="source-section source-discovery" aria-labelledby="discover-title">`
+    + `<div class="source-section-head"><div><span class="source-kicker">${esc(t('Discover'))}</span><h3 id="discover-title">${esc(t('Discover Sources'))}</h3></div></div>`
+    + `<p class="sd-note">${esc(t('Community catalogue — Not official. Check each source before installation.'))}</p>`
+    + search + chips + statusHtml + gridHtml
+    + `<h4 class="sd-regs-head">${esc(t('Your Registries'))}</h4>`
+    + regArea + addReg + '</section>';
 }
 
 // One source in the browser, as a full-width row: its name, what it is, the directory's
@@ -12626,7 +12840,30 @@ async function act(el, e) {
     case 'catalog-save': return saveCatalogSettings();
     case 'source-add': {
       const input = document.getElementById('src-url');
-      return addSourceByUrl(input ? input.value : '');
+      const url = input ? input.value.trim() : '';
+      S.sourceAddDraft = url;
+      if (!url) {
+        S.sourceAddError = t('Paste a source URL first.');
+        setSection('sources', false);
+        const field = document.getElementById('src-url');
+        if (field) field.focus();
+        return;
+      }
+      if (S.sourceAddBusy) return;
+      S.sourceAddBusy = true;
+      S.sourceAddError = '';
+      setSection('sources', false);
+      const message = await addSourceByUrl(url, true);
+      S.sourceAddBusy = false;
+      if (message) {
+        S.sourceAddError = message;
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+        return;
+      }
+      S.sourceAddDraft = '';
+      toast(t('Source added successfully.'));
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
     }
     case 'debrid-signin': {
       const cidEl = document.getElementById('db-client');
@@ -12651,19 +12888,8 @@ async function act(el, e) {
       return;
     }
     // One source's own name, colour and place (Settings' sources_meta, kept by the core).
-    case 'source-save': {
-      const url = el.dataset.url;
-      const find = (attr) => Array.from(document.querySelectorAll(`[${attr}]`)).find((x) => x.getAttribute(attr) === url);
-      const nameEl = find('data-src-name');
-      const colEl = find('data-src-color');
-      try {
-        S.sources = await invoke('source_meta_set', { url, patch: { name: nameEl ? nameEl.value.trim() : '', color: colEl ? colEl.value : '' } }); srcTwinReset();
-        await loadCatalog(true);
-        toast(t('Saved.'));
-        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      } catch (err) { fail(err); }
-      return;
-    }
+    case 'source-menu': return sourceMenu(el);
+    case 'source-edit': return sourceEditModal(el.dataset.url);
     case 'source-toggle': {
       const url = el.dataset.url;
       const cur = (S.sources || []).find((s) => s.url === url);
@@ -12996,9 +13222,11 @@ async function act(el, e) {
     }
     case 'registry-search-all': {
       // The Search press is the gesture here too: with no registry turned on there
-      // is nothing to ask, and nothing is fetched.
+      // is nothing to ask, and nothing is fetched. The words stay on S so the field
+      // still shows them after the redraw the answer brings.
       const qEl = document.getElementById('registry-q-all');
       const query = qEl ? qEl.value : '';
+      S.registryQuery = query;
       if (!(S.registries || []).some((r) => r.enabled)) {
         S.registrySearch = { entries: [], registries: [], noneEnabled: true };
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
@@ -13012,6 +13240,14 @@ async function act(el, e) {
       } catch (err) {
         S.registrySearch = { error: String(err && err.message ? err.message : err) };
       }
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      return;
+    }
+    case 'registry-filter': {
+      // One chip press picks a registry's slice of the answer, the same chip again lets
+      // it go. Nothing is fetched: the grid filters the answer already on S.
+      const id = el.dataset.id || '';
+      S.registryFilter = S.registryFilter === id ? '' : id;
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       return;
     }
@@ -13055,15 +13291,30 @@ async function act(el, e) {
       }
       return;
     }
-    case 'source-refresh':
+    case 'source-refresh': {
+      const url = el.dataset.url || '';
+      const key = url || '*';
+      if (sourceSyncing(url)) return;
+      S.sourceSync = Object.assign({}, S.sourceSync, { [key]: true });
+      S.sourceErrors = url ? Object.assign({}, S.sourceErrors, { [url]: '' }) : {};
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       try {
-        await invoke('source_refresh', { url: el.dataset.url || null });
-        S.sources = await invoke('source_list'); srcTwinReset();
+        await invoke('source_refresh', { url: url || null });
+        S.sources = await invoke('source_list');
+        srcTwinReset();
         await loadCatalog(true);
         toast(t('Sources read again.'));
+      } catch (err) {
+        const message = String(err && err.message ? err.message : err);
+        S.sourceErrors = Object.assign({}, S.sourceErrors, { [key]: message });
+        fail(err);
+      } finally {
+        S.sourceSync = Object.assign({}, S.sourceSync);
+        delete S.sourceSync[key];
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      } catch (err) { fail(err); }
+      }
       return;
+    }
     case 'move-listing': return moveListing(id, el.dataset.to);
     case 'dlss-remove': try { await invoke('dlss_remove'); S.dlssState = { applies: true, have: false }; toast(t('NVIDIA DLSS file removed.')); if (S.view === 'settings') setSection('library', false); } catch (e) { fail(e); } return;
     case 'umu-repair': try { toast(t(await invoke('umu_repair'))); S.protonNow = await invoke('proton_now').catch(() => S.protonNow); if (S.view === 'settings') setSection(S.setTab); } catch (e) { fail(e); } return;
@@ -13489,6 +13740,13 @@ document.addEventListener('change', (e) => {
   if (s.dataset.act === 'runs-sel') { setRuns(s.value).then(() => updateDiscover()); return; }
   if (s.dataset.act === 'libsort') { S.lib.sort = s.value; saveUi({ lib_sort: s.value }, true).catch(() => {}); return updateLibrary(); }
   if (s.dataset.act === 'liborigin') { S.lib.origin = s.value; return updateLibrary(); }
+  if (s.dataset.act === 'source-sort' || s.dataset.act === 'source-status') {
+    const view = Object.assign({ q: '', sort: 'order', status: 'all' }, S.sourceLibrary || {});
+    if (s.dataset.act === 'source-sort') view.sort = s.value;
+    else view.status = s.value;
+    S.sourceLibrary = view;
+    return setSection('sources', false);
+  }
   render(true);
 });
 // The keyboard shortcuts that exist, listed where "?" opens them: search, close and clear,
@@ -13559,7 +13817,7 @@ function refreshList(which) {
   if (which === 'dq') { const h = $('.dhead h1'); if (h) h.textContent = S.q.trim() ? t('Search') : S.find.genre ? t(GENRES[S.find.genre]) : t('Catalog'); const c = $('.bigsearch .clear'); if (c) c.hidden = !S.q.trim(); const c2 = $('#dstick .clear'); if (c2) c2.hidden = !S.q.trim(); }
 }
 let qTimer, tileTimer;
-let steamQTimer;
+let steamQTimer, sourceQTimer;
 document.addEventListener('input', (e) => {
   const id = e.target.id;
   // The accent picker previews live, without saving or redrawing (a redraw would fight the drag).
@@ -13572,6 +13830,29 @@ document.addEventListener('input', (e) => {
     else S.epicGamesQ = e.target.value;
     clearTimeout(steamQTimer);
     steamQTimer = setTimeout(() => { if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false); }, 120);
+    return;
+  }
+  if (id === 'src-url') {
+    S.sourceAddDraft = e.target.value;
+    if (S.sourceAddError) {
+      S.sourceAddError = '';
+      e.target.removeAttribute('aria-invalid');
+      const error = $('#source-add-error');
+      if (error) { error.textContent = ''; error.classList.remove('show'); }
+    }
+    return;
+  }
+  if (id === 'source-q') {
+    const view = Object.assign({ q: '', sort: 'order', status: 'all' }, S.sourceLibrary || {});
+    view.q = e.target.value;
+    S.sourceLibrary = view;
+    clearTimeout(sourceQTimer);
+    sourceQTimer = setTimeout(() => {
+      if (S.view !== 'settings' || S.setTab !== 'sources') return;
+      setSection('sources', false);
+      const field = $('#source-q');
+      if (field) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
+    }, 100);
     return;
   }
   // The Settings filter: sections whose name doesn't match leave the list (hidden tabs are

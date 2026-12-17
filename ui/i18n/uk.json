@@ -4228,5 +4228,8 @@
  "Paste the JSON the page shows, then validate.": "Paste the JSON the page shows, then validate.",
  "Validate": "Validate",
  "Source added successfully.": "Source added successfully.",
- "Sync Games": "Sync Games"
+ "Sync Games": "Sync Games",
+ "{n} d ago": "{n} день тому|{n} дні тому|{n} днів тому",
+ "{n} min ago": "{n} хв тому|{n} хв тому|{n} хв тому",
+ "{n} h ago": "{n} год тому|{n} години тому|{n} годин тому"
 }
