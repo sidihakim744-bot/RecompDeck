@@ -365,6 +365,38 @@ test('Validate pastes the JSON to the core: the row reads Added, a refusal says 
   assert.equal(drew, 1);
 });
 
+test('Validate reads the pressed panel’s own box, not the first one with the same link', async () => {
+  const c = context({ registries: [on], sources: [], settings: { ui: {} } });
+  vm.runInContext(fn(app, 'act'), c);
+  c.srcTwinReset = () => {};
+  c.loadCatalog = async () => {};
+  c.toast = () => {};
+  c.window.bucketBrowserDraw = () => {};
+  const asked = [];
+  c.invoke = async (command, args) => {
+    if (command === 'source_ingest_json') { asked.push(args); return { sources: ['https://example.com/blocked.json'] }; }
+    if (command === 'source_list') return [];
+    return null;
+  };
+  // Two panels list the same refused source (the grid and the browser dialog): the grid's box
+  // comes first in the document and is empty; the dialog's box is the one that was filled in.
+  const gridBox = { value: '', closest: () => ({ querySelector: () => ({ textContent: '' }) }) };
+  const ownBox = { value: '[{ "title": "Sky Racer", "url": "https://example.com/sky.json" }]' };
+  const ownErr = { textContent: '' };
+  const ownPanel = { querySelector: (sel) => (sel === '.bb-paste' ? ownBox : ownErr) };
+  c.document = { querySelector: () => gridBox };
+  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? ownPanel : null) });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].text, ownBox.value);
+  assert.equal(ownErr.textContent, '');
+});
+
+test('a pasted list is written back into its box after a redraw', () => {
+  const c = context({ registryPaste: { 'https://example.com/blocked.json': 'abc123' } });
+  const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' });
+  assert.match(row, /data-bb-paste="https:\/\/example\.com\/blocked\.json"[^>]*>abc123<\/textarea>/);
+});
+
 test("the browser's search filters by name and description, the way search spells things", () => {
   const c = context({});
   const items = [

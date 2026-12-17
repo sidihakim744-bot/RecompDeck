@@ -5325,6 +5325,14 @@ document.addEventListener('input', (e) => {
   const o = sliderOf(el), out = el.parentNode.querySelector('output');
   if (o && out) out.textContent = Number(el.value).toFixed(Math.max(stepPlaces(o.slider.step), stepPlaces(o.slider.min)));
 });
+// A pasted list survives a redraw of the section or of the browser dialog: it is kept by the
+// source's link and written back into the box, so a re-render never eats what was typed.
+document.addEventListener('input', (e) => {
+  const ta = e.target.closest && e.target.closest('textarea[data-bb-paste]');
+  if (!ta) return;
+  const store = S.registryPaste || (S.registryPaste = {});
+  store[ta.dataset.bbPaste] = ta.value;
+});
 document.addEventListener('change', (e) => {
   const el = e.target.closest && e.target.closest('input[data-gslide]');
   if (el) slideTo(el, Number(el.value));
@@ -11089,7 +11097,7 @@ function SourceDiscoveryCard(e, regs) {
   const guide = state === 'attention' ? `<div class="bb-guide">`
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
     + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
-    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>`
+    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
     + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
@@ -11217,7 +11225,7 @@ function bucketBrowserRow(e) {
   const guide = e.addError ? `<div class="bb-guide">`
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
     + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
-    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>`
+    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
     + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
@@ -13478,8 +13486,12 @@ async function act(el, e) {
       // the typed link's road. The row reads Added on success; a refusal keeps its message
       // inline, with the paste left as it is so the player can fix it and replay.
       const url = el.dataset.url;
-      const ta = document.querySelector(`[data-bb-paste="${url}"]`);
-      const panel = ta && ta.closest ? ta.closest('.bb-guide') : null;
+      // The pressed button's own panel when it can be reached: the same source can be listed
+      // in the grid and in the browser dialog at once, and a query by link alone would read
+      // whichever comes first in the document, not the one that was filled in.
+      const own = el.closest ? el.closest('.bb-guide') : null;
+      const ta = own ? own.querySelector('.bb-paste') : document.querySelector(`[data-bb-paste="${url}"]`);
+      const panel = own || (ta && ta.closest ? ta.closest('.bb-guide') : null);
       const errEl = panel ? panel.querySelector('.bb-err') : null;
       const say = (msg) => { if (errEl) errEl.textContent = msg; };
       if (!ta || !String(ta.value || '').trim()) { say(t('Paste the JSON first.')); return; }
@@ -13489,6 +13501,7 @@ async function act(el, e) {
         S.sources = await invoke('source_list'); srcTwinReset();
         await loadCatalog(true);
         toast(t('Source added successfully.'));
+        if (S.registryPaste) delete S.registryPaste[url];
         for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
         if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
