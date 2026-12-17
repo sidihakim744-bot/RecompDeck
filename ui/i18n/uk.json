@@ -4279,5 +4279,7 @@
  "Total Sources": "Total Sources",
  "Try another search or status filter.": "Try another search or status filter.",
  "Your Library": "Your Library",
- "Your Registries": "Your Registries"
+ "Your Registries": "Your Registries",
+ "JSON fetched successfully.": "JSON fetched successfully.",
+ "Try fetching again": "Try fetching again"
 }

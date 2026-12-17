@@ -11101,6 +11101,7 @@ function SourceDiscoveryCard(e, regs) {
     + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
+    + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
     + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const off = state === 'disabled' || state === 'unavailable' ? ' off' : '';
@@ -11229,6 +11230,7 @@ function bucketBrowserRow(e) {
     + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
+    + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
     + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const dead = e.alreadyAdded || !!e.addError;
@@ -11272,6 +11274,45 @@ function bucketBrowserModal(reg) {
   }
   return box;
 }
+
+// Ask the core for a source the launcher could not read before, once more. After the player
+// solved its browser challenge (or the block was only time-based) the same link may answer
+// now. Success adds the source and says so; a refusal keeps the paste path and shows why.
+// The catalogue reload runs after the window has confirmed, so a big list never holds up the
+// word back (the same reason the paste window closes before reloading).
+async function retrySourceFetch(url, say) {
+  try {
+    const r = await invoke('source_add', { url });
+    S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+    toast(t('JSON fetched successfully.'));
+    S.sources = await invoke('source_list'); srcTwinReset();
+    for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+    if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+    await loadCatalog(true);
+    return true;
+  } catch (err) {
+    if (say) say(String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, ''));
+    return false;
+  }
+}
+// After the player opened a blocked source in their browser to solve its challenge, the
+// launcher asks for that source again when the window comes back: the block may have been
+// time-based, or the source may answer now. A per-source cooldown keeps a still-blocked
+// source from being re-asked on every focus. A cookie-based check still needs the paste.
+const SOURCE_RETRY_COOLDOWN_MS = 8000;
+function browserPendingRetry() {
+  const pending = S.browserPending;
+  if (!pending) return;
+  const now = Date.now();
+  for (const url of Object.keys(pending)) {
+    if (now - (pending[url] || 0) < SOURCE_RETRY_COOLDOWN_MS) continue;
+    pending[url] = now;
+    retrySourceFetch(url).then((ok) => { if (ok) delete pending[url]; });
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) browserPendingRetry(); });
+window.addEventListener('focus', browserPendingRetry);
 
 // The way in for a source that only answers browsers: the player opens it in their
 // own browser, copies the JSON the page shows, and pastes it here. The core checks
@@ -13430,7 +13471,23 @@ async function act(el, e) {
       return;
     }
     case 'source-open-browser': {
-      try { await invoke('open_url', { url: el.dataset.url }); } catch (err) { fail(err); }
+      const url = el.dataset.url;
+      // Mark this source as "waiting on the browser": when the window comes back, the
+      // launcher asks for it again (see browserPendingRetry), so a challenge the player
+      // solved is picked up without them pressing anything.
+      const pending = S.browserPending || (S.browserPending = {});
+      pending[url] = 0;
+      try { await invoke('open_url', { url }); } catch (err) { fail(err); }
+      return;
+    }
+    case 'source-retry': {
+      // "Try fetching again": ask the core for this source once more. If the browser
+      // challenge was solved (or the block was time-based) it answers now; a refusal shows
+      // its reason inline and the paste path stays open.
+      const url = el.dataset.url;
+      const panel = el.closest ? el.closest('.bb-guide') : null;
+      const errEl = panel ? panel.querySelector('.bb-err') : null;
+      await retrySourceFetch(url, (m) => { if (errEl) errEl.textContent = m; });
       return;
     }
     case 'source-paste-json': {

@@ -397,6 +397,63 @@ test('a pasted list is written back into its box after a redraw', () => {
   assert.match(row, /data-bb-paste="https:\/\/example\.com\/blocked\.json"[^>]*>abc123<\/textarea>/);
 });
 
+test('the refused row offers a Try fetching again button beside the way in', () => {
+  const c = context({});
+  const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' });
+  assert.match(row, /data-act="source-retry" data-url="https:\/\/example\.com\/blocked\.json">Try fetching again</);
+});
+
+test('Try fetching again re-asks the core: success adds the source and says so', async () => {
+  const s = { registries: [on], sources: [], settings: { ui: {} }, registryBrowse: { r1: { items: [{ name: 'Blocked', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' }] } } };
+  const c = context(s);
+  vm.runInContext(fn(app, 'retrySourceFetch'), c);
+  vm.runInContext(fn(app, 'act'), c);
+  c.srcTwinReset = () => {};
+  c.loadCatalog = async () => {};
+  const toasts = [];
+  c.toast = (m) => toasts.push(m);
+  let drew = 0;
+  c.window.bucketBrowserDraw = () => { drew++; };
+  const asked = [];
+  c.invoke = async (command, args) => {
+    if (command === 'source_add') { asked.push(args); return { games: 3, sources: ['https://example.com/blocked.json'] }; }
+    if (command === 'source_list') return [{ url: 'https://example.com/blocked.json' }];
+    return null;
+  };
+  const errEl = { textContent: 'stale' };
+  const panel = { querySelector: (sel) => (sel === '.bb-err' ? errEl : null) };
+  await c.act({ dataset: { act: 'source-retry', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? panel : null) });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].url, 'https://example.com/blocked.json');
+  assert.deepEqual(toasts, ['JSON fetched successfully.']);
+  assert.equal(s.registryBrowse.r1.items[0].alreadyAdded, true);
+  assert.equal(s.registryBrowse.r1.items[0].addError, '');
+  assert.equal(drew, 1);
+});
+
+test('Try fetching again shows the core’s reason inline when the source still refuses', async () => {
+  const s = { registries: [on], sources: [], settings: { ui: {} }, registryBrowse: { r1: { items: [{ name: 'Blocked', url: 'https://example.com/blocked.json', status: [], addError: 'x' }] } } };
+  const c = context(s);
+  vm.runInContext(fn(app, 'retrySourceFetch'), c);
+  vm.runInContext(fn(app, 'act'), c);
+  c.srcTwinReset = () => {};
+  c.loadCatalog = async () => {};
+  const toasts = [];
+  c.toast = (m) => toasts.push(m);
+  c.window.bucketBrowserDraw = () => {};
+  c.invoke = async (command) => {
+    if (command === 'source_add') throw new Error("BLOCKED|The source's host only answers browsers.");
+    if (command === 'source_list') return [];
+    return null;
+  };
+  const errEl = { textContent: '' };
+  const panel = { querySelector: (sel) => (sel === '.bb-err' ? errEl : null) };
+  await c.act({ dataset: { act: 'source-retry', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? panel : null) });
+  assert.match(errEl.textContent, /only answers browsers/);
+  assert.deepEqual(toasts, []);
+  assert.notEqual(s.registryBrowse.r1.items[0].alreadyAdded, true);
+});
+
 test("the browser's search filters by name and description, the way search spells things", () => {
   const c = context({});
   const items = [

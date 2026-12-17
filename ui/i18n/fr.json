@@ -4289,5 +4289,7 @@
  "Continue without original game": "Continuer sans le jeu original",
  "Debrid": "Debrid",
  "Direct HTTP": "HTTP direct",
- "Select Edition": "Choisir cette édition"
+ "Select Edition": "Choisir cette édition",
+ "JSON fetched successfully.": "JSON récupéré avec succès.",
+ "Try fetching again": "Réessayer la récupération"
 }

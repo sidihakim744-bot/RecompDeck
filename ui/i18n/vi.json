@@ -4396,5 +4396,7 @@
  "Continue without original game": "Continue without original game",
  "Debrid": "Debrid",
  "Direct HTTP": "Direct HTTP",
- "Select Edition": "Select Edition"
+ "Select Edition": "Select Edition",
+ "JSON fetched successfully.": "JSON fetched successfully.",
+ "Try fetching again": "Try fetching again"
 }
