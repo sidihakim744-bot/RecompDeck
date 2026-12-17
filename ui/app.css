@@ -4813,3 +4813,7 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 @media (prefers-reduced-motion:reduce){
   .src-pick,.prov-card{transition:none}
 }
+
+/* The sources tab mixes the new sections with the legacy setting groups: the parent gap is
+   off (each section carries its own air), so groups that follow each other keep their own. */
+.set-body[data-sec="sources"]>.set-group+.set-group{margin-top:26px}

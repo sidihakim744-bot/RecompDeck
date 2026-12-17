@@ -6544,9 +6544,15 @@ function SourceStatusIndicator(source) {
   if (S.offline) return `<span class="source-status offline">${esc(t('Offline'))}</span>`;
   return `<span class="source-status active">${esc(t('Active'))}</span>`;
 }
+function sourceDotColor(source) {
+  // The source's own colour when it has one; otherwise the accent the player picked (the
+  // identity amber by default), so a fresh source never wears a colour of its own making.
+  if (/^#[0-9a-f]{6}$/i.test((source && source.color) || '')) return source.color;
+  return ((S.settings || {}).ui || {}).accent || '#E8B84F';
+}
 function SourceCard(source) {
   const name = source.label || source.site || source.url;
-  const color = /^#[0-9a-f]{6}$/i.test(source.color || '') ? source.color : '#E8B84F';
+  const color = sourceDotColor(source);
   const error = (S.sourceErrors || {})[source.url] || '';
   const ok = source.enabled ? `<span class="src-ok" aria-label="${esc(t('Active'))}" title="${esc(t('Active'))}">✓</span>` : '';
   const more = typeof MORE === 'string' ? MORE : '<span aria-hidden="true">⋮</span>';
@@ -6603,7 +6609,7 @@ function sourceEditModal(url) {
   const source = (S.sources || []).find((s) => s.url === url);
   if (!source) return;
   const name = source.label || source.site || source.url;
-  const color = /^#[0-9a-f]{6}$/i.test(source.color || '') ? source.color : '#E8B84F';
+  const color = sourceDotColor(source);
   modal(`<h2>${esc(t('Edit Name & Colour'))}</h2><p class="muted path">${esc(source.url)}</p><label class="source-edit-field"><span>${esc(t('Name'))}</span><input class="field" id="source-edit-name" maxlength="40" value="${esc(source.label || '')}" placeholder="${esc(source.site || '')}"></label><label class="source-edit-field"><span>${esc(t('Colour'))}</span><input type="color" class="src-color" id="source-edit-color" value="${esc(color)}" aria-label="${esc(t('Colour'))}"></label><div class="acts"><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn main" data-x="yes">${esc(t('Save'))}</button></div>`, async (x, close) => {
     if (x.dataset.x !== 'yes') return;
     const nameEl = $('#source-edit-name');
@@ -13383,6 +13389,8 @@ async function act(el, e) {
         S.registries = await invoke('registry_remove', { id });
         delete S.registrySearch;
         if (S.registryBrowse) delete S.registryBrowse[id];
+        // The grid's filter pointed at this registry: let it go with it.
+        if (S.registryFilter === id) S.registryFilter = '';
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       } catch (err) { fail(err); }
       return;
