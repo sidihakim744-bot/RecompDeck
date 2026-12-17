@@ -200,6 +200,27 @@ pub fn ordered(ui: &Value) -> Vec<String> {
     list
 }
 
+/// Put the sources the core has saved into a settings copy that is about to replace
+/// them: the list and its meta (names, colours, order, on/off, the player's pasted
+/// marks) change only through the source commands, so a window holding an older copy
+/// must not erase them by saving something else — the same reason `registry::keep_in`
+/// keeps the registries.
+pub fn keep_sources_in(ui: &mut Value, saved_ui: &Value) {
+    if !ui.is_object() {
+        return;
+    }
+    for key in ["sources", "sources_meta"] {
+        match saved_ui.get(key) {
+            Some(v) => ui[key] = v.clone(),
+            None => {
+                if let Some(map) = ui.as_object_mut() {
+                    map.remove(key);
+                }
+            }
+        }
+    }
+}
+
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -247,6 +268,14 @@ pub fn on_disk(base: &Path, url: &str) -> Option<(Value, u64)> {
     let raw: Value = serde_json::from_str(&std::fs::read_to_string(cache_file(base, url)).ok()?).ok()?;
     let saved = raw.get("saved").and_then(Value::as_u64).unwrap_or(0);
     Some((raw.get("data")?.clone(), now_secs().saturating_sub(saved)))
+}
+
+/// Delete a source's on-disk copy: the source is gone from the player's list, and a copy
+/// left behind would be served to a re-add within the freshness window — the old games
+/// would come back before the host is ever asked. A copy that was never there is not an
+/// error.
+pub fn forget(base: &Path, url: &str) {
+    let _ = std::fs::remove_file(cache_file(base, url));
 }
 
 /// Whether a fetched list may replace the copy on disk: only when it still holds a game.
@@ -353,7 +382,16 @@ pub async fn fetch(http: &reqwest::Client, base: &Path, ui: &Value, url: &str, f
         }
         return Err(Error::Msg(state.reason().to_string()));
     }
-    let data: Value = resp.json().await.map_err(|e| Error::Msg(format!("The source isn't a list the launcher reads: {e}")))?;
+    // The body is read whole before it is parsed: a 200 can still carry a browser
+    // challenge page, and an HTML answer is the blocked answer, not a broken list.
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(e) => return Err(Error::Msg(format!("The source isn't a list the launcher reads: {e}"))),
+    };
+    if is_html(&bytes) {
+        return Err(Error::Msg(SOURCE_BLOCKED.into()));
+    }
+    let data: Value = serde_json::from_slice(&bytes).map_err(|e| Error::Msg(format!("The source isn't a list the launcher reads: {e}")))?;
     let _ = save(base, url, &data);
     Ok(data)
 }
@@ -3256,6 +3294,36 @@ mod tests {
     fn urls_reads_only_http_strings() {
         let ui = json!({"sources": ["https://a/b.json", "ftp://x", 4, " https://c/d.json "]});
         assert_eq!(urls(&ui), vec!["https://a/b.json", "https://c/d.json"]);
+    }
+
+    #[test]
+    fn a_settings_save_keeps_the_sources_the_core_saved() {
+        let url = "https://example.com/a.json";
+        let saved = json!({"sources": [url], "sources_meta": {url: {"name": "Mine", "userProvided": true}}});
+        let mut ui = json!({"sources": [], "sources_meta": {}, "other": 1});
+        keep_sources_in(&mut ui, &saved);
+        assert_eq!(ui["sources"], saved["sources"]);
+        assert_eq!(ui["sources_meta"], saved["sources_meta"]);
+        assert_eq!(ui["other"], 1);
+        // Nothing saved either: the window's copy of them goes with it, the rest stays.
+        keep_sources_in(&mut ui, &json!({}));
+        assert!(ui.get("sources").is_none());
+        assert!(ui.get("sources_meta").is_none());
+        assert_eq!(ui["other"], 1);
+    }
+
+    #[test]
+    fn forgetting_a_source_removes_its_cached_copy() {
+        let base = std::env::temp_dir().join(format!("recompdeck-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let url = "https://example.com/list.json";
+        save(&base, url, &list()).unwrap();
+        assert!(on_disk(&base, url).is_some());
+        forget(&base, url);
+        assert!(on_disk(&base, url).is_none());
+        // A copy that was never there is not an error.
+        forget(&base, url);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

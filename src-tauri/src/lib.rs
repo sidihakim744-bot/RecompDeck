@@ -22,6 +22,7 @@ pub mod catalog;
 mod matching;
 mod registry;
 mod sources;
+mod sourcefetch;
 pub mod cloud;
 pub mod devtools;
 pub mod display;
@@ -7120,7 +7121,8 @@ fn source_export(st: State<'_, App>, path: String) -> Res<usize> {
     Ok(list.len())
 }
 
-/// Sources from a saved file: each one fetched, the ones that fail left out and told.
+/// Sources from a saved file: each one fetched, the ones that fail — or answer with no
+/// usable game — left out and told.
 #[tauri::command(async)]
 async fn source_import(st: State<'_, App>, path: String) -> Res<Value> {
     let text = std::fs::read_to_string(&path).map_err(Error::Io)?;
@@ -7133,6 +7135,9 @@ async fn source_import(st: State<'_, App>, path: String) -> Res<Value> {
         }
         let ui = st.lib.lock().unwrap().settings.ui.clone();
         match sources::fetch(&st.http, &st.dir, &ui, &u, false).await {
+            // A list that answers but holds no usable game is not a source: it is told
+            // apart from a fetch failure by its own fixed reason, and never listed.
+            Ok(data) if sources::parse(&u, &data).is_empty() => failed.push(json!({"url": u, "why": sources::SOURCE_NO_GAMES})),
             Ok(_) => {
                 set_source_urls(&st, |l| if !l.contains(&u) { l.push(u.clone()) })?;
                 added.push(u);
@@ -7182,21 +7187,26 @@ async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
 /// text reads as a list with a game: cancelling in the window simply never calls this.
 #[tauri::command(async)]
 async fn source_ingest_json(st: State<'_, App>, url: String, text: String) -> Res<Value> {
+    ingest_source(&st, &url, &text)
+}
+
+/// The one place a source list is taken in, however it arrived: check the link, keep the list
+/// as the source's own copy, mark it pasted, and list it — one settings write so the mark and
+/// the listing can never drift apart. The paste window and the source browser's capture both
+/// come through here, so a source is added the same way every time. The answer carries the
+/// game count and the source list, so the window's copy stays in step as `source_add` does.
+fn ingest_source(app: &App, url: &str, text: &str) -> Result<Value, Error> {
     let url = url.trim().to_string();
     if !url.starts_with("http") {
         return Err(Error::Msg("That isn't a link.".into()));
     }
-    let games = sources::ingest_json(&st.dir, &url, &text)?;
-    // The mark and the listing are saved in one settings write, so a pasted source can
-    // never end up listed without its mark (or marked without being listed): the same
-    // add-if-absent the URL list always gets, applied beside the mark. The list comes
-    // back in the answer so the window's copy stays in step, as `source_add` does.
-    let mut l = st.lib.lock().unwrap();
+    let games = sources::ingest_json(&app.dir, &url, &text)?;
+    let mut l = app.lib.lock().unwrap();
     let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
     sources::mark_user_provided(&mut ui, &url);
     sources::ensure_listed(&mut ui, &url);
     l.settings.ui = ui;
-    l.save(&st.dir).map_err(Error::Io)?;
+    l.save(&app.dir).map_err(Error::Io)?;
     let list = sources::urls(&l.settings.ui);
     Ok(json!({"games": games, "sources": list}))
 }
@@ -7235,6 +7245,19 @@ async fn source_add_file(st: State<'_, App>, path: String) -> Res<Value> {
 #[tauri::command(async)]
 fn source_remove(st: State<'_, App>, url: String) -> Res<Value> {
     set_source_urls(&st, |l| l.retain(|u| *u != url))?;
+    // The link's own meta goes with it (its name, colour, mark, on/off): an old entry
+    // would resurrect on re-add — a saved `enabled: false` would silently keep the
+    // re-added source off.
+    {
+        let mut l = st.lib.lock().unwrap();
+        if let Some(map) = l.settings.ui.get_mut("sources_meta").and_then(Value::as_object_mut) {
+            map.remove(&url);
+        }
+        l.save(&st.dir).map_err(Error::Io)?;
+    }
+    // The cached list goes too: within its freshness window a re-add would otherwise be
+    // served the removed source's old games without the host ever being asked.
+    sources::forget(&st.dir, &url);
     Ok(json!(sources::urls(&st.lib.lock().unwrap().settings.ui)))
 }
 
@@ -7249,7 +7272,13 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
     let mut out = vec![];
     for u in list {
         let r = sources::fetch(&st.http, &st.dir, &ui, &u, true).await;
-        out.push(json!({"url": u, "ok": r.is_ok(), "games": r.map(|d| sources::parse(&u, &d).len()).unwrap_or(0)}));
+        // Each source's own answer is told apart: a failure says why, so one unreachable
+        // source no longer hides behind a bare `ok: false`.
+        let (ok, games, error) = match r {
+            Ok(d) => (true, sources::parse(&u, &d).len(), serde_json::Value::Null),
+            Err(e) => (false, 0, json!(e.to_string())),
+        };
+        out.push(json!({"url": u, "ok": ok, "games": games, "error": error}));
     }
     Ok(Value::Array(out))
 }
@@ -13226,8 +13255,8 @@ fn save_settings(st: State<'_, App>, settings: Settings) -> Res<()> {
         return Err(Error::Msg("Pick folders, not names.".into()));
     }
     let mut l = st.lib.lock().unwrap();
-    // The registries change only through their own commands: the copy saved here
-    // may be older than theirs, and must not erase what they saved.
+    // The registries and the sources change only through their own commands: the copy
+    // saved here may be older than theirs, and must not erase what they saved.
     let registries_ui = l.settings.ui.clone();
     let told = l.settings.tray_told;
     let discord_was = l.settings.discord;
@@ -13245,6 +13274,7 @@ fn save_settings(st: State<'_, App>, settings: Settings) -> Res<()> {
     }
     l.settings = settings;
     registry::keep_in(&mut l.settings.ui, &registries_ui);
+    sources::keep_sources_in(&mut l.settings.ui, &registries_ui);
     l.settings.tray_told |= told;
     l.settings.save_dir = save_dir;
     l.settings.start_at_login = start_at_login;
@@ -14668,6 +14698,54 @@ pub fn run() {
             let st = ctx.app_handle().state::<App>();
             plugins::serve(&st.dir, req.uri().path())
         })
+        // The capture endpoint the source browser's page posts its list to once it reads as
+        // one (see sourcefetch.rs). The list is taken in right here — the body is read in Rust,
+        // so a multi-megabyte source is no harder than a small one — through the same
+        // ingest_source the paste window uses. The main window then gets a light event (the
+        // count and the reason, never the list itself); the browser closes once the list is
+        // in, and stays open when the ingest failed so the player can copy the JSON by hand.
+        .register_asynchronous_uri_scheme_protocol("rlcapture", |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            let is_post = req.method().as_str() == "POST";
+            let body = String::from_utf8_lossy(req.body()).to_string();
+            tauri::async_runtime::spawn(async move {
+                if is_post {
+                    let url = sourcefetch::current_url().unwrap_or_default();
+                    let st = app.state::<App>();
+                    let payload = if url.is_empty() {
+                        json!({"url": "", "ok": false, "games": 0, "sources": [], "error": "No source is being fetched."})
+                    } else {
+                        match ingest_source(&st, &url, &body) {
+                            Ok(v) => {
+                                // The list is in: this source has nothing left to fetch.
+                                sourcefetch::clear_current();
+                                json!({"url": url, "ok": true, "games": v.get("games").cloned().unwrap_or(json!(0)), "sources": v.get("sources").cloned().unwrap_or(json!([])), "error": serde_json::Value::Null})
+                            }
+                            Err(e) => json!({"url": url, "ok": false, "games": 0, "sources": [], "error": e.to_string()}),
+                        }
+                    };
+                    let captured = payload.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.emit("source-fetched", payload);
+                    }
+                    // Only a captured list closes the browser: a failed ingest (or no source
+                    // being fetched at all) leaves it open, the player can copy the JSON from
+                    // the page and paste it in the window.
+                    if captured {
+                        if let Some(w) = app.get_webview_window(sourcefetch::BROWSER_LABEL) {
+                            let _ = w.destroy();
+                        }
+                    }
+                }
+                let resp = tauri::http::Response::builder()
+                    .status(200)
+                    .header("Access-Control-Allow-Origin", "*")
+                    .header("Access-Control-Allow-Headers", "*")
+                    .header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                    .body(Vec::new());
+                let _ = responder.respond(resp.unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+            });
+        })
         .setup(|app| {
             // Asked to close, and none was running: nothing to do.
             if std::env::args().any(|a| a == "--quit") {
@@ -15084,6 +15162,7 @@ pub fn run() {
             add_github,
             source_list, source_add, source_ingest_json, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
             source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse, registry_search_all,
+            sourcefetch::source_browser_fetch, sourcefetch::source_browser_cancel,
             github_lookup,
             github_art,
             update_mine,

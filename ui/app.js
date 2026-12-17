@@ -5333,6 +5333,16 @@ document.addEventListener('input', (e) => {
   const store = S.registryPaste || (S.registryPaste = {});
   store[ta.dataset.bbPaste] = ta.value;
 });
+// Enter in a link field is the Add press that sits beside it: the same gesture the button
+// gives, for the two fields that type a link (a source's and a registry's).
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const id = e.target && e.target.id;
+  if (id !== 'src-url' && id !== 'registry-url') return;
+  const act = id === 'src-url' ? 'source-add' : 'registry-add';
+  const btn = e.target.parentElement && e.target.parentElement.querySelector(`[data-act="${act}"]`);
+  if (btn && !btn.disabled) btn.click();
+});
 document.addEventListener('change', (e) => {
   const el = e.target.closest && e.target.closest('input[data-gslide]');
   if (el) slideTo(el, Number(el.value));
@@ -6511,8 +6521,11 @@ function SourceSummary(sources) {
 }
 function DownloadSourcesPageHeader() {
   const busy = sourceSyncBusy();
+  const adding = !!S.sourceAddBusy;
   const noSources = !Array.isArray(S.sources) || !S.sources.length;
-  const actions = `<button type="button" class="btn sm" data-act="source-import-list">${plSvg('down', 15)}${esc(t('Import Sources'))}</button>`
+  // The import button reads the same busy state as the Add button beside the URL field, so
+  // one import at a time whatever the player presses first.
+  const actions = `<button type="button" class="btn sm" data-act="source-import-list"${busy || adding ? ' disabled' : ''}>${plSvg('down', 15)}${esc(t('Import Sources'))}</button>`
     + `<button type="button" class="btn sm" data-act="source-export">${plSvg('share', 15)}${esc(t('Export Sources'))}</button>`
     + `<button type="button" class="btn sm main" data-act="source-refresh"${busy || noSources ? ' disabled' : ''}>${plSvg('refresh', 15)}${esc(busy ? t('Synchronizing…') : t('Sync Games'))}</button>`;
   return PageHeader({
@@ -6522,13 +6535,19 @@ function DownloadSourcesPageHeader() {
     stats: SourceSummary(S.sources),
   });
 }
+// The core's refusal words, ready to show: its code prefix is stripped here and the rest is
+// translated at the moment of display, so the raw text stays on S and every view shows the
+// same translated words.
+function sourceErrorText(msg) {
+  return t(String(msg || '').replace(/^[A-Z_]+\|/, ''));
+}
 function AddSource(autoGameCtl) {
   const busy = !!S.sourceAddBusy;
   const error = S.sourceAddError || '';
   const draft = S.sourceAddDraft || '';
   return `<section class="source-section add-source" aria-labelledby="add-source-title"><div class="source-section-head"><div><span class="source-kicker">${esc(t('Add Source'))}</span><h3 id="add-source-title">${esc(t('A New Game Catalog'))}</h3></div></div>`
     + `<div class="source-add-line"><div class="source-url-field"><label class="sr" for="src-url">${esc(t('JSON Source URL'))}</label><input class="field" id="src-url" type="url" placeholder="https://..." spellcheck="false" autocomplete="off" maxlength="300" value="${esc(draft)}" aria-describedby="source-add-error"${error ? ' aria-invalid="true"' : ''}${busy ? ' disabled' : ''}><button type="button" class="btn main" data-act="source-add"${busy ? ' disabled' : ''}>${esc(busy ? t('Adding…') : t('Add'))}</button></div><button type="button" class="btn" data-act="source-import"${busy ? ' disabled' : ''}>${esc(t('Import a file…'))}</button></div>`
-    + `<p class="source-inline-error${error ? ' show' : ''}" id="source-add-error" role="alert">${esc(error)}</p>`
+    + `<p class="source-inline-error${error ? ' show' : ''}" id="source-add-error" role="alert">${esc(sourceErrorText(error))}</p>`
     + `<div class="source-add-option"><span><b>${esc(t('Download the game too'))}</b><small>${esc(t('When you install a recomp for the first time, RecompDeck offers the original game from your sources too — you confirm which copy.'))}</small></span>${autoGameCtl}</div></section>`;
 }
 function sourceSyncing(url = '') {
@@ -6541,13 +6560,13 @@ function sourceSyncBusy() {
 function SyncProgress() {
   if (sourceSyncBusy()) return `<span class="sync-progress" role="status"><i aria-hidden="true"></i>${esc(t('Synchronizing…'))}</span>`;
   const error = (S.sourceErrors || {})['*'] || '';
-  return error ? `<span class="sync-progress error" role="alert">${esc(error)}</span>` : '';
+  return error ? `<span class="sync-progress error" role="alert">${esc(sourceErrorText(error))}</span>` : '';
 }
 function SourceStatusIndicator(source) {
   const url = source.url || '';
   const error = (S.sourceErrors || {})[url] || '';
   if (sourceSyncing(url)) return `<span class="source-status syncing" role="status"><i aria-hidden="true"></i>${esc(t('Synchronizing…'))}</span>`;
-  if (error) return `<span class="source-status error" title="${esc(error)}">${esc(t('Error'))}</span>`;
+  if (error) return `<span class="source-status error" title="${esc(sourceErrorText(error))}">${esc(t('Error'))}</span>`;
   if (!source.enabled) return `<span class="source-status disabled">${esc(t('Disabled'))}</span>`;
   if (S.offline) return `<span class="source-status offline">${esc(t('Offline'))}</span>`;
   return `<span class="source-status active">${esc(t('Active'))}</span>`;
@@ -6569,7 +6588,7 @@ function SourceCard(source) {
     + `<div class="source-fact"><span>${esc(t('Last Synchronization'))}</span><b>${esc(sourceAge(source.age))}</b></div>`
     + `<div class="source-state">${SourceStatusIndicator(source)}</div>`
     + `<div class="source-actions"><button type="button" class="switch" role="switch" aria-checked="${!!source.enabled}" aria-label="${esc(tf('Toggle {name}', { name }))}" data-act="source-toggle" data-url="${esc(source.url)}"></button><button type="button" class="btn sm" data-act="source-browse" data-url="${esc(source.url)}">${esc(t('Games'))}</button><button type="button" class="btn sm icon source-more" data-act="source-menu" data-url="${esc(source.url)}" aria-label="${esc(tf('More Actions For {name}', { name }))}" aria-haspopup="menu" aria-expanded="false" title="${esc(t('More'))}">${more}</button></div>`
-    + (error ? `<p class="source-error" role="alert">${esc(error)}</p>` : '') + '</article>';
+    + (error ? `<p class="source-error" role="alert">${esc(sourceErrorText(error))}</p>` : '') + '</article>';
 }
 function sourceLibraryItems(sources, view = {}) {
   const query = String(view.q || '').trim().toLowerCase();
@@ -7974,14 +7993,15 @@ T.event.listen('mine-merged', async (e) => {
 // A recomp's releases came in fresh in the background.
 T.event.listen('releases-fresh', ({ payload }) => { const repo = payload && payload.repo; if (repo && S.rels[repo] && !S.rels[repo].loading) { delete S.rels[repo]; loadRels(repo); } });
 // The player's download sources were fetched again in the background: the list is read again
-// (and the sources page, if it's open, shows the new ages).
+// as it is. What discovery shows keeps its search, open panels and pasted JSON — only the
+// Added marks are brought in line with the new list, by URL key, so the same source stays
+// one mark however it was listed.
 T.event.listen('sources-fresh', async () => {
-  S.sources = undefined;
-  // What discovery showed as Added may have changed with the sources: the next
-  // Search asks again (the core's short cache still answers, freshly marked).
-  S.registryBrowse = {};
-  S.registrySearch = undefined;
+  try { S.sources = await invoke('source_list'); } catch (err) { /* the next look shows it */ }
+  const have = new Set((S.sources || []).map((s) => registryUrlKey(s.url)));
+  for (const e of registryBrowseEntries()) if (have.has(registryUrlKey(e.url))) { e.alreadyAdded = true; e.addError = ''; }
   try { await loadCatalog(false); } catch (err) { /* the next look shows it */ }
+  if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
 });
 
@@ -11098,11 +11118,12 @@ function SourceDiscoveryCard(e, regs) {
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
     + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
     + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
-    + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
+    + `<span class="bb-err" role="alert">${esc(sourceErrorText(e.addError))}</span>`
     + `<span class="bb-acts">`
+    + `<button type="button" class="btn sm main" data-act="source-browser-fetch" data-url="${esc(e.url)}">${esc(t('Fetch in browser'))}</button>`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
     + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
-    + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
+    + `<button type="button" class="btn sm" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const off = state === 'disabled' || state === 'unavailable' ? ' off' : '';
   return `<article class="sd-card${off}" data-sd-state="${state}">`
@@ -11227,11 +11248,12 @@ function bucketBrowserRow(e) {
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
     + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
     + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
-    + `<span class="bb-err" role="alert">${esc(e.addError)}</span>`
+    + `<span class="bb-err" role="alert">${esc(sourceErrorText(e.addError))}</span>`
     + `<span class="bb-acts">`
+    + `<button type="button" class="btn sm main" data-act="source-browser-fetch" data-url="${esc(e.url)}">${esc(t('Fetch in browser'))}</button>`
     + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
     + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
-    + `<button type="button" class="btn sm main" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
+    + `<button type="button" class="btn sm" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const dead = e.alreadyAdded || !!e.addError;
   return `<div class="bb-row${e.alreadyAdded ? ' have' : ''}${e.addError ? ' err' : ''}" data-act="${dead ? '' : 'registry-add-source'}" data-url="${esc(e.url)}" role="${dead ? 'note' : 'button'}" tabindex="${dead ? -1 : 0}" aria-label="${esc(e.name || e.url)}">`
@@ -11287,12 +11309,14 @@ async function retrySourceFetch(url, say) {
     toast(t('JSON fetched successfully.'));
     S.sources = await invoke('source_list'); srcTwinReset();
     for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+    // The source answered: it is no longer waiting on the browser window's retry.
+    if (S.browserPending) delete S.browserPending[url];
     if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
     if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
     await loadCatalog(true);
     return true;
   } catch (err) {
-    if (say) say(String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, ''));
+    if (say) say(sourceErrorText(err && err.message ? err.message : err));
     return false;
   }
 }
@@ -11345,7 +11369,7 @@ function pasteSourceModal(url) {
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       await loadCatalog(true);
     } catch (e) {
-      if (err) err.textContent = String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, '');
+      if (err) err.textContent = sourceErrorText(e && e.message ? e.message : e);
     }
   }, t('Add a Source by Hand'));
 }
@@ -13096,7 +13120,8 @@ async function act(el, e) {
     case 'catalog-save': return saveCatalogSettings();
     case 'source-add': {
       const input = document.getElementById('src-url');
-      const url = input ? input.value.trim() : '';
+      // The field can be redrawn while the core answers: the draft holds the typed link.
+      const url = (input ? input.value.trim() : '') || (S.sourceAddDraft || '').trim();
       S.sourceAddDraft = url;
       if (!url) {
         S.sourceAddError = t('Paste a source URL first.');
@@ -13109,16 +13134,28 @@ async function act(el, e) {
       S.sourceAddBusy = true;
       S.sourceAddError = '';
       setSection('sources', false);
-      const message = await addSourceByUrl(url, true);
-      S.sourceAddBusy = false;
-      if (message) {
-        S.sourceAddError = message;
+      let r = null;
+      try {
+        r = await invoke('source_add', { url });
+      } catch (err) {
+        // The core's own words, kept raw on S: the field translates them when it redraws.
+        S.sourceAddBusy = false;
+        S.sourceAddError = String(err && err.message ? err.message : err);
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
         return;
       }
+      // The answer is in: the new list is kept and the word goes out before any reload, so
+      // the catalog rebuild never holds the button behind it.
+      S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+      S.sources = await invoke('source_list'); srcTwinReset();
+      S.sourceAddBusy = false;
       S.sourceAddDraft = '';
-      toast(t('Source added successfully.'));
+      S.sourceAddError = '';
+      toast(tf('{n} games added from the source.', { n: r.games }));
+      for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+      if (S.browserPending) delete S.browserPending[url];
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      loadCatalog(true).catch(() => { /* the next look shows it */ });
       return;
     }
     case 'debrid-signin': {
@@ -13182,30 +13219,51 @@ async function act(el, e) {
       return;
     }
     case 'source-import-list': {
+      // The Add button's busy state covers the import too: a second press while the first
+      // is still being read is ignored, and the buttons read busy meanwhile.
+      if (S.sourceAddBusy) return;
       const path = await pickFile({ title: t('A saved list of sources (JSON)'), directory: false, filters: [{ name: 'JSON', extensions: ['json'] }] }).catch(fail);
       if (!path) return;
+      S.sourceAddBusy = true;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       try {
         const r = await invoke('source_import', { path });
         S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
         S.sources = await invoke('source_list'); srcTwinReset();
-        await loadCatalog(true);
+        // The counts go out first: the player's word is not held behind the catalog rebuild.
         toast(tf('{n} sources added.', { n: r.added.length }));
         if ((r.failed || []).length) toast(tf('{n} sources couldn\'t be read.', { n: r.failed.length }), true);
+      } catch (err) {
+        S.sourceAddBusy = false;
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      } catch (err) { fail(err); }
+        return fail(err);
+      }
+      // The button is free again whatever the reload takes: the rebuild runs on behind it.
+      S.sourceAddBusy = false;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      loadCatalog(true).catch(() => { /* the next look shows it */ });
       return;
     }
     case 'source-import': {
+      if (S.sourceAddBusy) return;
       const path = await pickFile({ title: t('A list of games (JSON)'), directory: false, filters: [{ name: 'JSON', extensions: ['json'] }] }).catch(fail);
       if (!path) return;
+      S.sourceAddBusy = true;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       try {
         const r = await invoke('source_add_file', { path });
         S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
         S.sources = await invoke('source_list'); srcTwinReset();
-        await loadCatalog(true);
+        // The count goes out first: the player's word is not held behind the catalog rebuild.
         toast(tf('{n} games added from the source.', { n: r.games }));
+      } catch (err) {
+        S.sourceAddBusy = false;
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      } catch (err) { fail(err); }
+        return fail(err);
+      }
+      S.sourceAddBusy = false;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      loadCatalog(true).catch(() => { /* the next look shows it */ });
       return;
     }
     case 'source-remove':
@@ -13470,6 +13528,16 @@ async function act(el, e) {
       bucketBrowserModal(cur);
       return;
     }
+    case 'source-browser-fetch': {
+      // The assisted way in: RecompDeck opens the source in its OWN browser window, the
+      // player solves its challenge there, and that same window sends the list back on its
+      // own (the source-captured listener below runs the usual add). No copy-paste, no bypass.
+      try {
+        await invoke('source_browser_fetch', { url: el.dataset.url });
+        toast(t('Solve the challenge in the window that opened — the source is added on its own.'));
+      } catch (err) { fail(err); }
+      return;
+    }
     case 'source-open-browser': {
       const url = el.dataset.url;
       // Mark this source as "waiting on the browser": when the window comes back, the
@@ -13528,14 +13596,22 @@ async function act(el, e) {
     case 'registry-add-source': {
       // The Add press is the confirmation: the source travels exactly the typed link's
       // road, and it only reads Added here once it really is in the player's list.
+      // One Add at a time: the guard the cards' Add buttons already read (S.registryAdding).
       const url = el.dataset.url;
-      const errMsg = await addSourceByUrl(url);
+      if (S.registryAdding) return;
+      S.registryAdding = true;
+      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+      // Quiet: a refusal's words belong on the source's own card, not a toast apiece.
+      const errMsg = await addSourceByUrl(url, true);
+      S.registryAdding = false;
       const have = new Set((S.sources || []).map((s) => registryUrlKey(s.url)));
       for (const e of registryBrowseEntries()) {
         const k = registryUrlKey(e.url);
         if (have.has(k)) { e.alreadyAdded = true; e.addError = ''; }
         else if (errMsg && k === registryUrlKey(url)) e.addError = errMsg;
       }
+      // The source is in: it is no longer waiting on the browser window's retry.
+      if (!errMsg && S.browserPending) delete S.browserPending[url];
       // The browser dialog reads the same answers; redraw it while it's open.
       if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
@@ -13564,12 +13640,14 @@ async function act(el, e) {
         toast(t('Source added successfully.'));
         if (S.registryPaste) delete S.registryPaste[url];
         for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+        // The source answered: it is no longer waiting on the browser window's retry.
+        if (S.browserPending) delete S.browserPending[url];
         if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
         S.sources = await invoke('source_list'); srcTwinReset();
         if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
         await loadCatalog(true);
       } catch (e) {
-        say(String(e && e.message ? e.message : e).replace(/^[A-Z_]+\|/, ''));
+        say(sourceErrorText(e && e.message ? e.message : e));
       }
       return;
     }
@@ -13581,11 +13659,20 @@ async function act(el, e) {
       S.sourceErrors = url ? Object.assign({}, S.sourceErrors, { [url]: '' }) : {};
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       try {
-        await invoke('source_refresh', { url: url || null });
+        const rows = await invoke('source_refresh', { url: url || null });
+        // The core answers per source: a read that failed keeps its own reason on its card
+        // (kept raw there, translated at display), and only an all-ok run says the lot was
+        // read again.
+        const bad = (Array.isArray(rows) ? rows : []).filter((x) => x && x.ok === false);
+        for (const x of bad) {
+          const u = String(x.url || '');
+          if (u) S.sourceErrors = Object.assign({}, S.sourceErrors, { [u]: String(x.error || 'The source could not be read.') });
+        }
         S.sources = await invoke('source_list');
         srcTwinReset();
         await loadCatalog(true);
-        toast(t('Sources read again.'));
+        if (bad.length) toast(sourceErrorText(bad[0].error || 'The source could not be read.'), true);
+        else toast(t('Sources read again.'));
       } catch (err) {
         const message = String(err && err.message ? err.message : err);
         S.sourceErrors = Object.assign({}, S.sourceErrors, { [key]: message });
@@ -14907,29 +14994,73 @@ T.event.listen('goto', ({ payload: p }) => {
   if (p.view === 'shots') { S.shotsGame = p.id || ''; go('shots'); }
 });
 T.event.listen('toast', ({ payload }) => toast(t(String(payload)), true));
-// Adding a source by its link, typed in Settings → Download sources or followed from a browser
-// link (recompdeck://source?url=…): fetched now, so its games are there at once, and the Catalog
-// is read again with them in it. One road for both: the typed link and the followed one fetch and
-// fail in exactly the same way.
-// Answers null when the source is in, else the error's own text. A quiet caller (the lot
-// from Discover Sources) shows that text on the source itself instead of a toast apiece;
-// every other caller keeps the toast exactly as before and ignores the answer.
+// The source browser's window read the list once the player solved its challenge, and the
+// core took it in (ingest_source): a light event carries the count and the reason, never the
+// list itself, so a multi-megabyte source is no burden here. Mark it Added and bring every
+// view in line — the same answers a typed or pasted source gets.
+T.event.listen('source-fetched', ({ payload }) => {
+  const url = String((payload && payload.url) || '');
+  if (!url) return;
+  if (payload && payload.ok) {
+    // The core's answer is in: the count and the Added marks go out at once, and the list
+    // and the catalog are read again behind them — the same answers a typed or pasted
+    // source gets, without a window hanging on the rebuild.
+    S.settings.ui = Object.assign({}, S.settings.ui, { sources: (payload && payload.sources) || [] });
+    toast(tf('{n} games added from the source.', { n: (payload && payload.games) || 0 }));
+    for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+    if (S.browserPending) delete S.browserPending[url];
+    if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+    (async () => {
+      try {
+        S.sources = await invoke('source_list'); srcTwinReset();
+        await loadCatalog(true);
+      } catch (err) { fail(err); }
+    })();
+  } else {
+    // The core keeps its browser window open on a refusal: the reason goes to the toast and
+    // to the source's own card (kept raw there, translated at display), so the guided way
+    // in stays one press away.
+    const why = String((payload && payload.error) || 'The source could not be read.');
+    toast(sourceErrorText(why), true);
+    for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) e.addError = why;
+    if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+  }
+});
+// Adding a source by its link: followed from a browser link (recompdeck://source?url=…) or
+// pressed from a Discover card. Fetched now, so its games are there at once, and the Catalog
+// is read again with them in it behind the word back. The typed link's own press (Settings →
+// Download sources) runs the same fetch and the same failure handling inline in act(), because
+// that button also carries the field's busy and draft state.
+// Answers null when the source is in, else the error's own text. A quiet caller (Discover's
+// Add presses) shows that text on the source itself instead of a toast apiece; every other
+// caller keeps the toast exactly as before and ignores the answer.
 async function addSourceByUrl(url, quiet) {
   url = String(url || '').trim();
   if (!url) return null;
+  let r = null;
   try {
-    const r = await invoke('source_add', { url });
-    S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-    S.sources = await invoke('source_list'); srcTwinReset();
-    await loadCatalog(true);
-    if (!quiet) toast(tf('{n} games added from the source.', { n: r.games }));
-    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-    return null;
+    r = await invoke('source_add', { url });
   } catch (err) {
     const msg = String(err && err.message ? err.message : err).replace(/^[A-Z_]+\|/, '');
     if (!quiet) fail(err);
     return msg;
   }
+  // The core's answer is in: the state and the word go out before any reload, so a big
+  // list never holds the button or the toast behind the catalog rebuild.
+  S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
+  S.sources = await invoke('source_list'); srcTwinReset();
+  if (!quiet) toast(tf('{n} games added from the source.', { n: r.games }));
+  // The source reads Added wherever it was listed (the browser dialog included).
+  if (typeof registryBrowseEntries === 'function') {
+    for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
+  }
+  if (S.browserPending) delete S.browserPending[url];
+  if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
+  if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+  loadCatalog(true).catch(() => { /* the next look shows it */ });
+  return null;
 }
 // A link that starts the launcher: its ask or page waits out the first-time setup, like a game
 // link waits for the catalog — either would open behind it. Neither the source ask nor a search

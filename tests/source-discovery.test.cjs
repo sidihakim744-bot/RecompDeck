@@ -35,7 +35,7 @@ function context(s, listAnswer, searchAnswer) {
   c.calls = calls;
   c.group = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   c.row = (b, sub, ctl) => `<div class="set-row"><b>${c.esc(b)}</b><span>${c.esc(sub)}</span>${ctl}</div>`;
-  vm.runInContext(['registryUrlKey', 'registryBrowseEntries', 'registrySearchEntries', 'discoveryProvenance', 'discoveryState', 'discoveryStateLabel', 'SourceDiscoveryCard', 'RegistryCard', 'browseRegistryById', 'bucketBrowserRow', 'bucketBrowserRows', 'SourceDiscovery'].map((name) => fn(app, name)).join('\n'), c);
+  vm.runInContext(['registryUrlKey', 'sourceErrorText', 'registryBrowseEntries', 'registrySearchEntries', 'discoveryProvenance', 'discoveryState', 'discoveryStateLabel', 'SourceDiscoveryCard', 'RegistryCard', 'browseRegistryById', 'bucketBrowserRow', 'bucketBrowserRows', 'SourceDiscovery'].map((name) => fn(app, name)).join('\n'), c);
   // The search helpers are const arrows in app.js, so they come out by their own road.
   vm.runInContext([konst('fold'), konst('sfold'), konst('sMatch')].join('\n'), c);
   return c;

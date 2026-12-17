@@ -4278,5 +4278,8 @@
  "Direct HTTP": "Direct HTTP",
  "Select Edition": "Select Edition",
  "JSON fetched successfully.": "JSON fetched successfully.",
- "Try fetching again": "Try fetching again"
+ "Try fetching again": "Try fetching again",
+ "Fetch in browser": "Fetch in browser",
+ "Solve the challenge in the window that opened — the source is added on its own.": "Solve the challenge in the window that opened — the source is added on its own.",
+ "The source could not be read.": "The source could not be read."
 }
