@@ -4768,3 +4768,48 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 @media (prefers-reduced-motion:reduce){
   .sd-chip,.sd-card{transition:none}
 }
+
+/* ============================================================================================
+   The download chooser: two steps in one window — the original game's editions as cards to
+   select, then the providers of the picked copy grouped by the road they are. Select Edition
+   is the confirmation; nothing downloads from a card press, and a provider nobody can use is
+   shown but never pickable.
+   ============================================================================================ */
+.modal.pick-wide{width:min(680px,94vw)}
+.modal .pick-kicker{margin:0 0 6px;color:var(--accent);font-size:11px;font-weight:750;letter-spacing:.13em;text-transform:uppercase}
+.modal .pick-sub{margin:2px 0 0}
+.pick-groups{display:flex;flex-direction:column;gap:12px;margin:6px 0 4px}
+.src-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.src-pick{display:flex;align-items:flex-start;gap:12px;min-width:0;padding:13px 14px;border-radius:var(--r-l);border:1px solid var(--line2);background:var(--fill2);text-align:left;font:inherit;color:inherit;cursor:pointer;transition:border-color var(--dur-press) ease,background var(--dur-press) ease}
+.src-pick:hover:not([disabled]){border-color:var(--line3);background:var(--fill3)}
+.src-pick.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);box-shadow:inset 0 0 0 1px var(--accent)}
+.src-pick[disabled]{opacity:.5;cursor:default}
+.src-cover{flex:none;display:flex;align-items:center;justify-content:center;width:46px;height:62px;border-radius:var(--r-s);overflow:hidden;background:var(--fill3)}
+.src-cover img{width:100%;height:100%;object-fit:cover}
+.src-cover.none i{width:14px;height:14px;border-radius:4px;background:var(--con,var(--dim))}
+.src-body{display:flex;flex-direction:column;gap:4px;min-width:0}
+.src-top{display:flex;align-items:center;gap:8px;min-width:0}
+.src-body b{font:700 14.5px/1.3 Archivo,Figtree,sans-serif;overflow-wrap:anywhere}
+.src-line{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.src-chips{display:flex;gap:5px;flex-wrap:wrap}
+.src-chip{padding:2px 7px;border-radius:var(--r-xs);border:1px solid var(--line);background:var(--fill2);color:var(--muted);font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.src-chip.warn{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 40%,transparent);background:color-mix(in srgb,var(--warning) 9%,transparent)}
+.prov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.prov-card{display:flex;flex-direction:column;gap:3px;min-width:0;padding:13px 14px;border-radius:var(--r-l);border:1px solid var(--line2);background:var(--fill2);text-align:left;font:inherit;color:inherit;cursor:pointer;transition:border-color var(--dur-press) ease,background var(--dur-press) ease}
+.prov-card:hover:not([disabled]){border-color:var(--line3);background:var(--fill3)}
+.prov-card.focus{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
+.prov-card[disabled]{opacity:.5;cursor:default}
+.prov-card b{font:700 14px/1.3 Archivo,Figtree,sans-serif;overflow-wrap:anywhere}
+.prov-card span{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.prov-type{color:var(--muted);font-size:10.5px;font-weight:750;letter-spacing:.11em;text-transform:uppercase}
+.pick-foot{display:flex;align-items:center;gap:8px;margin-top:6px;padding-top:14px;border-top:1px solid var(--line)}
+.pick-foot-end{display:flex;align-items:center;gap:8px;margin-left:auto}
+@media (max-width:560px){
+  .src-grid,.prov-grid{grid-template-columns:1fr}
+  .pick-foot{flex-wrap:wrap}
+  .pick-foot .btn{flex:1}
+  .pick-foot-end{margin-left:0;flex:1;justify-content:flex-end}
+}
+@media (prefers-reduced-motion:reduce){
+  .src-pick,.prov-card{transition:none}
+}

@@ -147,10 +147,11 @@ test('starting a source game on its own records no link', async () => {
 
 // Even a perfect score on the original game's own name still asks first: the core sends no
 // exact-match flag (100 is a word share, so a subset title scores it too), and a name alone
-// never starts the download. The chooser (downloadGame) is that asking now.
+// never starts the download. The chooser (downloadGame) is that asking now: its two steps
+// are stubbed here, and what matters is that nothing starts unless the player confirms.
 test('a perfect-score candidate still needs the player to confirm', async () => {
   const hits = [{ id: 'src-1', name: 'X Game', source: 'One', score: 100, field: 'game', query: 'X Game' }];
-  const calls = { ask: 0, started: [], installs: [] };
+  const calls = { choices: 0, providers: 0, started: [], installs: [] };
   const c = vm.createContext({
     S: { library: {}, jobs: {}, settings: { ui: {} } },
     t, tf, esc, fmtB: String,
@@ -163,14 +164,16 @@ test('a perfect-score candidate still needs the player to confirm', async () => 
       if (cmd === 'source_options') return [{ index: 0, sites: 1, recommended: true, hosts: [{ host: 'h.example' }] }];
       return null;
     },
-    ask: async (title, text, buttons) => { calls.ask++; const b = buttons.find((x) => !x.head && !x.off); return b && b.v; },
+    DownloadSourceSelector: async () => { calls.choices++; return { copy: 'src-1' }; },
+    DownloadProviderSelector: async () => { calls.providers++; return { host: 'h.example' }; },
     startSourceInstall: async (id, recompId, hostOpt) => { calls.started.push([id, recompId, hostOpt]); c.S.jobs[id] = { id, phase: 'prepare' }; },
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
   vm.runInContext(topFn('pickSourceOption') + '\n' + topFn('srcHostLabel') + '\n' + topFn('srcHostIsTorrent') + '\n' + topConst('DL_LIMIT_PRESETS') + '\n' + topConst('srcConsoleName') + '\n' + topConst('srcConsoleBadge') + '\n' + topFn('sourceCandidates') + '\n' + topFn('downloadGame'), c);
   await c.downloadGame('recomp-1');
-  assert.equal(calls.ask, 2);
+  assert.equal(calls.choices, 1);
+  assert.equal(calls.providers, 1);
   assert.deepEqual(calls.started, [['src-1', 'recomp-1', 'h.example']]);
   assert.deepEqual(calls.installs, []);
 });

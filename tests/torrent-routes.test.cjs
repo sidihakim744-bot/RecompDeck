@@ -13,11 +13,14 @@ const tf = (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]);
 const tn = (n, one, many) => (n === 1 ? one : many.replace('{n}', n));
 const esc = (x) => String(x ?? '');
 
-// --- The chooser's hosts step (downloadGame), with the core's answers stubbed ---
+// --- The chooser's provider step (downloadGame), with the core's answers stubbed ---
 
 const HASH = '0123456789abcdef0123456789abcdef01234567';
-function chooserContext({ debridService, picked }) {
-  const calls = { ask: [], started: [], installs: [] };
+// The two chooser steps are stubbed: what these tests are about is the roads a torrent
+// offers and what reaches the start (the host, the native engine, the limit). The steps
+// themselves are drawn and driven by their own tests in source-candidates.test.cjs.
+function chooserContext({ debridService, choose }) {
+  const calls = { ask: [], choices: [], providers: [], started: [], installs: [] };
   const recomp = { id: 'recomp', name: "Hell's Gate", game: "Dante's Inferno" };
   const c = vm.createContext({
     S: { library: {}, jobs: {}, settings: { ui: {} } },
@@ -38,49 +41,69 @@ function chooserContext({ debridService, picked }) {
       }];
       return null;
     },
-    ask: async (title, text, buttons) => {
-      calls.ask.push(buttons);
-      return typeof picked === 'function' ? picked(buttons, calls.ask.length) : picked;
-    },
+    DownloadSourceSelector: async () => { calls.choices.push(1); return choose ? choose('source', { calls }) : null; },
+    DownloadProviderSelector: async (row) => { calls.providers.push(row); return choose ? choose('provider', { row, calls }) : null; },
+    ask: async (title, text, buttons) => { calls.ask.push(buttons); return choose ? choose('ask', { buttons, calls }) : null; },
     startSourceInstall: async (id, recompId, hostOpt, torrentNative, torrentLimitKbps) => { calls.started.push([id, recompId, hostOpt, torrentNative, torrentLimitKbps]); c.S.jobs[id] = { id, phase: 'prepare' }; },
     startInstall: async (id) => { calls.installs.push(id); },
     toast: () => {},
   });
-  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('srcHostIsTorrent') + topConst('DL_LIMIT_PRESETS') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('downloadGame'), c);
+  vm.runInContext(topFn('pickSourceOption') + topFn('srcHostLabel') + topFn('srcHostIsTorrent') + topConst('DL_LIMIT_PRESETS') + topConst('srcConsoleName') + topConst('srcConsoleBadge') + topFn('sourceCandidates') + topFn('sourceProviderRows') + topFn('downloadGame'), c);
   return { c, calls };
 }
 
-const pickCopyThen = (second) => (buttons, n) => (n === 1 ? buttons[0].v : second(buttons));
+// One copy as the core's answers draw it for these tests: a torrent and a plain host.
+const torrentRow = (debridService) => ({
+  x: { id: 'a', name: 'Dantes Inferno', source: 'One', score: 100 },
+  best: {
+    index: 0, sites: 2, recommended: true, debridService, fileSize: '700 MB',
+    hosts: [
+      { host: `torrent:${HASH}`, state: 'torrent', torrent: true, available: true, links: 1, recommended: true },
+      { host: 'pixeldrain.com', available: true, links: 1 },
+    ],
+  },
+});
 
-test('a torrent host with a debrid service offers both roads: via the service, and the built-in engine', async () => {
-  const { c, calls } = chooserContext({ debridService: 'Real-Debrid', picked: pickCopyThen(() => null) });
-  await c.downloadGame('recomp');
-  const hosts = calls.ask[1];
-  const labels = hosts.filter((b) => b.label).map((b) => b.label);
-  assert.deepEqual(JSON.parse(JSON.stringify(labels)), ['Torrent', 'RecompDeck Torrent (built-in)', 'pixeldrain.com', 'Back', 'Cancel']);
+test('a torrent host with a debrid service offers both roads: via the service, and the built-in engine', () => {
+  const { c } = chooserContext({ debridService: 'Real-Debrid', choose: () => null });
+  const groups = c.sourceProviderRows(torrentRow('Real-Debrid'));
   // The service's road keeps the host's own row, with the service named in its line.
-  assert.match(hosts[1].sub, /Via Real-Debrid/);
-  assert.deepEqual(JSON.parse(JSON.stringify(hosts[1].v)), { host: `torrent:${HASH}` });
-  // The built-in road is its own pick on the same torrent.
-  assert.equal(hosts[2].label, 'RecompDeck Torrent (built-in)');
-  assert.deepEqual(JSON.parse(JSON.stringify(hosts[2].v)), { host: `torrent:${HASH}`, torrentNative: true });
+  const via = groups.debrid.find((it) => it.v.host === `torrent:${HASH}`);
+  assert.ok(via, 'the service road is offered');
+  assert.equal(via.label, 'Torrent');
+  assert.match(via.sub, /Via Real-Debrid/);
+  assert.deepEqual(JSON.parse(JSON.stringify(via.v)), { host: `torrent:${HASH}` });
+  // The built-in road is its own pick on the same torrent, and never goes through the service.
+  const builtin = groups.torrent.find((it) => it.v.torrentNative);
+  assert.ok(builtin, 'the built-in road is offered');
+  assert.equal(builtin.label, 'RecompDeck Torrent (built-in)');
+  assert.deepEqual(JSON.parse(JSON.stringify(builtin.v)), { host: `torrent:${HASH}`, torrentNative: true });
+  // The plain host keeps its place under Direct HTTP.
+  assert.equal(groups.direct.length, 1);
+  assert.equal(groups.direct[0].label, 'pixeldrain.com');
 });
 
-test('without a debrid service a torrent host keeps its single row', async () => {
-  const { c, calls } = chooserContext({ debridService: '', picked: pickCopyThen(() => null) });
-  await c.downloadGame('recomp');
-  const labels = calls.ask[1].filter((b) => b.label).map((b) => b.label);
-  assert.deepEqual(JSON.parse(JSON.stringify(labels)), ['Torrent', 'pixeldrain.com', 'Back', 'Cancel']);
+test('cancelling the provider step of a torrent copy starts nothing', async () => {
+  const cancelled = chooserContext({ debridService: 'Real-Debrid', choose: (step) => (step === 'source' ? { copy: 'a' } : null) });
+  await cancelled.c.downloadGame('recomp');
+  assert.deepEqual(cancelled.calls.started, []);
+  assert.deepEqual(cancelled.calls.installs, []);
 });
 
-// The chooser's three picks: the copy, then its host, then (torrents only) this download's
-// own speed limit — `limit` answers that third step.
-const pickHostThenLimit = (hostPick, limit) => (buttons, n) => (n === 1 ? buttons[0].v : n === 2 ? hostPick(buttons) : limit(buttons));
+test('without a debrid service a torrent host keeps its single row', () => {
+  const { c } = chooserContext({ debridService: '', choose: () => null });
+  const groups = c.sourceProviderRows(torrentRow(''));
+  assert.equal(groups.debrid.length, 0);
+  assert.equal(groups.torrent.length, 1);
+  assert.equal(groups.torrent[0].label, 'Torrent');
+  assert.equal(groups.torrent[0].v.torrentNative, undefined);
+  assert.equal(groups.direct[0].label, 'pixeldrain.com');
+});
 
 test('picking the built-in road starts the copy with the native engine forced', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 0).v),
+    choose: (step, { buttons }) => (step === 'source' ? { copy: 'a' } : step === 'provider' ? { host: `torrent:${HASH}`, torrentNative: true } : 0),
   });
   await c.downloadGame('recomp');
   assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, true, 0]]);
@@ -89,7 +112,7 @@ test('picking the built-in road starts the copy with the native engine forced', 
 test('picking the service road starts the copy without forcing the native engine', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.host && !b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 0).v),
+    choose: (step) => (step === 'source' ? { copy: 'a' } : step === 'provider' ? { host: `torrent:${HASH}` } : 0),
   });
   await c.downloadGame('recomp');
   assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, false, 0]]);
@@ -98,11 +121,15 @@ test('picking the service road starts the copy without forcing the native engine
 test('a torrent pick asks this download\'s own speed limit, and Low reaches the start', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, (buttons) => buttons.find((b) => b.v === 512).v),
+    choose: (step, { buttons }) => {
+      if (step === 'source') return { copy: 'a' };
+      if (step === 'provider') return { host: `torrent:${HASH}`, torrentNative: true };
+      return buttons.find((b) => b.v === 512).v;
+    },
   });
   await c.downloadGame('recomp');
-  assert.equal(calls.ask.length, 3);
-  const limits = calls.ask[2].filter((b) => b.label).map((b) => b.label);
+  assert.equal(calls.ask.length, 1);
+  const limits = calls.ask[0].filter((b) => b.label).map((b) => b.label);
   assert.deepEqual(JSON.parse(JSON.stringify(limits)), ['Smart', 'Balanced', 'Low', 'Cancel']);
   assert.deepEqual(calls.started, [['a', 'recomp', `torrent:${HASH}`, true, 512]]);
 });
@@ -110,20 +137,20 @@ test('a torrent pick asks this download\'s own speed limit, and Low reaches the 
 test('cancelling the torrent limit step starts nothing', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickHostThenLimit((buttons) => buttons.find((b) => b.v && b.v.torrentNative).v, () => null),
+    choose: (step) => (step === 'source' ? { copy: 'a' } : step === 'provider' ? { host: `torrent:${HASH}`, torrentNative: true } : null),
   });
   await c.downloadGame('recomp');
-  assert.equal(calls.ask.length, 3);
+  assert.equal(calls.ask.length, 1);
   assert.deepEqual(calls.started, []);
 });
 
 test('a non-torrent host pick asks no torrent limit', async () => {
   const { c, calls } = chooserContext({
     debridService: 'Real-Debrid',
-    picked: pickCopyThen((buttons) => buttons.find((b) => b.v && b.v.host === 'pixeldrain.com').v),
+    choose: (step) => (step === 'source' ? { copy: 'a' } : { host: 'pixeldrain.com' }),
   });
   await c.downloadGame('recomp');
-  assert.equal(calls.ask.length, 2);
+  assert.equal(calls.ask.length, 0);
   assert.deepEqual(calls.started, [['a', 'recomp', 'pixeldrain.com', false, 0]]);
 });
 

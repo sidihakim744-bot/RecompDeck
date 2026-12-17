@@ -9855,9 +9855,10 @@ function chainOnCopyEnd(p) {
 }
 
 // The game's page Download button: which copy of the original game, from the player's sources,
-// comes with this recomp. One button, one window: picking a copy confirms that copy (a name
-// alone never starts a download), and the chain then runs original first, recomp second
-// (chainOnCopyEnd). "Without the Original Game" is the recomp alone, as an Install press has
+// comes with this recomp. Two steps in one window. First the editions: a card per copy, and a
+// press selects it — Select Edition is the confirmation that moves on (a name alone never
+// starts a download). Then the providers of that one copy, from the source_options already
+// fetched for it. "Continue without original game" is the recomp alone, as an Install press has
 // always been; cancelling starts nothing. Every candidate is confirmed, even a perfect score:
 // the core sends a name score (the share of the shorter name's words the other has, so 100 can
 // still be a subset, a GOTY edition say), but no exact-match flag. What each copy would
@@ -9882,93 +9883,23 @@ async function downloadGame(id) {
     toast(tf('Those copies are no longer in your sources. Installing {name} alone.', { name: a.name }), true);
     return startInstall(recompId);
   }
-  const sub0 = t('Original game available');
-  const copies = rows.map((r, i) => {
-    const x = r.x, best = r.best, parts = [];
-    if (x.source) parts.push(x.source);
-    parts.push(`${x.score || 0}/100`);
-    if (x.query && x.query !== x.name) parts.push(x.query);
-    if (best) {
-      // The hoster is picked on the next step, inside the chosen source: this line stays
-      // the copy's own facts, with no host names and no site count on it.
-      const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
-      if (size) parts.push(size);
-      if (best.needsDebrid === true || x.needsDebrid === true) parts.push(t('Needs Debrid'));
-    }
-    const line = parts.filter(Boolean).join(' · ');
-    const con = srcConsoleBadge(x.console);
-    // The core marks one recommended download inside each copy; the badge goes on the first
-    // candidate (the core's best name match, which starts focused) rather than on every row.
-    return { key: x.console || '', b: { label: x.name, sub: line, lines: line ? [line] : [], tag: i === 0 && best && best.recommended ? t('Recommended') : '', badge: con.name, con: con.con, v: { copy: x.id }, main: i === 0, focus: i === 0 } };
-  });
-  // Copies grouped by console, in the order each console first appears in the core's order:
-  // the core order (score, then name) still rules inside each group, and copies whose title
-  // names no console form their own group under the neutral badge word. One console only:
-  // no group heads, the lines stand as they did.
-  const groups = [];
-  for (const c of copies) {
-    let g = groups.find((g) => g.key === c.key);
-    if (!g) { g = { key: c.key, items: [] }; groups.push(g); }
-    g.items.push(c.b);
-  }
-  const buttons = [];
-  for (const g of groups) {
-    if (groups.length > 1) buttons.push({ head: srcConsoleName(g.key), con: srcConsoleBadge(g.key).con });
-    buttons.push(...g.items);
-  }
-  buttons.push({ label: t('Without the Original Game'), sub: '', lines: [], v: { solo: true }, icon: 'down' });
-  buttons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
-  // Two steps in one window: the copies above, then the hosts of the picked copy (from the
-  // source_options already fetched for it, never fetched again). Back on the hosts step
-  // comes back here; Cancel on either step starts nothing.
+  // Two steps in one window: the editions above, then the providers of the picked copy. Back
+  // on the providers step comes back to the editions; Cancel on either step starts nothing,
+  // and neither step downloads before the other has been answered.
   while (true) {
-    const tvHead = `<h3>${esc(a.name)}</h3><p class="tv-sreq-p">${esc(sub0)}</p>`;
-    const picked = await ask(a.name, `<p>${esc(sub0)}</p>`, buttons, true, tvHead);
+    const picked = await DownloadSourceSelector(a, rows);
     if (!picked) return undefined;
     if (picked.solo) return startInstall(recompId);
     const row = rows.find((r) => r.x.id === picked.copy);
     // A copy whose options could not be fetched (or that has none left) keeps the way it
     // always went: said plainly, and nothing starts.
     if (!row || !row.best) return toast(t('That game has no download left.'), true);
-    const best = row.best;
-    const hosts = Array.isArray(best.hosts) ? best.hosts : [];
-    const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
-    const usable = hosts.some((h) => h && h.available !== false);
-    const con = srcConsoleBadge(row.x.console);
-    const focusHost = hosts.find((h) => h && h.host && h.available !== false && h.recommended === true) || hosts.find((h) => h && h.host && h.available !== false) || null;
-    const hostButtons = [{ head: con.name, con: con.con }];
-    for (const h of hosts) {
-      if (!h || !h.host) continue;
-      const off = h.available === false;
-      const parts = [];
-      if (typeof h.links === 'number' && h.links > 1) parts.push(tf('{n} links', { n: h.links }));
-      // A host the core probed and the server itself said is gone: shown off
-      // (available is false) with the reason on its row, never just grey.
-      if (h.state === 'dead') parts.push(t('Dead link') + (typeof h.stateCode === 'number' && h.stateCode > 0 ? ` · ${h.stateCode}` : ''));
-      if (h.needsDebrid === true) parts.push(t('Needs Debrid'));
-      const line = parts.join(' · ');
-      // A torrent with a debrid service configured has two roads: through the service (the
-      // row as it always was, its service named in the line) and the launcher's own torrent
-      // engine, picked explicitly — it never goes through the service. Without a service the
-      // native engine is the only road, and the row stands alone as before.
-      const debridService = best.debridService || '';
-      const twoRoads = !!debridService && srcHostIsTorrent(h) && !off;
-      const viaLine = twoRoads ? parts.concat(tf('Via {service}', { service: debridService })).join(' · ') : line;
-      hostButtons.push({ label: srcHostLabel(h.host), sub: viaLine, lines: viaLine ? [viaLine] : [], tag: !off && h.recommended === true ? t('Recommended') : '', off, v: { host: h.host }, focus: h === focusHost });
-      if (twoRoads) hostButtons.push({ label: t('RecompDeck Torrent (built-in)'), sub: line, lines: line ? [line] : [], v: { host: h.host, torrentNative: true } });
-    }
-    hostButtons.push({ label: t('Back'), v: { back: true }, icon: 'chevL', focus: !focusHost });
-    hostButtons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
-    const notes = [];
-    if (size) notes.push(size);
-    if (!hosts.length || !usable) notes.push(t('That game has no download left.'));
-    const hostText = notes.map((n) => `<p>${esc(n)}</p>`).join('');
-    const hostTvHead = `<h3>${esc(row.x.name)}</h3>${notes.map((n) => `<p class="tv-sreq-p">${esc(n)}</p>`).join('')}`;
-    const hostPicked = await ask(row.x.name, hostText, hostButtons, true, hostTvHead);
+    const hostPicked = await DownloadProviderSelector(row);
     if (!hostPicked) return undefined;
     if (hostPicked.back) continue;
     if (!hostPicked.host) return undefined;
     // An unavailable group is never a choice, even if something answers with its label.
+    const hosts = Array.isArray(row.best.hosts) ? row.best.hosts : [];
     const group = hosts.find((h) => h && h.host === hostPicked.host);
     if (!group || group.available === false) return undefined;
     // A torrent's own speed limit for this download, picked here: the torrent is created with
@@ -9989,6 +9920,273 @@ async function downloadGame(id) {
     if (!started && S.twinChain) delete S.twinChain[recompId];
     return undefined;
   }
+}
+
+// The editions as the window shows them, in the core's order: copies grouped by console, in
+// the order each console first appears, the core order (score, then name) ruling inside each
+// group. Each item carries only the core's own facts — its source, score, size, whether it
+// needs Debrid, whether the core recommends it — and whether a download is actually left
+// (options fetched, a best option, and at least one host group not marked unavailable).
+function sourceEditionGroups(rows) {
+  const groups = [];
+  let first = true;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const x = r.x, best = r.best;
+    const key = x.console || '';
+    let g = groups.find((g) => g.key === key);
+    if (!g) { g = { key, con: srcConsoleBadge(key), items: [] }; groups.push(g); }
+    const parts = [];
+    if (x.source) parts.push(x.source);
+    parts.push(`${x.score || 0}/100`);
+    if (x.query && x.query !== x.name) parts.push(x.query);
+    // The hoster is picked on the next step, inside the chosen copy: this line stays
+    // the copy's own facts, with no host names and no site count on it.
+    const size = best ? (best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '')) : '';
+    if (size) parts.push(size);
+    const debrid = !!best && (best.needsDebrid === true || x.needsDebrid === true);
+    if (debrid) parts.push(t('Needs Debrid'));
+    const hosts = best && Array.isArray(best.hosts) ? best.hosts : [];
+    const usable = hosts.some((h) => h && h.available !== false);
+    g.items.push({
+      row: r, x, best, i,
+      con: srcConsoleBadge(x.console),
+      line: parts.filter(Boolean).join(' · '),
+      size, debrid,
+      // The core marks one recommended download inside each copy; the badge goes on the
+      // first candidate (the core's best name match) rather than on every card.
+      recommended: i === 0 && !!best && best.recommended === true,
+      available: !r.failed && !!best && usable,
+      first,
+    });
+    first = false;
+  }
+  return groups;
+}
+
+// One edition as a card: the game's own cover when the catalog has one (a console-coloured
+// square when it has no art), its console badge, its facts, and the badges the core's answers
+// earn it. A copy with no download left is shown but cannot be picked.
+function sourceEditionCard(it, cover) {
+  const x = it.x;
+  const off = !it.available;
+  const chips = [];
+  if (it.debrid) chips.push(`<span class="src-chip">${esc(t('Needs Debrid'))}</span>`);
+  if (off) chips.push(`<span class="src-chip warn">${esc(t('Unavailable'))}</span>`);
+  const coverHtml = cover
+    ? `<span class="src-cover"><img src="${esc(cover)}" alt="" loading="lazy"></span>`
+    : `<span class="src-cover none"${it.con.con ? ` style="--con:${esc(it.con.con)}"` : ''}><i aria-hidden="true"></i></span>`;
+  return `<button type="button" class="src-pick${off ? ' off' : ''}" data-x="c${it.i}" data-copy="${esc(x.id)}"${off ? ' disabled aria-disabled="true"' : ''} aria-pressed="false">`
+    + coverHtml
+    + '<span class="src-body">'
+    + `<span class="src-top">${srcConBadgeHtml(x.console)}${it.recommended ? `<em class="pick-newer">${esc(t('Recommended'))}</em>` : ''}</span>`
+    + `<b>${esc(x.name)}</b>`
+    + (it.line ? `<span class="src-line">${esc(it.line)}</span>` : '')
+    + (chips.length ? `<span class="src-chips">${chips.join('')}</span>` : '')
+    + '</span></button>';
+}
+
+// Step one, "Choose Your Source": the editions as cards to select, Select Edition to confirm.
+// A card press only selects — nothing moves, and nothing downloads, until Select Edition is
+// pressed. Big Picture gets the same answers through its own sheet, exactly as ask() gave them.
+function DownloadSourceSelector(game, rows) {
+  if (inTV() && window.tvAsk) return tvSourceChoices(game, rows);
+  return new Promise((res) => {
+    let picked = null;
+    let selected = null;
+    const cover = game.cover || game.hero || '';
+    const groups = sourceEditionGroups(rows);
+    let body = '';
+    for (const g of groups) {
+      if (groups.length > 1) body += `<div class="pick-head">${srcConBadgeHtml(g.key)}</div>`;
+      body += `<div class="src-grid">${g.items.map((it) => sourceEditionCard(it, cover)).join('')}</div>`;
+    }
+    const foot = '<div class="pick-foot">'
+      + `<button type="button" class="btn" data-x="solo">${esc(t('Continue without original game'))}</button>`
+      + '<span class="pick-foot-end">'
+      + `<button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button>`
+      + `<button type="button" class="btn main" data-x="yes" disabled aria-disabled="true">${esc(t('Select Edition'))}</button>`
+      + '</span></div>';
+    const box = modal(`<p class="pick-kicker">${esc(t('Choose Your Source'))}</p><h2>${esc(game.name)}</h2>`
+      + `<p class="pick-sub">${esc(t('Choose the original game edition you want to use with this Recomp.'))}</p>`
+      + `<div class="pick-groups" role="group" aria-label="${esc(t('Choose Your Source'))}">${body}</div>` + foot,
+    (x, close) => {
+      const key = x.dataset.x;
+      if (key === 'solo') { picked = { solo: true }; close(); return; }
+      if (key === 'yes') { if (selected) { picked = { copy: selected }; close(); } return; }
+      // A card press selects it; the selection is repainted in place, and Select Edition
+      // wakes up. Nothing is confirmed from a card.
+      const copy = x.dataset.copy;
+      if (!copy || x.disabled) return;
+      selected = copy;
+      for (const el of box.querySelectorAll('[data-copy]')) {
+        const on = el.dataset.copy === selected;
+        el.classList.toggle('sel', on);
+        el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      const yes = box.querySelector('[data-x="yes"]');
+      if (yes) { yes.disabled = false; yes.removeAttribute('aria-disabled'); }
+    }, game.name);
+    const panel = $('.modal', box);
+    if (panel) panel.classList.add('pick-wide');
+    // The first card that can be picked starts focused; when none can, the way out does.
+    const first = box.querySelector('.src-pick:not([disabled])') || box.querySelector('[data-x="solo"]');
+    if (first) first.focus();
+    new MutationObserver((m, o) => { if (!box.isConnected) { o.disconnect(); res(picked); } }).observe(document.body, { childList: true });
+  });
+}
+
+// The same step for Big Picture: the editions as sheet rows, grouped under their consoles,
+// with the same heads, off rows and answers the window's ask() has always given tvAsk.
+function tvSourceChoices(game, rows) {
+  const groups = sourceEditionGroups(rows);
+  const buttons = [];
+  for (const g of groups) {
+    if (groups.length > 1) buttons.push({ head: srcConsoleName(g.key), con: g.con.con });
+    for (const it of g.items) buttons.push({ label: it.x.name, sub: it.line, lines: it.line ? [it.line] : [], tag: it.recommended ? t('Recommended') : '', badge: it.con.name, con: it.con.con, v: { copy: it.x.id }, main: it.first, focus: it.first });
+  }
+  buttons.push({ label: t('Continue without original game'), sub: '', lines: [], v: { solo: true }, icon: 'down' });
+  buttons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
+  const sub = t('Choose the original game edition you want to use with this Recomp.');
+  const tvHead = `<h3>${esc(game.name)}</h3><p class="tv-sreq-p">${esc(sub)}</p>`;
+  return window.tvAsk(game.name, buttons.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon, badge: b.badge, con: b.con, head: b.head, off: b.off })), tvHead)
+    .then((i) => {
+      if (i == null || i < 0) return null;
+      const pickable = buttons.filter((b) => !b.head && !b.off);
+      return pickable[i] ? pickable[i].v : null;
+    });
+}
+
+// The providers of one copy, as pickable rows grouped by the road they are: Direct HTTP,
+// Torrent, Debrid. The rows and their answers are exactly the ones the hosts step has always
+// offered — the host itself, or a torrent's two roads (through the player's debrid service,
+// and the launcher's own built-in engine) — grouped for reading, never re-ranked: the core's
+// order rules inside each group, and a group nobody can use shows its rows off.
+function sourceProviderRows(row) {
+  const best = row.best || {};
+  const hosts = Array.isArray(best.hosts) ? best.hosts : [];
+  const debridService = best.debridService || '';
+  const focusHost = hosts.find((h) => h && h.host && h.available !== false && h.recommended === true) || hosts.find((h) => h && h.host && h.available !== false) || null;
+  const groups = { direct: [], torrent: [], debrid: [] };
+  for (const h of hosts) {
+    if (!h || !h.host) continue;
+    const off = h.available === false;
+    const torrent = srcHostIsTorrent(h);
+    // A torrent with a debrid service configured has two roads: through the service (the
+    // row as it always was, its service named in the line) and the launcher's own torrent
+    // engine, picked explicitly — it never goes through the service. Without a service the
+    // native engine is the only road, and the row stands alone as before.
+    const twoRoads = !!debridService && torrent && !off;
+    const parts = [];
+    if (typeof h.links === 'number' && h.links > 1) parts.push(tf('{n} links', { n: h.links }));
+    // A host the core probed and the server itself said is gone: shown off with the reason
+    // it gave, never just grey.
+    if (h.state === 'dead') parts.push(t('Dead link') + (typeof h.stateCode === 'number' && h.stateCode > 0 ? ` · ${h.stateCode}` : '') + (h.stateReason ? ` · ${h.stateReason}` : ''));
+    if (h.needsDebrid === true) parts.push(t('Needs Debrid'));
+    const line = parts.join(' · ');
+    const tag = !off && h.recommended === true ? t('Recommended') : '';
+    const viaLine = twoRoads ? parts.concat(tf('Via {service}', { service: debridService })).join(' · ') : line;
+    const mainRoad = h.needsDebrid === true || twoRoads ? 'debrid' : torrent ? 'torrent' : 'direct';
+    groups[mainRoad].push({ label: srcHostLabel(h.host), sub: viaLine, tag, off, v: { host: h.host }, focus: h === focusHost });
+    if (twoRoads) groups.torrent.push({ label: t('RecompDeck Torrent (built-in)'), sub: line, tag: '', off, v: { host: h.host, torrentNative: true }, focus: false });
+  }
+  return groups;
+}
+
+// One provider row as a card: the host's real name, what it would take to use it, and the
+// state the core's probe gave it. A row nobody can use is shown but cannot be picked.
+function sourceProviderCard(it, n) {
+  const off = it.off ? ' off' : '';
+  const dis = it.off ? ' disabled aria-disabled="true"' : '';
+  const focus = it.focus ? ' focus' : '';
+  return `<button type="button" class="prov-card${off}${focus}" data-x="h${n}"${dis}>`
+    + `<b>${esc(it.label)}${it.tag ? ` <em class="pick-newer">${esc(it.tag)}</em>` : ''}</b>`
+    + (it.sub ? `<span>${esc(it.sub)}</span>` : '')
+    + '</button>';
+}
+
+// Step two, "Choose Download Provider": only the providers of the copy picked above, from
+// the source_options already fetched for it — never fetched again. Pressing a row is the
+// choice, exactly as the hosts step always answered; Back returns to the editions, Cancel
+// starts nothing. Big Picture gets the same rows through its own sheet.
+function DownloadProviderSelector(row) {
+  if (inTV() && window.tvAsk) return tvProviderChoices(row);
+  return new Promise((res) => {
+    let picked = null;
+    const best = row.best || {};
+    const hosts = Array.isArray(best.hosts) ? best.hosts : [];
+    const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
+    const usable = hosts.some((h) => h && h.available !== false);
+    const notes = [];
+    if (size) notes.push(size);
+    if (!hosts.length || !usable) notes.push(t('That game has no download left.'));
+    const groups = sourceProviderRows(row);
+    const heads = { direct: t('Direct HTTP'), torrent: t('Torrent'), debrid: t('Debrid') };
+    // The rows in the order they are drawn, so a card's press answers with its own row.
+    const picks = [];
+    let body = '';
+    let n = 0;
+    for (const key of ['direct', 'torrent', 'debrid']) {
+      const items = groups[key];
+      if (!items.length) continue;
+      body += `<div class="pick-head"><span class="prov-type">${esc(heads[key])}</span></div>`;
+      body += `<div class="prov-grid">${items.map((it) => { const at = n++; picks.push(it.v); return sourceProviderCard(it, at); }).join('')}</div>`;
+    }
+    const foot = '<div class="pick-foot">'
+      + `<button type="button" class="btn" data-x="back">${esc(t('Back'))}</button>`
+      + '<span class="pick-foot-end">'
+      + `<button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button>`
+      + '</span></div>';
+    const box = modal(`<p class="pick-kicker">${esc(t('Choose Download Provider'))}</p><h2>${esc(row.x.name)}</h2>`
+      + (notes.length ? `<p class="pick-sub">${esc(notes.join(' · '))}</p>` : '')
+      + `<div class="pick-groups" role="group" aria-label="${esc(t('Choose Download Provider'))}">${body}</div>` + foot,
+    (x, close) => {
+      const key = x.dataset.x || '';
+      if (key === 'back') { picked = { back: true }; close(); return; }
+      // Pressing a provider row is the choice, exactly as the hosts step always answered.
+      if (!/^h\d+$/.test(key) || x.disabled) return;
+      const v = picks[Number(key.slice(1))];
+      if (v) { picked = v; close(); }
+    }, row.x.name);
+    const panel = $('.modal', box);
+    if (panel) panel.classList.add('pick-wide');
+    // The recommended provider starts focused (not one that changes things for good); with
+    // none to focus, the way back does.
+    const first = box.querySelector('.prov-card.focus:not([disabled])') || box.querySelector('[data-x="back"]');
+    if (first) first.focus();
+    new MutationObserver((m, o) => { if (!box.isConnected) { o.disconnect(); res(picked); } }).observe(document.body, { childList: true });
+  });
+}
+
+// The same step for Big Picture: the copy's provider rows as sheet rows under their type
+// heads, with the same off rows and answers the window's hosts step has always given tvAsk.
+function tvProviderChoices(row) {
+  const best = row.best || {};
+  const hosts = Array.isArray(best.hosts) ? best.hosts : [];
+  const size = best.fileSize || (best.sizeBytes ? fmtB(best.sizeBytes) : '');
+  const usable = hosts.some((h) => h && h.available !== false);
+  const notes = [];
+  if (size) notes.push(size);
+  if (!hosts.length || !usable) notes.push(t('That game has no download left.'));
+  const groups = sourceProviderRows(row);
+  const heads = { direct: t('Direct HTTP'), torrent: t('Torrent'), debrid: t('Debrid') };
+  const buttons = [];
+  for (const key of ['direct', 'torrent', 'debrid']) {
+    const items = groups[key];
+    if (!items.length) continue;
+    buttons.push({ head: heads[key] });
+    for (const it of items) buttons.push({ label: it.label, sub: it.sub, lines: it.sub ? [it.sub] : [], tag: it.tag, off: it.off, v: it.v, focus: it.focus });
+  }
+  const focusHost = hosts.some((h) => h && h.host && h.available !== false);
+  buttons.push({ label: t('Back'), v: { back: true }, icon: 'chevL', focus: !focusHost });
+  buttons.push({ label: t('Cancel'), v: null, icon: 'chevL' });
+  const tvHead = `<h3>${esc(row.x.name)}</h3>${notes.map((x) => `<p class="tv-sreq-p">${esc(x)}</p>`).join('')}`;
+  return window.tvAsk(row.x.name, buttons.map((b) => ({ label: b.label, sub: b.sub, tag: b.tag, icon: b.icon, badge: b.badge, con: b.con, head: b.head, off: b.off })), tvHead)
+    .then((i) => {
+      if (i == null || i < 0) return null;
+      const pickable = buttons.filter((b) => !b.head && !b.off);
+      return pickable[i] ? pickable[i].v : null;
+    });
 }
 
 // A host group's label as the player reads it: the host itself (gofile.io), except a

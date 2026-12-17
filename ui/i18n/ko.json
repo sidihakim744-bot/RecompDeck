@@ -4269,5 +4269,12 @@
  "Try another search or status filter.": "Try another search or status filter.",
  "Your Library": "Your Library",
  "Your Registries": "Your Registries",
- "{n} d ago": "{n} d ago"
+ "{n} d ago": "{n} d ago",
+ "Choose Download Provider": "Choose Download Provider",
+ "Choose Your Source": "Choose Your Source",
+ "Choose the original game edition you want to use with this Recomp.": "Choose the original game edition you want to use with this Recomp.",
+ "Continue without original game": "Continue without original game",
+ "Debrid": "Debrid",
+ "Direct HTTP": "Direct HTTP",
+ "Select Edition": "Select Edition"
 }

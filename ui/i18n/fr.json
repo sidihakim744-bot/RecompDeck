@@ -4282,5 +4282,12 @@
  "Try another search or status filter.": "Essaie une autre recherche ou un autre filtre de statut.",
  "Your Library": "Ta bibliothèque",
  "Your Registries": "Tes registres",
- "{n} d ago": "il y a {n} j"
+ "{n} d ago": "il y a {n} j",
+ "Choose Download Provider": "Choisir le fournisseur de téléchargement",
+ "Choose Your Source": "Choisir ta source",
+ "Choose the original game edition you want to use with this Recomp.": "Choisis l'édition du jeu original que tu veux utiliser avec ce Recomp.",
+ "Continue without original game": "Continuer sans le jeu original",
+ "Debrid": "Debrid",
+ "Direct HTTP": "HTTP direct",
+ "Select Edition": "Choisir cette édition"
 }
