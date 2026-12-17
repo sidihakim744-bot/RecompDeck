@@ -67,9 +67,11 @@ test('a game nobody says where it saves asks the player to pick its folder', () 
   assert.match(account, /case 'saves-place': \{[\s\S]{0,400}invoke\(placeCommand\(S\.saves\[id\]\)/);
 });
 
-test('the Settings section bar sticks at the top of the page', () => {
+test('the Settings sections stay in a vertical sidebar beside the current section', () => {
   const css = read('app.css');
-  assert.match(css, /\.set-nav\{position:sticky;top:10px;/);
+  assert.match(css, /\.set-wrap\{display:grid;grid-template-columns:224px minmax\(0,1fr\)/);
+  assert.match(css, /\.set-nav\{position:sticky;top:calc\(var\(--shell-h\) \+ 12px\);[^}]*flex-direction:column/);
+  assert.match(css, /@media \(max-width:820px\)\{\s*\.set-wrap\{grid-template-columns:64px minmax\(0,1fr\)/);
 });
 
 test('the monitor picker names monitors the same way on the desktop and in Big Picture', () => {

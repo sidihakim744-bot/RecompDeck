@@ -223,7 +223,7 @@
       case 'appearance': {
         const ui = S.settings.ui || {};
         const theme = ui.theme === 'light' ? 'light' : ui.oled ? 'oled' : 'dark';
-        const accent = /^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B';
+        const accent = /^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84F';
         const seg = (act, opts, cur) => `<div class="seg oob-seg" role="radiogroup">${opts.map(([k, n, v]) => `<button type="button" role="radio" aria-checked="${cur === k}" data-o="${act}" data-k="${v !== undefined ? v : k}">${esc(n)}</button>`).join('')}</div>`;
         const langOpts = [['auto', tf('Same as your computer ({lang})', { lang: (typeof LANGS !== 'undefined' && (LANGS.find((x) => x[0] === systemLang()) || ['', 'English (US)']))[1] })]].concat(typeof LANGS !== 'undefined' ? LANGS : []).map(([c, n]) => `<option value="${c}"${(ui.lang || 'auto') === c ? ' selected' : ''}>${esc(n)}</option>`).join('');
         const dlLimits = typeof DL_LIMITS !== 'undefined' && DL_LIMITS.length ? DL_LIMITS : [0, 1, 2, 5, 10, 25, 50];

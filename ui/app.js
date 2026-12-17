@@ -6374,6 +6374,21 @@ function setTabOk(label, q) {
   const needle = String(q || '').trim().toLowerCase();
   return !needle || String(label || '').toLowerCase().includes(needle);
 }
+// The section list keeps its keyboard order in the compact icon rail too. Arrow keys move
+// focus without changing the setting under the pointer; Enter or Space still makes the choice.
+function settingsNavKey(e) {
+  const tab = e.target && e.target.closest ? e.target.closest('.set-tab') : null;
+  if (!tab || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return false;
+  const nav = tab.closest('.set-nav');
+  const tabs = $$('.set-tab', nav).filter((b) => !b.hidden && !b.disabled);
+  const at = tabs.indexOf(tab);
+  if (!tabs.length || at < 0) return false;
+  e.preventDefault();
+  const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
+    : tabs[(at + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  next.focus();
+  return true;
+}
 // Microsoft's Visual C++ runtime, installed by the launcher (its installer's own small window
 // shows the progress, and Windows may ask for permission).
 let vcBusy = false;
@@ -6638,7 +6653,7 @@ function pageSettings() {
           (previewPack ? `<span class="acts"><button type="button" class="btn sm main" data-act="theme-pack-keep">${esc(t('Keep Theme'))}</button><button type="button" class="btn sm" data-act="theme-pack-discard">${esc(t('Discard'))}</button></span>` : `<span class="acts"><button type="button" class="btn sm" data-act="theme-pack-import">${esc(t('Import a Theme Pack…'))}</button>${storedPack ? `<button type="button" class="btn sm" data-act="theme-pack-copy">${esc(t('Copy Pack JSON'))}</button><button type="button" class="btn sm" data-act="theme-pack-remove">${esc(t('Remove'))}</button>` : ''}</span>`) + `<input type="file" id="theme-pack-file" aria-label="${esc(t('Theme pack'))}" accept=".json,application/json" hidden>`)
         // Your own accent and corners, over the theme's.
         + row(t('Accent colour'), t('The one thing to do, links and highlights. It previews as you pick; Save keeps it, Default goes back to the theme\'s own.'),
-          `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84B')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
+          `<span class="acts"><input type="color" class="src-color" id="accent" value="${esc(/^#[0-9a-f]{6}$/i.test(ui.accent || '') ? ui.accent : '#E8B84F')}" aria-label="${esc(t('Accent colour'))}"><button type="button" class="btn sm" data-act="accent-save">${esc(t('Save'))}</button><button type="button" class="btn sm" data-act="accent-reset">${esc(t('Default'))}</button></span>`)
         + row(t('Corner roundness'), t('How round buttons, cards and panels are.'), `<div class="seg" role="radiogroup" aria-label="${esc(t('Corner roundness'))}">${[[4, t('Sharp')], [8, t('Normal')], [12, t('Round')]].map(([r, n]) => `<button type="button" role="radio" aria-checked="${(Number(ui.radius) || 12) === r}" data-act="radius" data-r="${r}">${esc(n)}</button>`).join('')}</div>`)
         + row(t('On game cards'), t('What each card shows besides its cover and name.'),
           `<span class="set-ctl2">${sw('source', cardOpts().source, t('The source badge'), 'card-opt')}${sw('status', cardOpts().status, t('Installed, update and soon badges'), 'card-opt')}</span>`)
@@ -6719,7 +6734,7 @@ function pageSettings() {
           + row(t('First-time setup'), t('Go through first-time setup again. Nothing is deleted.'), `<button type="button" class="btn" data-act="reset" data-k="setup">${esc(t('Run it again'))}</button>`));
   }
   return `<div class="page set-page"><div class="head"><div><h1>${esc(t('Settings'))}</h1></div><label class="smallsearch"><span class="sr">${esc(t('Filter settings'))}</span>${typeof SEARCH === 'string' ? SEARCH.replace('width="20" height="20"', 'width="16" height="16"') : ''}<input id="set-f" type="search" placeholder="${esc(t('Filter settings'))}" value="${esc(S.setQ || '')}" autocomplete="off" spellcheck="false"></label></div>
-    <div class="set-wrap"><nav class="set-nav" aria-label="${esc(t('Settings'))}">${SET_SECTIONS.filter(([k]) => shown(k)).map(([k, n]) => `<button type="button" class="set-tab${k === sec ? ' on' : ''}" data-act="set-tab" data-k="${k}"${k === sec ? ' aria-current="page"' : ''}${typeof setTabOk === 'function' && !setTabOk(t(n), S.setQ) ? ' hidden' : ''}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SET_ICONS[k]}</svg><span>${esc(t(n))}</span></button>`).join('')}</nav>
+    <div class="set-wrap"><nav class="set-nav" aria-label="${esc(t('Settings'))}" aria-orientation="vertical">${SET_SECTIONS.filter(([k]) => shown(k)).map(([k, n]) => `<button type="button" class="set-tab${k === sec ? ' on' : ''}" data-act="set-tab" data-k="${k}" aria-label="${esc(t(n))}" title="${esc(t(n))}"${k === sec ? ' aria-current="page"' : ''}${typeof setTabOk === 'function' && !setTabOk(t(n), S.setQ) ? ' hidden' : ''}><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SET_ICONS[k]}</svg><span>${esc(t(n))}</span></button>`).join('')}</nav>
     <div class="set-body" data-sec="${sec}">${body}</div></div></div>`;
 }
 
@@ -6934,10 +6949,10 @@ const THEME_PACK_VARS = {
 // The dark theme's colours (ui/app.css :root): what a pack leaves out falls back to these, and
 // the contrast check reads the colours a pack will actually show, fallbacks included.
 const THEME_PACK_BASE = {
-  bg: '#12100E', bg2: '#0D0B09', side: '#0D0B09', card: '#1A1712', card2: '#221E18', card3: '#2D2820',
-  ink: '#F3EAD3', muted: '#C9BFA8', dim: '#ABA08E',
-  accent: '#E8B84B', accentHover: '#F2C96B', accInk: '#1B1404',
-  warn: '#F5B83D', bad: '#FF8A7A', ok: '#3EE08F', ai: '#C9B6FF', blue: '#8A6A2F',
+  bg: '#0B0D10', bg2: '#0B0D10', side: '#0B0D10', card: '#12151A', card2: '#191D23', card3: '#20252D',
+  ink: '#F1F2F4', muted: '#929AA5', dim: '#929AA5',
+  accent: '#E8B84F', accentHover: '#F0C76C', accInk: '#171205',
+  warn: '#E8AB46', bad: '#E45D65', ok: '#38B879', ai: '#B8C1CE', blue: '#8A7448',
 };
 // Text pairs are held to 4.5:1, the bar the built-in themes' text already clears (ui/app.css).
 // Dimmer helper colours (dim, and the accent used for links and marks) sit at 3:1, the bar for
@@ -13508,6 +13523,7 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (typeof settingsNavKey === 'function' && settingsNavKey(e)) return;
   // Something over the window (a dialog, the file browser, the setup): keys stay inside it.
   const over = [...document.querySelectorAll('.scrim, .oob')].pop();
   if (over) {
