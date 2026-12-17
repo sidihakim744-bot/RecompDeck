@@ -3966,10 +3966,20 @@ body.light .gp-hero-in .gp-chips .tag{background:rgba(255,255,255,.7)}
    core's error and the replayed one in one place, and asks with the launcher's voice. */
 .bb-row.err{flex-wrap:wrap;cursor:default}
 .bb-row.err:hover{background:none}
-.bb-guide{display:flex;flex-direction:column;gap:8px;flex:1 1 100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--fill)}
+/* min-width:0 so the panel's own long button labels cannot stretch it past its row: a flex
+   item's automatic minimum is its content's, and without this the nowrap labels forced the
+   card wider than the row (or the dialog) that holds it. The padding matches the row it sits
+   in (12px 14px), so the panel keeps even side margins inside both its homes. */
+.bb-guide{display:flex;flex-direction:column;gap:8px;flex:1 1 100%;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--fill)}
 .bb-guide .bb-err{max-width:none;text-align:left}
 .bb-ask{margin:0;font-size:13.5px}
-.bb-acts{display:flex;gap:8px;justify-content:flex-end}
+/* The acts row wraps instead of overflowing: right-aligned while the buttons fit one line,
+   stacked in wrapped lines when they do not. The buttons take the wrapping-button treatment
+   the acts grids already use (white-space:normal, auto height with a min), so a long label
+   breaks inside its own button rather than spilling past the panel's padding — at any width,
+   in any language. */
+.bb-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.bb-guide .btn{min-width:0;max-width:100%;white-space:normal;height:auto;min-height:40px;padding:8px 12px;line-height:1.2;text-align:center}
 .bb-err{color:var(--bad,var(--cyan));font-size:12px;max-width:280px;text-align:right}
 .bb-state{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;padding:34px 20px;color:var(--muted);font-size:14px;text-align:center}
 .set-body .switch{width:60px;height:34px}
