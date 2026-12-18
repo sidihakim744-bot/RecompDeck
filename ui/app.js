@@ -5325,14 +5325,6 @@ document.addEventListener('input', (e) => {
   const o = sliderOf(el), out = el.parentNode.querySelector('output');
   if (o && out) out.textContent = Number(el.value).toFixed(Math.max(stepPlaces(o.slider.step), stepPlaces(o.slider.min)));
 });
-// A pasted list survives a redraw of the section or of the browser dialog: it is kept by the
-// source's link and written back into the box, so a re-render never eats what was typed.
-document.addEventListener('input', (e) => {
-  const ta = e.target.closest && e.target.closest('textarea[data-bb-paste]');
-  if (!ta) return;
-  const store = S.registryPaste || (S.registryPaste = {});
-  store[ta.dataset.bbPaste] = ta.value;
-});
 // Enter in a link field is the Add press that sits beside it: the same gesture the button
 // gives, for the two fields that type a link (a source's and a registry's).
 document.addEventListener('keydown', (e) => {
@@ -11103,8 +11095,9 @@ function discoveryProvenance(e) {
 // it lists, where it was found, and the directory's own statuses exactly as they are
 // listed (never translated here — they are the registry's words). A source already in
 // the player's list reads Added and offers no second Add; one that refused keeps its
-// own guided way in (the same panel the browser dialog gives it): open it, paste the
-// JSON it shows, validate — nothing is saved until the pasted list is valid.
+// own guided way in (the same panel the browser dialog gives it): one press opens the
+// launcher's own browser window, the challenge is solved there, and the source is
+// added on its own — nothing pasted by hand.
 function SourceDiscoveryCard(e, regs) {
   const state = discoveryState(e, regs);
   const facts = [];
@@ -11116,14 +11109,9 @@ function SourceDiscoveryCard(e, regs) {
     : state === 'available' ? `<button type="button" class="btn sm main" data-act="registry-add-source" data-url="${esc(e.url)}"${S.registryAdding ? ' disabled' : ''}>${esc(t('Add'))}</button>` : '';
   const guide = state === 'attention' ? `<div class="bb-guide">`
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
-    + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
-    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
     + `<span class="bb-err" role="alert">${esc(sourceErrorText(e.addError))}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm main" data-act="source-browser-fetch" data-url="${esc(e.url)}">${esc(t('Fetch in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
-    + `<button type="button" class="btn sm" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const off = state === 'disabled' || state === 'unavailable' ? ' off' : '';
   return `<article class="sd-card${off}" data-sd-state="${state}">`
@@ -11237,8 +11225,8 @@ function SourceDiscovery() {
 // One source in the browser, as a full-width row: its name, what it is, the directory's
 // own statuses as listed, and one Add. The row itself is the gesture — clicking it adds
 // the source by the typed link's own road (nothing is added without that click). A refused
-// add turns the row into its own guided panel: why it refused, the way in through the
-// player's browser, and the pasted JSON validated right there, replayable.
+// add turns the row into its own guided panel: why it refused, and the one press that
+// fetches it through the launcher's own browser window, the source added on its own.
 function bucketBrowserRow(e) {
   const chips = (e.status || []).map((s) => `<span class="tag">${esc(s)}</span>`).join('');
   const bits = [e.gamesCount != null ? tf('{n} games', { n: e.gamesCount }) : '', e.description || ''].filter(Boolean).join(' · ');
@@ -11246,14 +11234,9 @@ function bucketBrowserRow(e) {
     : e.addError ? '' : `<span class="btn sm main bb-add">${esc(t('Add'))}</span>`;
   const guide = e.addError ? `<div class="bb-guide">`
     + `<p class="bb-ask">${esc(t('Solve the challenge in your browser.'))}</p>`
-    + `<p class="bb-ask muted">${esc(t('Paste the JSON the page shows, then validate.'))}</p>`
-    + `<textarea class="field bb-paste" data-bb-paste="${esc(e.url)}" rows="3" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}">${esc((S.registryPaste || {})[e.url] || '')}</textarea>`
     + `<span class="bb-err" role="alert">${esc(sourceErrorText(e.addError))}</span>`
     + `<span class="bb-acts">`
     + `<button type="button" class="btn sm main" data-act="source-browser-fetch" data-url="${esc(e.url)}">${esc(t('Fetch in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-open-browser" data-url="${esc(e.url)}">${esc(t('Open in browser'))}</button>`
-    + `<button type="button" class="btn sm" data-act="source-retry" data-url="${esc(e.url)}">${esc(t('Try fetching again'))}</button>`
-    + `<button type="button" class="btn sm" data-act="bb-validate" data-url="${esc(e.url)}">${esc(t('Validate'))}</button>`
     + `</span></div>` : '';
   const dead = e.alreadyAdded || !!e.addError;
   return `<div class="bb-row${e.alreadyAdded ? ' have' : ''}${e.addError ? ' err' : ''}" data-act="${dead ? '' : 'registry-add-source'}" data-url="${esc(e.url)}" role="${dead ? 'note' : 'button'}" tabindex="${dead ? -1 : 0}" aria-label="${esc(e.name || e.url)}">`
@@ -11295,83 +11278,6 @@ function bucketBrowserModal(reg) {
     draw();
   }
   return box;
-}
-
-// Ask the core for a source the launcher could not read before, once more. After the player
-// solved its browser challenge (or the block was only time-based) the same link may answer
-// now. Success adds the source and says so; a refusal keeps the paste path and shows why.
-// The catalogue reload runs after the window has confirmed, so a big list never holds up the
-// word back (the same reason the paste window closes before reloading).
-async function retrySourceFetch(url, say) {
-  try {
-    const r = await invoke('source_add', { url });
-    S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-    toast(t('JSON fetched successfully.'));
-    S.sources = await invoke('source_list'); srcTwinReset();
-    for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
-    // The source answered: it is no longer waiting on the browser window's retry.
-    if (S.browserPending) delete S.browserPending[url];
-    if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
-    if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-    await loadCatalog(true);
-    return true;
-  } catch (err) {
-    if (say) say(sourceErrorText(err && err.message ? err.message : err));
-    return false;
-  }
-}
-// After the player opened a blocked source in their browser to solve its challenge, the
-// launcher asks for that source again when the window comes back: the block may have been
-// time-based, or the source may answer now. A per-source cooldown keeps a still-blocked
-// source from being re-asked on every focus. A cookie-based check still needs the paste.
-const SOURCE_RETRY_COOLDOWN_MS = 8000;
-function browserPendingRetry() {
-  const pending = S.browserPending;
-  if (!pending) return;
-  const now = Date.now();
-  for (const url of Object.keys(pending)) {
-    if (now - (pending[url] || 0) < SOURCE_RETRY_COOLDOWN_MS) continue;
-    pending[url] = now;
-    retrySourceFetch(url).then((ok) => { if (ok) delete pending[url]; });
-  }
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) browserPendingRetry(); });
-window.addEventListener('focus', browserPendingRetry);
-
-// The way in for a source that only answers browsers: the player opens it in their
-// own browser, copies the JSON the page shows, and pastes it here. The core checks
-// it like any list and keeps it as that source's own copy; cancelling saves nothing.
-function pasteSourceModal(url) {
-  modal(`<h3>${esc(t('Add a Source by Hand'))}</h3>
-    <p class="muted">${esc(t('That source only answers browsers. Open it in your browser, copy the JSON it shows, and paste it here.'))}</p>
-    <p class="muted path">${esc(url)}</p>
-    <textarea class="field paste-json" id="paste-json" rows="8" spellcheck="false" aria-label="${esc(t('The JSON the page shows'))}"></textarea>
-    <p class="paste-err" id="paste-err" role="alert"></p>
-    <div class="acts"><button type="button" class="btn" data-x="open">${esc(t('Open in browser'))}</button><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button><button type="button" class="btn main" data-x="yes">${esc(t('Add'))}</button></div>`,
-  async (x, close) => {
-    if (x.dataset.x === 'open') { invoke('open_url', { url }).catch(fail); return; }
-    if (x.dataset.x !== 'yes') return;
-    const ta = document.getElementById('paste-json'), err = document.getElementById('paste-err');
-    const text = ta ? ta.value : '';
-    if (!text.trim()) { if (err) err.textContent = t('Paste the JSON first.'); return; }
-    try {
-      const r = await invoke('source_ingest_json', { url, text });
-      S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-      // The source is in: confirm and close at once. A big list's catalogue reload rebuilds
-      // everything and can take a long time, so it runs on behind the closed window instead
-      // of leaving the window hanging on it with no word back.
-      toast(tf('{n} games added from the source.', { n: r.games }));
-      close();
-      S.sources = await invoke('source_list'); srcTwinReset();
-      // The source reads Added now, wherever it was listed (the browser included).
-      for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
-      if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
-      if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      await loadCatalog(true);
-    } catch (e) {
-      if (err) err.textContent = sourceErrorText(e && e.message ? e.message : e);
-    }
-  }, t('Add a Source by Hand'));
 }
 
 function gameAccountsGroup(group, row) {
@@ -13153,7 +13059,6 @@ async function act(el, e) {
       S.sourceAddError = '';
       toast(tf('{n} games added from the source.', { n: r.games }));
       for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
-      if (S.browserPending) delete S.browserPending[url];
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
       loadCatalog(true).catch(() => { /* the next look shows it */ });
       return;
@@ -13531,35 +13436,19 @@ async function act(el, e) {
     case 'source-browser-fetch': {
       // The assisted way in: RecompDeck opens the source in its OWN browser window, the
       // player solves its challenge there, and that same window sends the list back on its
-      // own (the source-captured listener below runs the usual add). No copy-paste, no bypass.
+      // own (the source-fetched listener below runs the usual add). No copy-paste, no bypass.
+      // A press that cannot open the window says why on the panel's own error line, where
+      // the core's refusals land too.
+      const panel = el.closest ? el.closest('.bb-guide') : null;
+      const errEl = panel ? panel.querySelector('.bb-err') : null;
       try {
         await invoke('source_browser_fetch', { url: el.dataset.url });
         toast(t('Solve the challenge in the window that opened — the source is added on its own.'));
-      } catch (err) { fail(err); }
-      return;
-    }
-    case 'source-open-browser': {
-      const url = el.dataset.url;
-      // Mark this source as "waiting on the browser": when the window comes back, the
-      // launcher asks for it again (see browserPendingRetry), so a challenge the player
-      // solved is picked up without them pressing anything.
-      const pending = S.browserPending || (S.browserPending = {});
-      pending[url] = 0;
-      try { await invoke('open_url', { url }); } catch (err) { fail(err); }
-      return;
-    }
-    case 'source-retry': {
-      // "Try fetching again": ask the core for this source once more. If the browser
-      // challenge was solved (or the block was time-based) it answers now; a refusal shows
-      // its reason inline and the paste path stays open.
-      const url = el.dataset.url;
-      const panel = el.closest ? el.closest('.bb-guide') : null;
-      const errEl = panel ? panel.querySelector('.bb-err') : null;
-      await retrySourceFetch(url, (m) => { if (errEl) errEl.textContent = m; });
-      return;
-    }
-    case 'source-paste-json': {
-      pasteSourceModal(el.dataset.url);
+      } catch (err) {
+        const msg = sourceErrorText(err && err.message ? err.message : err);
+        if (errEl) errEl.textContent = msg;
+        else fail(err);
+      }
       return;
     }
     case 'registry-search-all': {
@@ -13610,45 +13499,9 @@ async function act(el, e) {
         if (have.has(k)) { e.alreadyAdded = true; e.addError = ''; }
         else if (errMsg && k === registryUrlKey(url)) e.addError = errMsg;
       }
-      // The source is in: it is no longer waiting on the browser window's retry.
-      if (!errMsg && S.browserPending) delete S.browserPending[url];
       // The browser dialog reads the same answers; redraw it while it's open.
       if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
       if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-      return;
-    }
-    case 'bb-validate': {
-      // The Validate press in a refused row's panel: the pasted JSON goes to the core on
-      // the typed link's road. The row reads Added on success; a refusal keeps its message
-      // inline, with the paste left as it is so the player can fix it and replay.
-      const url = el.dataset.url;
-      // The pressed button's own panel when it can be reached: the same source can be listed
-      // in the grid and in the browser dialog at once, and a query by link alone would read
-      // whichever comes first in the document, not the one that was filled in.
-      const own = el.closest ? el.closest('.bb-guide') : null;
-      const ta = own ? own.querySelector('.bb-paste') : document.querySelector(`[data-bb-paste="${url}"]`);
-      const panel = own || (ta && ta.closest ? ta.closest('.bb-guide') : null);
-      const errEl = panel ? panel.querySelector('.bb-err') : null;
-      const say = (msg) => { if (errEl) errEl.textContent = msg; };
-      if (!ta || !String(ta.value || '').trim()) { say(t('Paste the JSON first.')); return; }
-      try {
-        const r = await invoke('source_ingest_json', { url, text: ta.value });
-        S.settings.ui = Object.assign({}, S.settings.ui, { sources: r.sources });
-        // The source is in: say so and let the row read Added at once. A big list's catalogue
-        // reload rebuilds everything and can take a long time, so it runs on afterwards
-        // instead of leaving the row (and the window) hanging on it with no word back.
-        toast(t('Source added successfully.'));
-        if (S.registryPaste) delete S.registryPaste[url];
-        for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
-        // The source answered: it is no longer waiting on the browser window's retry.
-        if (S.browserPending) delete S.browserPending[url];
-        if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
-        S.sources = await invoke('source_list'); srcTwinReset();
-        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
-        await loadCatalog(true);
-      } catch (e) {
-        say(sourceErrorText(e && e.message ? e.message : e));
-      }
       return;
     }
     case 'source-refresh': {
@@ -15056,7 +14909,6 @@ async function addSourceByUrl(url, quiet) {
   if (typeof registryBrowseEntries === 'function') {
     for (const e of registryBrowseEntries()) if (registryUrlKey(e.url) === registryUrlKey(url)) { e.alreadyAdded = true; e.addError = ''; }
   }
-  if (S.browserPending) delete S.browserPending[url];
   if (typeof window.bucketBrowserDraw === 'function') window.bucketBrowserDraw();
   if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
   loadCatalog(true).catch(() => { /* the next look shows it */ });

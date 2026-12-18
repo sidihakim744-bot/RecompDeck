@@ -174,7 +174,7 @@ test('the merged search shows provenance and statuses, and a registry that did n
   assert.deepEqual(c.calls, []);
 });
 
-test('a refused source keeps its own guided way in on its card: Open in browser and the pasted JSON', () => {
+test('a refused source keeps its own guided way in on its card: one fetch press and the refusal, nothing to paste', () => {
   const c = context({
     registries: [on],
     registrySearch: {
@@ -188,11 +188,12 @@ test('a refused source keeps its own guided way in on its card: Open in browser 
   const html = c.SourceDiscovery();
   assert.match(html, /data-sd-state="attention"/);
   assert.match(html, /The source answered 403\./);
-  assert.match(html, /data-act="source-open-browser" data-url="https:\/\/example\.com\/blocked\.json">Open in browser</);
-  assert.match(html, /<textarea class="field bb-paste" data-bb-paste="https:\/\/example\.com\/blocked\.json"/);
-  assert.match(html, /data-act="bb-validate" data-url="https:\/\/example\.com\/blocked\.json">Validate</);
-  assert.doesNotMatch(html, /source-open-browser" data-url="https:\/\/example\.com\/plain\.json"/);
-  assert.doesNotMatch(html, /data-bb-paste="https:\/\/example\.com\/plain\.json"/);
+  assert.match(html, /Solve the challenge in your browser\./);
+  assert.match(html, /data-act="source-browser-fetch" data-url="https:\/\/example\.com\/blocked\.json">Fetch in browser<\/button>/);
+  // The one assisted flow only: no paste box, no second way in, nothing to validate by hand.
+  assert.doesNotMatch(html, /bb-paste|data-bb-paste|source-open-browser|source-retry|bb-validate|Paste the JSON the page shows/);
+  // The plain source's card is a plain Add, with no guide of its own.
+  assert.doesNotMatch(html, /data-act="source-browser-fetch" data-url="https:\/\/example\.com\/plain\.json"/);
 });
 
 test('the grid lists nothing before a search asks, and invites one once registries exist', () => {
@@ -311,147 +312,16 @@ test('a browser row shows its facts and one Add; an added one reads Added and do
   assert.doesNotMatch(have, /registry-add-source/);
 });
 
-test("a refused source's browser row becomes its guided panel, error and way in together", () => {
+test("a refused source's browser row becomes its guided panel: the refusal and the one fetch press", () => {
   const c = context({});
   const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], alreadyAdded: false, addError: 'The source answered 403.' });
   assert.match(row, /The source answered 403\./);
   assert.match(row, /Solve the challenge in your browser\./);
-  assert.match(row, /Paste the JSON the page shows, then validate\./);
-  assert.match(row, /<textarea class="field bb-paste" data-bb-paste="https:\/\/example\.com\/blocked\.json"/);
-  assert.match(row, /data-act="source-open-browser" data-url="https:\/\/example\.com\/blocked\.json">Open in browser</);
-  assert.match(row, /data-act="bb-validate" data-url="https:\/\/example\.com\/blocked\.json">Validate</);
-  assert.doesNotMatch(row, /registry-add-source|source-paste-json/);
-});
-
-test('Validate pastes the JSON to the core: the row reads Added, a refusal says so inline', async () => {
-  const c = context({ registries: [on], sources: [], settings: { ui: {} } });
-  vm.runInContext(fn(app, 'act'), c);
-  c.srcTwinReset = () => {};
-  c.loadCatalog = async () => {};
-  const toasts = [];
-  c.toast = (m) => toasts.push(m);
-  let drew = 0;
-  c.window.bucketBrowserDraw = () => { drew++; };
-  const asked = [];
-  c.invoke = async (command, args) => {
-    if (command === 'source_ingest_json') {
-      asked.push(args);
-      if (args.text === 'not json') throw new Error("INGEST|That text isn't a list the launcher can read.");
-      return { sources: [] };
-    }
-    if (command === 'source_list') return [];
-    return null;
-  };
-  const errEl = { textContent: '' };
-  const panel = { querySelector: () => errEl };
-  const box = { value: '', closest: () => panel };
-  c.document = { querySelector: (sel) => (sel.indexOf('blocked.json') >= 0 ? box : null) };
-  // An empty box asks for the paste before the core is bothered.
-  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
-  assert.deepEqual(asked, []);
-  assert.equal(errEl.textContent, 'Paste the JSON first.');
-  // A refusal: the core's own words land inline (its code prefix stripped), nothing added.
-  box.value = 'not json';
-  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0].url, 'https://example.com/blocked.json');
-  assert.equal(asked[0].text, 'not json');
-  assert.match(errEl.textContent, /isn't a list the launcher can read/);
-  // A good paste: the source is in, the success toast shows, and the row reads Added.
-  box.value = '[{ "title": "Sky Racer", "url": "https://example.com/sky.json" }]';
-  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' } });
-  assert.equal(asked.length, 2);
-  assert.deepEqual(toasts, ['Source added successfully.']);
-  assert.equal(drew, 1);
-});
-
-test('Validate reads the pressed panel’s own box, not the first one with the same link', async () => {
-  const c = context({ registries: [on], sources: [], settings: { ui: {} } });
-  vm.runInContext(fn(app, 'act'), c);
-  c.srcTwinReset = () => {};
-  c.loadCatalog = async () => {};
-  c.toast = () => {};
-  c.window.bucketBrowserDraw = () => {};
-  const asked = [];
-  c.invoke = async (command, args) => {
-    if (command === 'source_ingest_json') { asked.push(args); return { sources: ['https://example.com/blocked.json'] }; }
-    if (command === 'source_list') return [];
-    return null;
-  };
-  // Two panels list the same refused source (the grid and the browser dialog): the grid's box
-  // comes first in the document and is empty; the dialog's box is the one that was filled in.
-  const gridBox = { value: '', closest: () => ({ querySelector: () => ({ textContent: '' }) }) };
-  const ownBox = { value: '[{ "title": "Sky Racer", "url": "https://example.com/sky.json" }]' };
-  const ownErr = { textContent: '' };
-  const ownPanel = { querySelector: (sel) => (sel === '.bb-paste' ? ownBox : ownErr) };
-  c.document = { querySelector: () => gridBox };
-  await c.act({ dataset: { act: 'bb-validate', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? ownPanel : null) });
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0].text, ownBox.value);
-  assert.equal(ownErr.textContent, '');
-});
-
-test('a pasted list is written back into its box after a redraw', () => {
-  const c = context({ registryPaste: { 'https://example.com/blocked.json': 'abc123' } });
-  const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' });
-  assert.match(row, /data-bb-paste="https:\/\/example\.com\/blocked\.json"[^>]*>abc123<\/textarea>/);
-});
-
-test('the refused row offers a Try fetching again button beside the way in', () => {
-  const c = context({});
-  const row = c.bucketBrowserRow({ name: 'Blocked Sources', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' });
-  assert.match(row, /data-act="source-retry" data-url="https:\/\/example\.com\/blocked\.json">Try fetching again</);
-});
-
-test('Try fetching again re-asks the core: success adds the source and says so', async () => {
-  const s = { registries: [on], sources: [], settings: { ui: {} }, registryBrowse: { r1: { items: [{ name: 'Blocked', url: 'https://example.com/blocked.json', status: [], addError: 'The source answered 403.' }] } } };
-  const c = context(s);
-  vm.runInContext(fn(app, 'retrySourceFetch'), c);
-  vm.runInContext(fn(app, 'act'), c);
-  c.srcTwinReset = () => {};
-  c.loadCatalog = async () => {};
-  const toasts = [];
-  c.toast = (m) => toasts.push(m);
-  let drew = 0;
-  c.window.bucketBrowserDraw = () => { drew++; };
-  const asked = [];
-  c.invoke = async (command, args) => {
-    if (command === 'source_add') { asked.push(args); return { games: 3, sources: ['https://example.com/blocked.json'] }; }
-    if (command === 'source_list') return [{ url: 'https://example.com/blocked.json' }];
-    return null;
-  };
-  const errEl = { textContent: 'stale' };
-  const panel = { querySelector: (sel) => (sel === '.bb-err' ? errEl : null) };
-  await c.act({ dataset: { act: 'source-retry', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? panel : null) });
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0].url, 'https://example.com/blocked.json');
-  assert.deepEqual(toasts, ['JSON fetched successfully.']);
-  assert.equal(s.registryBrowse.r1.items[0].alreadyAdded, true);
-  assert.equal(s.registryBrowse.r1.items[0].addError, '');
-  assert.equal(drew, 1);
-});
-
-test('Try fetching again shows the core’s reason inline when the source still refuses', async () => {
-  const s = { registries: [on], sources: [], settings: { ui: {} }, registryBrowse: { r1: { items: [{ name: 'Blocked', url: 'https://example.com/blocked.json', status: [], addError: 'x' }] } } };
-  const c = context(s);
-  vm.runInContext(fn(app, 'retrySourceFetch'), c);
-  vm.runInContext(fn(app, 'act'), c);
-  c.srcTwinReset = () => {};
-  c.loadCatalog = async () => {};
-  const toasts = [];
-  c.toast = (m) => toasts.push(m);
-  c.window.bucketBrowserDraw = () => {};
-  c.invoke = async (command) => {
-    if (command === 'source_add') throw new Error("BLOCKED|The source's host only answers browsers.");
-    if (command === 'source_list') return [];
-    return null;
-  };
-  const errEl = { textContent: '' };
-  const panel = { querySelector: (sel) => (sel === '.bb-err' ? errEl : null) };
-  await c.act({ dataset: { act: 'source-retry', url: 'https://example.com/blocked.json' }, closest: (sel) => (sel === '.bb-guide' ? panel : null) });
-  assert.match(errEl.textContent, /only answers browsers/);
-  assert.deepEqual(toasts, []);
-  assert.notEqual(s.registryBrowse.r1.items[0].alreadyAdded, true);
+  assert.match(row, /data-act="source-browser-fetch" data-url="https:\/\/example\.com\/blocked\.json">Fetch in browser<\/button>/);
+  // One button in the panel, and nothing left to paste or validate by hand.
+  assert.equal((row.match(/<button /g) || []).length, 1);
+  assert.doesNotMatch(row, /bb-paste|data-bb-paste|source-open-browser|source-retry|bb-validate|source-paste-json|Paste the JSON the page shows/);
+  assert.doesNotMatch(row, /registry-add-source/);
 });
 
 test("the browser's search filters by name and description, the way search spells things", () => {
@@ -473,44 +343,29 @@ test('two spellings of one source link have one key', () => {
   assert.equal(c.registryUrlKey('not a link'), 'not a link');
 });
 
-test('pasting an empty box says to paste first, and a refused list shows the core’s error in the dialog', async () => {
-  const c = context({});
-  vm.runInContext(fn(app, 'pasteSourceModal'), c);
-  let click, closed = false;
-  c.modal = (html, onClick) => { click = onClick; return {}; };
-  const errEl = { textContent: '' };
-  const box = { value: '   ' };
-  c.document = { getElementById: (id) => (id === 'paste-json' ? box : errEl) };
-  const asked = [];
-  c.invoke = async (command, args) => {
-    asked.push([command, args]);
-    throw new Error("That text isn't a list the launcher can read.");
-  };
-  c.pasteSourceModal('https://example.com/a.json');
-  await click({ dataset: { x: 'yes' } }, () => { closed = true; });
-  assert.equal(errEl.textContent, 'Paste the JSON first.');
-  assert.deepEqual(asked, []);
-  box.value = 'not json';
-  await click({ dataset: { x: 'yes' } }, () => { closed = true; });
-  assert.equal(asked.length, 1);
-  assert.equal(asked[0][0], 'source_ingest_json');
-  assert.equal(asked[0][1].url, 'https://example.com/a.json');
-  assert.equal(asked[0][1].text, 'not json');
-  assert.match(errEl.textContent, /isn't a list the launcher can read/);
-  assert.equal(closed, false);
-});
-
-test('Open in browser opens the source link, and Paste the JSON opens the pasting dialog', async () => {
+test('the fetch press opens the source in the launcher’s own window and says what happens next', async () => {
   const c = context(browsed());
   vm.runInContext(fn(app, 'act'), c);
-  const pasted = [];
-  c.pasteSourceModal = (u) => pasted.push(u);
-  await c.act({ dataset: { act: 'source-open-browser', url: 'https://example.com/a.json' } });
-  await c.act({ dataset: { act: 'source-paste-json', url: 'https://example.com/a.json' } });
+  const toasts = [];
+  c.toast = (m) => toasts.push(m);
+  await c.act({ dataset: { act: 'source-browser-fetch', url: 'https://example.com/a.json' } });
   assert.equal(c.calls.length, 1);
-  assert.equal(c.calls[0][0], 'open_url');
+  assert.equal(c.calls[0][0], 'source_browser_fetch');
   assert.equal(c.calls[0][1].url, 'https://example.com/a.json');
-  assert.deepEqual(pasted, ['https://example.com/a.json']);
+  assert.deepEqual(toasts, ['Solve the challenge in the window that opened — the source is added on its own.']);
+});
+
+test('a fetch press that cannot open the window says why on the panel’s own error line', async () => {
+  const c = context(browsed());
+  vm.runInContext(fn(app, 'act'), c);
+  const toasts = [];
+  c.toast = (m) => toasts.push(m);
+  c.invoke = async () => { throw new Error("BLOCKED|The source's host only answers browsers."); };
+  const errEl = { textContent: 'stale' };
+  const panel = { querySelector: (sel) => (sel === '.bb-err' ? errEl : null) };
+  await c.act({ dataset: { act: 'source-browser-fetch', url: 'https://example.com/a.json' }, closest: () => panel });
+  assert.equal(errEl.textContent, "The source's host only answers browsers.");
+  assert.deepEqual(toasts, []);
 });
 
 function browsed() {
