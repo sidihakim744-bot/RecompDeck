@@ -3171,6 +3171,16 @@ pub(crate) fn note_new_apps(app: &AppHandle, st: &App, cat: &Value) {
                 ingame::notify(app, &format!("{} is out", str_of(a, "name")), "A game you saved can be installed now. It's in your Library.");
             }
         }
+        // Everything else that is new in the catalog: one summary line, so a growing
+        // catalog is not silent for players who follow nothing in particular. Never on
+        // the first sighting, when the whole catalog is new at once.
+        if !first_time {
+            let told: Vec<&str> = news.iter().map(|(_, _, id)| id.as_str()).chain(out_now.iter().map(String::as_str)).collect();
+            let unnamed = new_ids.iter().filter(|id| !told.contains(&id.as_str())).count();
+            if unnamed > 0 {
+                ingame::notify(app, &format!("{} new games in the catalog", unnamed), "Open Discover to see them.");
+            }
+        }
     }
     // New recomps for games in the player's ROM folders: their own switch, off by default.
     if first_time || new_ids.is_empty() || !notify || !notify_owned {
@@ -11959,7 +11969,9 @@ fn checked_tag(g: &Installed, entry: Option<&Value>) -> Option<String> {
 /// The one rule for whether a game has an update, used by the Library's badge, Settings > Check and
 /// the Updates tab alike: the release the store has checked (the list's "tag") when it's newer than
 /// the installed one and has a build for this system (Windows for a game played through Proton).
-/// Without a checked release, the newest one GitHub has. Releases still being checked wait.
+/// When the checked release offers nothing — it is the installed one, an older one, or has no build
+/// here — the newest one GitHub has instead, so a catalog that stopped advancing cannot freeze
+/// update offers. Releases still being checked wait.
 fn offered_update(g: &Installed, entry: Option<&Value>, rels: &[Release]) -> Option<String> {
     if g.pinned {
         return None;
@@ -11972,7 +11984,13 @@ fn offered_update(g: &Installed, entry: Option<&Value>, rels: &[Release]) -> Opt
         if let Some(i) = at(&t) {
             let r = &rels[i];
             let newer = at(&g.tag).map(|j| i < j).unwrap_or_else(|| newer_than_gone(r, g));
-            return (!same_tag(&r.tag_name, &g.tag) && newer && builds(r)).then(|| r.tag_name.clone());
+            if !same_tag(&r.tag_name, &g.tag) && newer && builds(r) {
+                return Some(r.tag_name.clone());
+            }
+            // The checked release offers nothing — it is the installed one, an older
+            // one, or has no build for this PC: fall through to the newest GitHub has,
+            // so a catalog that stopped advancing (its checked tag frozen at whatever
+            // it last resolved to) cannot freeze update offers with it.
         }
     }
     let r = catalog::update_for(rels, &g.tag, builds)?;
@@ -16213,9 +16231,13 @@ mod tests {
         let g = Installed { id: "g".into(), tag: "v1".into(), ..Default::default() };
         // The checked release, not the newest one on GitHub.
         assert_eq!(offered_update(&g, Some(&entry), &rels).as_deref(), Some("v2"));
-        // Already on it: nothing, even though GitHub has v3.
+        // Already on the checked one: the checked release offers nothing more, so the
+        // newest GitHub has is offered instead — a catalog that stopped advancing
+        // must not freeze update offers with it. (This used to assert None: exactly
+        // the freeze that was reported — installed == checked, and the newer
+        // releases on GitHub never surfaced.)
         let on2 = Installed { tag: "v2".into(), ..g.clone() };
-        assert_eq!(offered_update(&on2, Some(&entry), &rels), None);
+        assert_eq!(offered_update(&on2, Some(&entry), &rels).as_deref(), Some("v3"));
         // Played through Proton (Linux): the Windows build counts.
         let proton = Installed { proton: true, ..g.clone() };
         let _win_only = vec![rel("v2", &["game-windows-x64.zip"]), rel("v1", &["game-windows-x64.zip"])];
@@ -16225,6 +16247,14 @@ mod tests {
         // A release with no build for this system isn't offered (on Linux the Windows-only one).
         #[cfg(target_os = "linux")]
         assert_eq!(offered_update(&g, Some(&entry), &_win_only), None);
+        // The checked release itself has no build here (v3 is Windows-only): the newest
+        // release that builds on this system is offered instead of nothing.
+        #[cfg(target_os = "linux")]
+        {
+            let entry3 = serde_json::json!({ "id": "g", "tag": "v3" });
+            let mixed = vec![rel("v3", &["game-windows-x64.zip"]), rel("v2", &all), rel("v1", &all)];
+            assert_eq!(offered_update(&g, Some(&entry3), &mixed).as_deref(), Some("v2"));
+        }
         // Picked by the player: never.
         let pinned = Installed { pinned: true, ..g.clone() };
         assert_eq!(offered_update(&pinned, Some(&entry), &rels), None);
