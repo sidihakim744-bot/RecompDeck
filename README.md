@@ -9,12 +9,25 @@ and the launcher sets it up. It ships no game file and no download source of its
 Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI assistance
 (OpenCode).
 
+## Screenshots
+
+| The Catalog — every recomp, filterable by platform, console, genre, tag and source | Coming soon — follow recomps in preparation and get told when they land |
+| --- | --- |
+| ![Catalog](docs/screenshots/catalog.png) | ![Coming soon](docs/screenshots/coming-soon.png) |
+
+| Downloads — verified installs, history and one-press update checks | Settings — language, catalog refresh on demand, Proton and more |
+| --- | --- |
+| ![Downloads](docs/screenshots/downloads.png) | ![Settings](docs/screenshots/settings.png) |
+
 ## What it does
 
 - **Catalog and one-click install:** recomps from the project's own catalog
   ([RecompDeck-Catalog](https://github.com/sidihakim744-bot/RecompDeck-Catalog), refreshed
-  automatically), installed and updated straight from the developer's own GitHub release, each
-  download checked against GitHub's checksum.
+  automatically — and on demand any time from **Settings → General → Catalog → Refresh
+  now**), installed and updated straight from the developer's own GitHub release, each
+  download checked against GitHub's checksum. When the catalog grows, one line announces
+  the new games; a recomp whose checked release offers nothing new is still offered the
+  newest release on GitHub, so a stale catalog tag never freezes your update offers.
 - **First-run wizard:** seven short screens set up language, welcome, game folders, library,
   appearance and preferences, and the download sources already on your PC. Ascendara's saved
   lists are offered for import; Hydra is detected too, but its lists live in its own database
@@ -35,15 +48,39 @@ Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI a
   compatible original game is in your sources, or a muted **Unavailable** chip when it isn't, so
   you know before you open the page.
 - **Library:** every game in one place, with its setup, saves, mods, screenshots and play time.
+- **Coming soon:** recomps still in preparation, in one list — save one and the launcher
+  tells you the day it lands, and you can ask for a recomp that is missing.
+- **Source kinds:** every download source carries a kind — Repack, Pre-installed, Scene
+  Release, DRM-Free, ROM / Emulation, Mods & Updates, Catalog Only or Mixed. When a list
+  plainly declares its kind, the launcher picks it up when the source is added or refreshed;
+  set or clear it any time from the source's ⋯ menu (**Classify as…**). The kind shows as a
+  chip on the source card and a badge on its games' covers. A repack or pre-installed copy
+  that arrives with its own configuration is ready to play right after installation — no
+  setup question asked.
 - **Proton on Linux:** a Windows-only recomp can run on Linux through Proton.
 - **Big Picture and Android:** a controller-first TV layout, and a companion Android app
   ([RecompDeck Mobile](https://github.com/sidihakim744-bot/RecompDeck-Mobile)); see
   [docs/BUILDING.md](docs/BUILDING.md) for the Android build and its current status.
 
+## Quick start
+
+1. Install RecompDeck (from the releases page, or build it below) and launch it — the
+   first-run wizard sets up language, your game folders and appearance in a few screens,
+   and everything can be changed later in Settings.
+2. Open the **Catalog** and press **Download** on a recomp. Each download is checked
+   against the developer's GitHub checksum.
+3. If the recomp needs your own copy of the original game, add download sources (below)
+   so its copies join the Catalog — the **Available** badge tells you before you open
+   the page whether a compatible copy is in your sources.
+4. Pick a copy and a host, and the launcher downloads, unpacks, sets up and files the
+   game in your Library. Updates are checked automatically at launch and every
+   30 minutes — or press **Check for updates** in Downloads any time.
+
 ## Adding your own sources
 
 A source is a JSON list of games and their download links. You supply the list and every link
-in it; RecompDeck only reads it. There are four ways to add one:
+in it; RecompDeck only reads it. There are four ways to add one — plus a fifth press when a
+host only answers browsers:
 
 1. **By link.** In **Settings → Download sources**, paste the link under **Add a source** and
    press **Add**. The list is fetched straight away — a confirmation tells you how many games
@@ -58,6 +95,18 @@ in it; RecompDeck only reads it. There are four ways to add one:
    Hydra list by its link (way 1) or file (way 2) instead.
 4. **From a browser link.** A `recompdeck://source?url=…` link opens a confirmation showing
    the host and the full address. Nothing is fetched until you confirm.
+5. **Fetch in browser — when the host only answers browsers.** Some sources sit behind a
+   browser challenge (for example Cloudflare) that the launcher cannot pass on its own.
+   When adding one is refused, its card offers one press: **Fetch in browser**. RecompDeck
+   opens the source in its own built-in browser window; solve the challenge there like on
+   any website, and the window sends the list back on its own — the source is added as soon
+   as the challenge clears, and the window closes by itself. Nothing is copied by hand and
+   nothing is bypassed: the browser that solves the challenge is the one that retrieves
+   the list. (On Android, the same button opens your system browser instead, and the list
+   is pasted back in — see the mobile app's own guide.)
+
+Every source also carries a kind (see **Source kinds** above): detected from what the list
+declares when it is added or refreshed, correctable any time from the source's ⋯ menu.
 
 The list format is the same shape Hydra's own source files use, so a Hydra-style list you
 already have works by link or by file, and Ascendara lists saved on this PC import at first
