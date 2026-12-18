@@ -1799,5 +1799,15 @@
  "Search the Catalog for “{q}”": "Rechercher dans le catalogue « {q} »",
  "Big Picture Mode": "Mode Big Picture",
  "Add a Source": "Ajouter une source",
- "Discover Catalogs": "Découvrir des catalogues"
+ "Discover Catalogs": "Découvrir des catalogues",
+ "Repack": "Repack",
+ "Pre-installed": "Pre-installed",
+ "Scene Release": "Scene Release",
+ "DRM-Free": "DRM-Free",
+ "ROM / Emulation": "ROM / Emulation",
+ "Mods & Updates": "Mods & Updates",
+ "Catalog Only": "Catalog Only",
+ "Mixed": "Mixed",
+ "Classify as…": "Classify as…",
+ "Ready to play.": "Ready to play."
 }

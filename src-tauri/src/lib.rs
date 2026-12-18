@@ -6975,27 +6975,30 @@ fn set_mine_fields(entry: &mut Value, i: &serde_json::Map<String, Value>) {
     }
 }
 
+/// One source's row for the window: what's known of it from disk, its kind (the effective
+/// one) and where that kind comes from (`sources::source_kind`/`kind_source`).
+/// `source_list` and `source_meta_set`'s answer both return these rows, so the window reads
+/// one shape either way.
+fn source_row(dir: &Path, ui: &Value, u: &str) -> Value {
+    let on = sources::on_disk(dir, u);
+    json!({
+        "url": u,
+        "label": sources::display_name(ui, u),
+        "site": sources::label(u),
+        "color": sources::display_color(ui, u),
+        "enabled": sources::is_enabled(ui, u),
+        "games": on.as_ref().map(|(d, _)| sources::parse(u, d).len()).unwrap_or(0),
+        "age": on.map(|(_, a)| a),
+        "kind": sources::source_kind(ui, u),
+        "kindSource": sources::kind_source(ui, u),
+    })
+}
+
 /// The download sources the player added, with what's known of each (read from disk, no network).
 #[tauri::command]
 fn source_list(st: State<'_, App>) -> Value {
     let ui = st.lib.lock().unwrap().settings.ui.clone();
-    Value::Array(
-        sources::ordered(&ui)
-            .iter()
-            .map(|u| {
-                let on = sources::on_disk(&st.dir, u);
-                json!({
-                    "url": u,
-                    "label": sources::display_name(&ui, u),
-                    "site": sources::label(u),
-                    "color": sources::display_color(&ui, u),
-                    "enabled": sources::is_enabled(&ui, u),
-                    "games": on.as_ref().map(|(d, _)| sources::parse(u, d).len()).unwrap_or(0),
-                    "age": on.map(|(_, a)| a),
-                })
-            })
-            .collect(),
-    )
+    Value::Array(sources::ordered(&ui).iter().map(|u| source_row(&st.dir, &ui, u)).collect())
 }
 
 /// The player's own name, colour, display and place for one source (each field optional:
@@ -7016,11 +7019,27 @@ fn source_meta_set(st: State<'_, App>, url: String, patch: Value) -> Res<Vec<Val
                 "name" => v.as_str().is_some_and(|s| s.chars().count() <= 40),
                 "enabled" => v.is_boolean(),
                 "order" => v.is_u64(),
+                // A kind is one of the eight kinds the launcher knows (SOURCE_KINDS); null or
+                // "" clears the player's choice, and the source falls back to whatever its
+                // list declares (kindAuto).
+                "kind" => match v {
+                    Value::Null => true,
+                    Value::String(s) => s.is_empty() || sources::kind_known(s),
+                    _ => false,
+                },
                 _ => false,
             };
-            if ok {
-                meta[k] = v.clone();
+            if !ok {
+                continue;
             }
+            if k == "kind" && (v.is_null() || v.as_str() == Some("")) {
+                // Clearing: the manual key goes away, the source falls back to its kindAuto.
+                if let Some(obj) = meta.as_object_mut() {
+                    obj.remove("kind");
+                }
+                continue;
+            }
+            meta[k] = v.clone();
         }
     }
     ui["sources_meta"] = match ui.get("sources_meta") {
@@ -7034,21 +7053,7 @@ fn source_meta_set(st: State<'_, App>, url: String, patch: Value) -> Res<Vec<Val
     l.settings.ui = ui;
     l.save(&st.dir).map_err(Error::Io)?;
     let ui = l.settings.ui.clone();
-    Ok(sources::ordered(&ui)
-        .iter()
-        .map(|u| {
-            let on = sources::on_disk(&st.dir, u);
-            json!({
-                "url": u,
-                "label": sources::display_name(&ui, u),
-                "site": sources::label(u),
-                "color": sources::display_color(&ui, u),
-                "enabled": sources::is_enabled(&ui, u),
-                "games": on.as_ref().map(|(d, _)| sources::parse(u, d).len()).unwrap_or(0),
-                "age": on.map(|(_, a)| a),
-            })
-        })
-        .collect())
+    Ok(sources::ordered(&ui).iter().map(|u| source_row(&st.dir, &ui, u)).collect())
 }
 
 /// One source's games, for its browser: name, download options, and the sites each is on.
@@ -7159,6 +7164,48 @@ fn set_source_urls(st: &App, change: impl FnOnce(&mut Vec<String>)) -> Res<()> {
     l.save(&st.dir).map_err(Error::Io)
 }
 
+/// Record what one fetched list declares about its kind (`sources::detect_kind`), in the
+/// source's meta: only when the player has set no manual kind (theirs always wins, and
+/// `source_meta_set` keeps it), and only when the detected kind differs from what's
+/// already there, so a list that declares the same thing again writes nothing. The caller
+/// saves; this only changes settings in place. True when it wrote.
+fn set_detected_kind(l: &mut Library, url: &str, data: &Value) -> bool {
+    let Some(kind) = sources::detect_kind(data, url) else { return false };
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    let m = sources::meta(&ui, url);
+    // A manual kind is the player's decision: detection never writes over it.
+    if m.get("kind").and_then(Value::as_str).is_some_and(sources::kind_known) {
+        return false;
+    }
+    // The same declaration is already kept: nothing to write.
+    if m.get("kindAuto").and_then(Value::as_str) == Some(kind.as_str()) {
+        return false;
+    }
+    let mut entry = m;
+    entry["kindAuto"] = json!(kind);
+    let mut all = ui.get("sources_meta").and_then(Value::as_object).cloned().unwrap_or_default();
+    all.insert(url.to_string(), entry);
+    ui["sources_meta"] = Value::Object(all);
+    l.settings.ui = ui;
+    true
+}
+
+/// List one source (the way `set_source_urls` adds it) and record what its fetched list
+/// declares about its kind, in one settings write: the source and its detected kind are
+/// saved together, so neither can go missing while the other is kept.
+fn set_source_url_and_kind(st: &App, url: &str, data: &Value) -> Res<()> {
+    let mut l = st.lib.lock().unwrap();
+    let mut ui = if l.settings.ui.is_object() { l.settings.ui.clone() } else { json!({}) };
+    let mut list = sources::urls(&ui);
+    if !list.iter().any(|s| s == url) {
+        list.push(url.to_string());
+    }
+    ui["sources"] = json!(list);
+    l.settings.ui = ui;
+    set_detected_kind(&mut l, url, data);
+    l.save(&st.dir).map_err(Error::Io)
+}
+
 /// Add a source list by its URL: fetched now, so its games are there at once.
 #[tauri::command(async)]
 async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
@@ -7172,7 +7219,8 @@ async fn source_add(st: State<'_, App>, url: String) -> Res<Value> {
     if games == 0 {
         return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
     }
-    set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
+    // One settings write: the listing, and what the fetched list declares about its kind.
+    set_source_url_and_kind(&st, &url, &data)?;
     let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
     // The list comes back so the window's copy stays in step (it saves the whole settings next).
     Ok(json!({"games": games, "sources": list}))
@@ -7206,6 +7254,11 @@ fn ingest_source(app: &App, url: &str, text: &str) -> Result<Value, Error> {
     sources::mark_user_provided(&mut ui, &url);
     sources::ensure_listed(&mut ui, &url);
     l.settings.ui = ui;
+    // What the pasted list declares about its kind, in the same settings write below:
+    // detection reads the list's own JSON, which is parsed again here because
+    // `ingest_json` saved it and counted its games without handing it back.
+    let data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    set_detected_kind(&mut l, &url, &data);
     l.save(&app.dir).map_err(Error::Io)?;
     let list = sources::urls(&l.settings.ui);
     Ok(json!({"games": games, "sources": list}))
@@ -7237,7 +7290,8 @@ async fn source_add_file(st: State<'_, App>, path: String) -> Res<Value> {
     if games == 0 {
         return Err(Error::Msg(sources::SOURCE_NO_GAMES.into()));
     }
-    set_source_urls(&st, |l| if !l.contains(&url) { l.push(url.clone()) })?;
+    // One settings write: the listing, and what the file declares about its kind.
+    set_source_url_and_kind(&st, &url, &data)?;
     let list = sources::urls(&st.lib.lock().unwrap().settings.ui);
     Ok(json!({"games": games, "sources": list}))
 }
@@ -7270,15 +7324,34 @@ async fn source_refresh(st: State<'_, App>, url: Option<String>) -> Res<Value> {
         None => sources::urls(&ui),
     };
     let mut out = vec![];
+    // What each fetched list answered with, for the kind detection below: a refresh reads
+    // the lists again, so a source that started (or stopped) declaring its kind is told.
+    let mut fetched: Vec<(String, Value)> = vec![];
     for u in list {
         let r = sources::fetch(&st.http, &st.dir, &ui, &u, true).await;
         // Each source's own answer is told apart: a failure says why, so one unreachable
         // source no longer hides behind a bare `ok: false`.
         let (ok, games, error) = match r {
-            Ok(d) => (true, sources::parse(&u, &d).len(), serde_json::Value::Null),
+            Ok(d) => {
+                let games = sources::parse(&u, &d).len();
+                fetched.push((u.clone(), d));
+                (true, games, serde_json::Value::Null)
+            }
             Err(e) => (false, 0, json!(e.to_string())),
         };
         out.push(json!({"url": u, "ok": ok, "games": games, "error": error}));
+    }
+    // Every declaration the refresh read goes in one settings write (a manual kind is
+    // kept: see `set_detected_kind`).
+    if !fetched.is_empty() {
+        let mut l = st.lib.lock().unwrap();
+        let mut changed = false;
+        for (u, d) in &fetched {
+            changed |= set_detected_kind(&mut l, u, d);
+        }
+        if changed {
+            l.save(&st.dir).map_err(Error::Io)?;
+        }
     }
     Ok(Value::Array(out))
 }
@@ -7777,6 +7850,33 @@ fn source_copy_json(st: &App, ui: &Value, g: &Installed, level: &str) -> Value {
         }
     });
     json!({"id": g.id, "name": g.name, "level": level, "source": source})
+}
+
+/// Whether an installed source game is a whole copy ready to be set up from: its folder
+/// holds a manifest `profile::release_profile` can read (the copy's own recomplauncher.json,
+/// the same file Easy Setup reads through Origin::Folder), and the source it came from is
+/// one whose games arrive whole — a repack or a pre-installed. The owning source is
+/// resolved the way the install flow resolves a source game, by its id (`sources::find`):
+/// a source game's id is a hash of its source's address and name (`sources::game_id`), so
+/// the address is read from the source that still lists the game. False when the game
+/// isn't installed, its source no longer lists it, or its kind is anything else:
+/// readiness is never guessed.
+#[tauri::command]
+fn source_copy_ready(st: State<'_, App>, id: String) -> Res<bool> {
+    Ok(source_copy_ready_for(&st, &id))
+}
+
+fn source_copy_ready_for(st: &App, id: &str) -> bool {
+    let (g, ui) = {
+        let l = st.lib.lock().unwrap();
+        let Some(g) = l.installed.get(id) else { return false };
+        (g.clone(), l.settings.ui.clone())
+    };
+    if profile::release_profile(&g.path).is_none() {
+        return false;
+    }
+    let Some(owner) = sources::find(&st.dir, &ui, &g.id) else { return false };
+    matches!(sources::source_kind(&ui, &owner.source_url).as_deref(), Some("repack") | Some("preinstalled"))
 }
 
 /// What verifying an installed source copy found (`verify_source_copy`): whether all its
@@ -11721,7 +11821,7 @@ fn merged_sources(st: &App, data: &mut Value) {
         return;
     }
     let Some(apps) = data.get_mut("apps").and_then(Value::as_array_mut) else { return };
-    add_source_games(apps, &games);
+    add_source_games(apps, &games, &ui);
 }
 
 /// The source games that aren't in the list yet, added in their order: a game the list (or an
@@ -11729,11 +11829,11 @@ fn merged_sources(st: &App, data: &mut Value) {
 /// a set built once: looking each source game up in the whole list made this as slow as the
 /// list is long, times the source games - with tens of thousands of them, the ask for the
 /// list never came back at all.
-fn add_source_games(apps: &mut Vec<Value>, games: &[sources::Game]) {
+fn add_source_games(apps: &mut Vec<Value>, games: &[sources::Game], ui: &Value) {
     let mut seen: HashSet<String> = apps.iter().map(|x| str_of(x, "id").to_string()).collect();
     for g in games {
         if seen.insert(g.id.clone()) {
-            apps.push(sources::entry(g));
+            apps.push(sources::entry(g, ui));
         }
     }
 }
@@ -15160,7 +15260,7 @@ pub fn run() {
             android_cloud_saves,
             android_log,
             add_github,
-            source_list, source_add, source_ingest_json, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
+            source_list, source_add, source_ingest_json, source_add_file, source_probe, source_remove, source_refresh, source_options, install_source, source_candidates, source_twins, source_match, source_copy_for, source_copy_ready, verify_source_copy, source_setup, debrid_state, debrid_set, debrid_device_start, debrid_device_poll,
             source_meta_set, source_games, source_check, source_export, source_import, registry_list, registry_add, registry_remove, registry_set_enabled, registry_browse, registry_search_all,
             sourcefetch::source_browser_fetch, sourcefetch::source_browser_cancel,
             github_lookup,
@@ -17903,10 +18003,66 @@ mod tests {
     fn source_games_join_the_list_once_each_in_order() {
         let game = |id: &str| sources::Game { id: id.into(), name: id.into(), source: "S".into(), color: String::new(), source_url: "u".into(), downloads: vec![] };
         let mut apps = vec![json!({ "id": "a" }), json!({ "name": "No Id" })];
-        add_source_games(&mut apps, &[game("a"), game("b"), game("b"), game("c")]);
+        add_source_games(&mut apps, &[game("a"), game("b"), game("b"), game("c")], &json!({}));
         let ids: Vec<&str> = apps.iter().map(|x| str_of(x, "id")).collect();
         assert_eq!(ids, ["a", "", "b", "c"]);
         assert_eq!(apps.len(), 4);
+    }
+
+    #[test]
+    fn a_detected_kind_is_kept_only_while_no_manual_kind_stands() {
+        let mut l = Library::default();
+        let url = "https://example.com/list.json";
+        let repack = json!({"type": "repack"});
+        // The first detection writes what the list declares...
+        assert!(set_detected_kind(&mut l, url, &repack));
+        assert_eq!(l.settings.ui["sources_meta"][url]["kindAuto"], json!("repack"));
+        // ...the same declaration again writes nothing, so a refresh doesn't churn settings.
+        assert!(!set_detected_kind(&mut l, url, &repack));
+        // A manual kind is the player's decision: detection never writes over it.
+        l.settings.ui["sources_meta"][url]["kind"] = json!("mods");
+        assert!(!set_detected_kind(&mut l, url, &repack));
+        // With the manual kind cleared, a new declaration replaces the detected one.
+        l.settings.ui["sources_meta"][url].as_object_mut().unwrap().remove("kind");
+        assert!(set_detected_kind(&mut l, url, &json!({"type": "scene"})));
+        assert_eq!(l.settings.ui["sources_meta"][url]["kindAuto"], json!("scene"));
+    }
+
+    #[test]
+    fn source_copy_ready_is_true_only_for_a_whole_copy_from_a_repack_source() {
+        let d = std::env::temp_dir().join(format!("rl-copy-ready-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let url = "https://example.com/list.json";
+        // A source list holding one game, and the id that game installs under.
+        let list = json!([{"name": "Whole Game", "downloads": [{"title": "Whole Game (v1)", "uris": ["https://pixeldrain.com/u/abc"]}]}]);
+        sources::save(&d, url, &list).unwrap();
+        let game = sources::parse(url, &list).remove(0);
+        let mut lib = Library::default();
+        lib.settings.ui = json!({"sources": [url], "sources_meta": {url: {"kindAuto": "repack"}}});
+        let folder = d.join("game");
+        std::fs::create_dir_all(&folder).unwrap();
+        // The copy's own manifest: the file Easy Setup reads from the folder.
+        std::fs::write(folder.join("recomplauncher.json"), "{\"format\":1}").unwrap();
+        lib.installed.insert(game.id.clone(), Installed { id: game.id.clone(), name: game.name.clone(), path: folder.clone(), ..Default::default() });
+        // A second copy whose source no longer lists it: the id alone can't name the source.
+        let orphan = d.join("orphan");
+        std::fs::create_dir_all(&orphan).unwrap();
+        std::fs::write(orphan.join("recomplauncher.json"), "{\"format\":1}").unwrap();
+        lib.installed.insert("src-orphan".into(), Installed { id: "src-orphan".into(), name: "Gone Game".into(), path: orphan, ..Default::default() });
+        let st = app_in(&d, lib);
+        assert!(source_copy_ready_for(&st, &game.id));
+        // A source whose kind is anything else is not a whole-copy source...
+        st.lib.lock().unwrap().settings.ui["sources_meta"][url]["kindAuto"] = json!("catalog");
+        assert!(!source_copy_ready_for(&st, &game.id));
+        // ...and neither is a folder without a readable manifest.
+        st.lib.lock().unwrap().settings.ui["sources_meta"][url]["kindAuto"] = json!("repack");
+        std::fs::remove_file(folder.join("recomplauncher.json")).unwrap();
+        assert!(!source_copy_ready_for(&st, &game.id));
+        // Nor a copy whose owning source can't be resolved, nor a game that isn't installed.
+        assert!(!source_copy_ready_for(&st, "src-orphan"));
+        assert!(!source_copy_ready_for(&st, "src-not-installed"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

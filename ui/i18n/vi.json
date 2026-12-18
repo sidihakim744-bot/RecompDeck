@@ -4401,5 +4401,15 @@
  "Try fetching again": "Try fetching again",
  "Fetch in browser": "Fetch in browser",
  "Solve the challenge in the window that opened — the source is added on its own.": "Solve the challenge in the window that opened — the source is added on its own.",
- "The source could not be read.": "The source could not be read."
+ "The source could not be read.": "The source could not be read.",
+ "Repack": "Repack",
+ "Pre-installed": "Pre-installed",
+ "Scene Release": "Scene Release",
+ "DRM-Free": "DRM-Free",
+ "ROM / Emulation": "ROM / Emulation",
+ "Mods & Updates": "Mods & Updates",
+ "Catalog Only": "Catalog Only",
+ "Mixed": "Mixed",
+ "Classify as…": "Classify as…",
+ "Ready to play.": "Ready to play."
 }

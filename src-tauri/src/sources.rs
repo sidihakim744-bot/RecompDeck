@@ -154,6 +154,32 @@ pub fn is_enabled(ui: &Value, url: &str) -> bool {
     meta(ui, url).get("enabled").and_then(Value::as_bool).unwrap_or(true)
 }
 
+/// The kind a source effectively has: the kind the player chose (`kind`, one of
+/// `SOURCE_KINDS`), else the kind its own list declares (`kindAuto`, written by
+/// `set_detected_kind` in lib.rs), else none. A stored value that isn't one of the eight
+/// kinds reads as none, so settings can never carry a kind the window doesn't know.
+pub fn source_kind(ui: &Value, url: &str) -> Option<String> {
+    let m = meta(ui, url);
+    let manual = m.get("kind").and_then(Value::as_str).filter(|k| kind_known(k));
+    if let Some(k) = manual {
+        return Some(k.to_string());
+    }
+    m.get("kindAuto").and_then(Value::as_str).filter(|k| kind_known(k)).map(|k| k.to_string())
+}
+
+/// Where a source's effective kind comes from: "manual" when the player chose it, "auto"
+/// when the source's own list declares it, null when neither says (see `source_kind`).
+pub fn kind_source(ui: &Value, url: &str) -> Option<&'static str> {
+    let m = meta(ui, url);
+    if m.get("kind").and_then(Value::as_str).is_some_and(|k| kind_known(k)) {
+        return Some("manual");
+    }
+    if m.get("kindAuto").and_then(Value::as_str).is_some_and(|k| kind_known(k)) {
+        return Some("auto");
+    }
+    None
+}
+
 /// Whether the player pasted this source's list themselves (opened the address in their
 /// browser, copied the JSON it showed, and pasted it in: `source_ingest_json`). Such a
 /// list is the player's own copy: it is served from disk and never fetched again on its
@@ -598,6 +624,81 @@ pub fn parse(url: &str, data: &Value) -> Vec<Game> {
     out
 }
 
+/// The kinds a source can have, as the eight stable ids the window labels them (see
+/// docs/DOWNLOAD-SOURCES.md): what a source's games are, so the launcher, the window and
+/// the player mean the same thing by a kind. Closed set: a new kind is a product decision.
+pub const SOURCE_KINDS: [&str; 8] = ["repack", "preinstalled", "scene", "drm-free", "rom", "mods", "catalog", "mixed"];
+
+/// Whether a string is one of the eight kinds.
+pub fn kind_known(kind: &str) -> bool {
+    SOURCE_KINDS.contains(&kind)
+}
+
+/// The words a source list may declare a kind with, folded (see `fold_kind_word`), and
+/// the kind each names. Closed vocabulary on purpose: the launcher never invents a kind a
+/// list didn't declare, so anything outside these words stays unclassified.
+const KIND_WORDS: [(&str, &str); 21] = [
+    ("repack", "repack"),
+    ("preinstall", "preinstalled"),
+    ("preinstalled", "preinstalled"),
+    ("scene", "scene"),
+    ("drmfree", "drm-free"),
+    ("nodrm", "drm-free"),
+    ("rom", "rom"),
+    ("roms", "rom"),
+    ("emulation", "rom"),
+    ("emulators", "rom"),
+    ("mod", "mods"),
+    ("mods", "mods"),
+    ("update", "mods"),
+    ("updates", "mods"),
+    ("dlc", "mods"),
+    ("dlcs", "mods"),
+    ("catalog", "catalog"),
+    ("metadata", "catalog"),
+    ("info", "catalog"),
+    ("infoonly", "catalog"),
+    ("mixed", "mixed"),
+];
+
+/// A declared kind word folded for comparing: case, dashes, spaces and underscores away,
+/// so "DRM-Free", "drm free" and "drmfree" are one word.
+fn fold_kind_word(s: &str) -> String {
+    s.chars().filter(|c| !matches!(c, '-' | '_' | ' ')).collect::<String>().to_lowercase()
+}
+
+/// The kind a declared word names, or none: outside the `KIND_WORDS` vocabulary nothing
+/// names a kind, and an unknown word is left to the player rather than guessed at.
+fn kind_word_to_kind(word: &str) -> Option<&'static str> {
+    let folded = fold_kind_word(word);
+    KIND_WORDS.iter().find(|(w, _)| *w == folded).map(|(_, kind)| *kind)
+}
+
+/// What one source list declares about itself, read from the list's own JSON: the
+/// top-level fields a list may carry a kind in (`type`, `kind`, `category`, `format`,
+/// `contentType`, the first one that declares wins), then plainly-named booleans
+/// (`"repack": true`). Only explicit declarations map — the `KIND_WORDS` vocabulary,
+/// case/dash/space-insensitive — and everything else is None: an unclassified source is
+/// classified by the player, never guessed at. The address stays in the call shape shared
+/// with `parse`, but a kind is read from the list itself, never from where it lives.
+pub fn detect_kind(data: &Value, url: &str) -> Option<String> {
+    let _ = url;
+    let obj = data.as_object()?;
+    for field in ["type", "kind", "category", "format", "contentType"] {
+        let Some(kind) = obj.get(field).and_then(Value::as_str).and_then(kind_word_to_kind) else { continue };
+        return Some(kind.to_string());
+    }
+    for (key, value) in obj {
+        if value.as_bool() != Some(true) {
+            continue;
+        }
+        if let Some(kind) = kind_word_to_kind(key) {
+            return Some(kind.to_string());
+        }
+    }
+    None
+}
+
 /// A game's name folded to its words: the same game in two sources has the same key ("The
 /// Witcher 3: Wild Hunt" and "the witcher 3 wild hunt" too), and nothing else is compared
 /// for finding the other copies of a download.
@@ -869,8 +970,10 @@ pub fn find(base: &Path, ui: &Value, id: &str) -> Option<Game> {
 }
 
 /// The catalogue entry of a source game: what the game list shows. Its download options
-/// stay in the source list, read again when it's installed (source_options).
-pub fn entry(g: &Game) -> Value {
+/// stay in the source list, read again when it's installed (source_options). `ui` is the
+/// player's settings: a source's kind is what the player and its list made of it, not
+/// something the list's games carry.
+pub fn entry(g: &Game, ui: &Value) -> Value {
     json!({
         "id": g.id,
         "name": g.name,
@@ -884,6 +987,7 @@ pub fn entry(g: &Game) -> Value {
         "source": g.source,
         "source_color": g.color,
         "needsDebrid": game_needs_debrid(g),
+        "source_kind": source_kind(ui, &g.source_url),
     })
 }
 
@@ -3299,7 +3403,9 @@ mod tests {
     #[test]
     fn a_settings_save_keeps_the_sources_the_core_saved() {
         let url = "https://example.com/a.json";
-        let saved = json!({"sources": [url], "sources_meta": {url: {"name": "Mine", "userProvided": true}}});
+        // The kinds go with the rest of the meta: the whole blob is copied, so a window
+        // saving settings never erases what the player (or detection) made of a source.
+        let saved = json!({"sources": [url], "sources_meta": {url: {"name": "Mine", "userProvided": true, "kind": "mods", "kindAuto": "repack"}}});
         let mut ui = json!({"sources": [], "sources_meta": {}, "other": 1});
         keep_sources_in(&mut ui, &saved);
         assert_eq!(ui["sources"], saved["sources"]);
@@ -4750,14 +4856,98 @@ mod tests {
         };
         let magnet = dl("m", "", "", &["magnet:?xt=urn:btih:da39a3ee5e6b4b0d3255bfef95601890afd80709"]);
         // A magnet-only game no longer says needsDebrid: the launcher downloads it itself.
-        assert_eq!(entry(&game(vec![magnet.clone()]))["needsDebrid"], json!(false));
+        let none = json!({});
+        assert_eq!(entry(&game(vec![magnet.clone()]), &none)["needsDebrid"], json!(false));
         let mega = dl("mega", "", "", &["https://mega.nz/file/a"]);
-        assert_eq!(entry(&game(vec![mega]))["needsDebrid"], json!(true));
+        assert_eq!(entry(&game(vec![mega]), &none)["needsDebrid"], json!(true));
         let native = dl("n", "", "", &["https://pixeldrain.com/u/abc"]);
-        assert_eq!(entry(&game(vec![magnet, native]))["needsDebrid"], json!(false));
+        assert_eq!(entry(&game(vec![magnet, native]), &none)["needsDebrid"], json!(false));
         let mixed = dl("x", "", "", &["https://mega.nz/file/a", "https://pixeldrain.com/u/abc"]);
-        assert_eq!(entry(&game(vec![mixed]))["needsDebrid"], json!(false));
-        assert_eq!(entry(&game(vec![]))["needsDebrid"], json!(false));
+        assert_eq!(entry(&game(vec![mixed]), &none)["needsDebrid"], json!(false));
+        assert_eq!(entry(&game(vec![]), &none)["needsDebrid"], json!(false));
+    }
+
+    #[test]
+    fn an_entry_carries_its_source_kind() {
+        let url = "https://example.com/list.json";
+        let game = Game { id: "src-x".into(), name: "Some Game".into(), source: "Example".into(), color: String::new(), source_url: url.into(), downloads: vec![] };
+        let ui = json!({"sources_meta": {url: {"kindAuto": "repack"}}});
+        assert_eq!(entry(&game, &ui)["source_kind"], json!("repack"));
+        // A source with no kind at all: unclassified, null.
+        assert_eq!(entry(&game, &json!({}))["source_kind"], json!(null));
+    }
+
+    #[test]
+    fn detect_kind_maps_the_words_a_list_declares() {
+        let url = "https://example.com/list.json";
+        // One declaration in any of the five fields names one kind, however it's spelled.
+        assert_eq!(detect_kind(&json!({"type": "repack"}), url).as_deref(), Some("repack"));
+        assert_eq!(detect_kind(&json!({"kind": "Pre-Installed"}), url).as_deref(), Some("preinstalled"));
+        assert_eq!(detect_kind(&json!({"category": "scene"}), url).as_deref(), Some("scene"));
+        assert_eq!(detect_kind(&json!({"format": "DRM Free"}), url).as_deref(), Some("drm-free"));
+        assert_eq!(detect_kind(&json!({"contentType": "ROMs"}), url).as_deref(), Some("rom"));
+        assert_eq!(detect_kind(&json!({"type": "mods"}), url).as_deref(), Some("mods"));
+        assert_eq!(detect_kind(&json!({"type": "info-only"}), url).as_deref(), Some("catalog"));
+        assert_eq!(detect_kind(&json!({"type": "Mixed"}), url).as_deref(), Some("mixed"));
+    }
+
+    #[test]
+    fn detect_kind_leaves_an_unknown_or_absent_declaration_unclassified() {
+        let url = "https://example.com/list.json";
+        // Outside the vocabulary a word names no kind: guessing is the player's job.
+        assert_eq!(detect_kind(&json!({"type": "whatever"}), url), None);
+        assert_eq!(detect_kind(&json!({"type": "scene release"}), url), None);
+        // A name that sounds like a kind is not a declaration: only the five fields say.
+        assert_eq!(detect_kind(&json!({"name": "Repack Game", "downloads": []}), url), None);
+        // No declaration at all.
+        assert_eq!(detect_kind(&list(), url), None);
+        assert_eq!(detect_kind(&json!({}), url), None);
+        // A declaration that isn't a string says nothing.
+        assert_eq!(detect_kind(&json!({"type": 42}), url), None);
+    }
+
+    #[test]
+    fn detect_kind_reads_a_plainly_named_boolean_flag() {
+        let url = "https://example.com/list.json";
+        assert_eq!(detect_kind(&json!({"repack": true}), url).as_deref(), Some("repack"));
+        assert_eq!(detect_kind(&json!({"preinstalled": true}), url).as_deref(), Some("preinstalled"));
+        assert_eq!(detect_kind(&json!({"DRM-Free": true}), url).as_deref(), Some("drm-free"));
+        // A flag set to false declares nothing, and an unknown flag says nothing.
+        assert_eq!(detect_kind(&json!({"repack": false}), url), None);
+        assert_eq!(detect_kind(&json!({"something": true}), url), None);
+        // A declared field still comes first over a flag.
+        assert_eq!(detect_kind(&json!({"type": "scene", "repack": true}), url).as_deref(), Some("scene"));
+    }
+
+    #[test]
+    fn a_manual_kind_wins_over_the_detected_one() {
+        let url = "https://example.com/list.json";
+        let ui = json!({"sources_meta": {url: {"kind": "mods", "kindAuto": "repack"}}});
+        assert_eq!(source_kind(&ui, url).as_deref(), Some("mods"));
+        assert_eq!(kind_source(&ui, url), Some("manual"));
+    }
+
+    #[test]
+    fn clearing_the_manual_kind_falls_back_to_the_detected_one() {
+        let url = "https://example.com/list.json";
+        let mut ui = json!({"sources_meta": {url: {"kind": "mods", "kindAuto": "repack"}}});
+        // Clearing in source_meta_set removes the manual key, so the detected kind shows.
+        ui["sources_meta"][url].as_object_mut().unwrap().remove("kind");
+        assert_eq!(source_kind(&ui, url).as_deref(), Some("repack"));
+        assert_eq!(kind_source(&ui, url), Some("auto"));
+        // Nothing declared either: the source has no kind.
+        ui["sources_meta"][url].as_object_mut().unwrap().remove("kindAuto");
+        assert_eq!(source_kind(&ui, url), None);
+        assert_eq!(kind_source(&ui, url), None);
+    }
+
+    #[test]
+    fn a_kind_the_launcher_doesnt_know_reads_as_none() {
+        let url = "https://example.com/list.json";
+        // Settings from a newer version, or hand-edited: an unknown kind is not shown.
+        let ui = json!({"sources_meta": {url: {"kind": "something-new", "kindAuto": "also-new"}}});
+        assert_eq!(source_kind(&ui, url), None);
+        assert_eq!(kind_source(&ui, url), None);
     }
 
     #[test]

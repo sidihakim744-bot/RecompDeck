@@ -4579,5 +4579,15 @@
   "{n} sources saved to {path}.": "{n} sources enregistrées dans {path}.",
   "{n} unlocks are saved on this PC and waiting to reach your profile.": "{n} déblocages sont enregistrés sur ce PC et attendent d'atteindre votre profil.",
   "{n} unlocks are saved on this PC, but the website doesn't know this game yet, so they aren't on your profile.": "{n} déblocages sont enregistrés sur ce PC, mais le site ne connaît pas encore ce jeu, ils ne sont donc pas sur votre profil.",
-  "{ready} of {total} ready": "{ready} sur {total} prêts"
+  "{ready} of {total} ready": "{ready} sur {total} prêts",
+ "Repack": "Repack",
+ "Pre-installed": "Pré-installé",
+ "Scene Release": "Release Scene",
+ "DRM-Free": "Sans DRM",
+ "ROM / Emulation": "ROM / Émulation",
+ "Mods & Updates": "Mods & Mises à jour",
+ "Catalog Only": "Catalogue uniquement",
+ "Mixed": "Mixte",
+ "Classify as…": "Classer comme…",
+ "Ready to play.": "Prêt à jouer."
 }

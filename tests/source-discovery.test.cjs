@@ -381,3 +381,217 @@ function browsed() {
     },
   };
 }
+
+// ---------- source kinds: the card chip, the classify menu, the ready-install skip ----------
+// The source card and its menu, drawn from the real file like the discovery cards above. The
+// constants menuRows leans on are stubbed; everything else is the real code.
+function sourceCtx(s) {
+  const calls = [];
+  const c = vm.createContext({
+    S: s || {},
+    t: (x) => x,
+    tf: (x, values) => x.replace(/\{(\w+)\}/g, (_, k) => values[k]),
+    esc: (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])),
+    invoke: async (command, args) => { calls.push([command, args]); return null; },
+    setSection: () => {},
+    MI: {}, M_CHEV: '', CHECK: '✓', MORE: '⋮',
+    document: { getElementById: () => null },
+    window: {},
+  });
+  c.calls = calls;
+  vm.runInContext(konst('SOURCE_KINDS'), c);
+  vm.runInContext(['sourceKindLabel', 'sourceKindItems', 'sourceDotColor', 'sourceAge', 'sourceSyncing', 'sourceErrorText', 'SourceStatusIndicator', 'SourceCard', 'sourceMenu', 'menuRows'].map((name) => fn(app, name)).join('\n'), c);
+  return c;
+}
+
+const srcManual = { id: 's1', label: 'Kind Source', url: 'https://example.com/kind.json', enabled: true, games: 4, age: 120, kind: 'repack', kindSource: 'manual' };
+const srcAuto = { id: 's2', label: 'Guessed Source', url: 'https://example.com/guess.json', enabled: true, games: 2, age: 120, kind: 'preinstalled', kindSource: 'auto' };
+const srcPlain = { id: 's3', label: 'Plain Source', url: 'https://example.com/plain.json', enabled: true, games: 1, age: 120 };
+
+test('a source card wears its kind as a chip beside its name, the core\'s guess or the player\'s word alike', () => {
+  const c = sourceCtx({ sources: [srcManual, srcAuto] });
+  const manual = c.SourceCard(srcManual);
+  assert.match(manual, /<h4>Kind Source<\/h4><span class="tag kind">Repack<\/span>/);
+  const guessed = c.SourceCard(srcAuto);
+  assert.match(guessed, /<span class="tag kind">Pre-installed<\/span>/);
+});
+
+test('a source with no kind (or one the UI does not know) wears no chip', () => {
+  const c = sourceCtx({ sources: [srcPlain] });
+  assert.doesNotMatch(c.SourceCard(srcPlain), /tag kind/);
+  assert.doesNotMatch(c.SourceCard(Object.assign({}, srcPlain, { kind: 'something-new' })), /tag kind/);
+});
+
+test('the classify group lists the eight kinds and Automatic, each a press on its own source', () => {
+  const c = sourceCtx({});
+  const items = c.sourceKindItems(srcManual);
+  assert.equal(items.length, 9);
+  // The items come out of the vm realm, so the comparison normalizes them (the downloads-page way).
+  assert.deepEqual(JSON.parse(JSON.stringify(items.map((i) => i.kind))), ['repack', 'preinstalled', 'scene', 'drm-free', 'rom', 'mods', 'catalog', 'mixed', '']);
+  for (const i of items) { assert.equal(i.act, 'source-kind'); assert.equal(i.url, srcManual.url); }
+  assert.equal(items[0].label, 'Repack');
+  assert.equal(items[7].label, 'Mixed');
+  assert.equal(items[8].label, 'Automatic');
+  // The tick marks the source's current word: its manual kind here, not Automatic.
+  assert.equal(items[0].check, true);
+  assert.equal(items[8].check, false);
+});
+
+test('a source the core classified itself ticks Automatic, and no kind', () => {
+  const c = sourceCtx({});
+  const items = c.sourceKindItems(srcAuto);
+  assert.equal(items[1].check, false);
+  assert.equal(items[8].check, true);
+  const plain = c.sourceKindItems(srcPlain);
+  assert.equal(plain[8].check, true);
+});
+
+test('the source menu offers the classify group with its nine children', () => {
+  const c = sourceCtx({ sources: [srcManual] });
+  c.menu = (el, items) => { c.menuItems = items; };
+  c.sourceMenu({ dataset: { url: srcManual.url } });
+  const classify = c.menuItems.find((i) => i !== '-' && i.label === 'Classify as…');
+  assert.ok(classify, 'the menu has the classify row');
+  assert.equal(classify.sub.length, 9);
+  assert.equal(classify.sub[0].act, 'source-kind');
+  assert.equal(classify.sub[8].kind, '');
+});
+
+test('menu rows carry each kind child its data-kind, Automatic its own empty one', () => {
+  const c = sourceCtx({});
+  const html = c.menuRows(c.sourceKindItems(srcManual));
+  assert.match(html, /data-act="source-kind" data-id="" data-url="https:\/\/example\.com\/kind\.json" data-kind="repack"/);
+  assert.match(html, /data-act="source-kind" data-id="" data-url="https:\/\/example\.com\/kind\.json" data-kind=""/);
+  // A row without a kind carries no data-kind, so no other menu changes.
+  assert.doesNotMatch(c.menuRows([{ label: 'Sync Games', act: 'source-refresh', url: 'https://example.com/kind.json' }]), /data-kind/);
+});
+
+test('picking a kind writes the source\'s word, redraws the section and reloads the catalog on behind it', async () => {
+  const s = { sources: [srcManual], view: 'settings', setTab: 'sources' };
+  const c = sourceCtx(s);
+  const rows = [Object.assign({}, srcManual, { kind: 'scene', kindSource: 'manual' })];
+  c.invoke = async (command, args) => { c.calls.push([command, args]); return command === 'source_meta_set' ? rows : null; };
+  let twinResets = 0;
+  c.srcTwinReset = () => { twinResets++; };
+  const sections = [];
+  c.setSection = (k, fade) => { sections.push([k, fade]); };
+  // A catalog reload that never lands: act() must still finish, so the reload runs on behind it.
+  c.loadCatalog = () => new Promise(() => {});
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'source-kind', url: srcManual.url, kind: 'scene' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(c.calls)), [['source_meta_set', { url: srcManual.url, patch: { kind: 'scene' } }]]);
+  assert.equal(s.sources, rows);
+  assert.equal(twinResets, 1);
+  assert.deepEqual(sections, [['sources', false]]);
+});
+
+test('Automatic clears the manual kind', async () => {
+  const s = { sources: [srcManual], view: 'settings', setTab: 'sources' };
+  const c = sourceCtx(s);
+  const rows = [Object.assign({}, srcManual, { kind: 'preinstalled', kindSource: 'auto' })];
+  c.invoke = async (command, args) => { c.calls.push([command, args]); return command === 'source_meta_set' ? rows : null; };
+  c.srcTwinReset = () => {};
+  c.loadCatalog = () => new Promise(() => {});
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'source-kind', url: srcManual.url, kind: '' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(c.calls)), [['source_meta_set', { url: srcManual.url, patch: { kind: null } }]]);
+  assert.equal(s.sources, rows);
+});
+
+test('a refused classification says why and changes nothing', async () => {
+  const s = { sources: [srcManual], view: 'settings', setTab: 'sources' };
+  const c = sourceCtx(s);
+  c.invoke = async () => { throw new Error('The source list could not be written.'); };
+  const failures = [];
+  c.fail = (e) => failures.push(e);
+  const sections = [];
+  c.setSection = (k, fade) => { sections.push([k, fade]); };
+  let catalogs = 0;
+  c.loadCatalog = async () => { catalogs++; };
+  vm.runInContext(fn(app, 'act'), c);
+  await c.act({ dataset: { act: 'source-kind', url: srcManual.url, kind: 'scene' } });
+  assert.equal(failures.length, 1);
+  assert.equal(s.sources[0].kind, 'repack');
+  assert.deepEqual(sections, []);
+  assert.equal(catalogs, 0);
+});
+
+// The finished-download decision, with the parts around it stubbed plain (the twins-badges way).
+function installCtx() {
+  const c = vm.createContext({
+    S: { library: {}, jobs: {}, owned: {}, settings: { ui: {} } },
+    t: (x) => x,
+    tf: (x, values) => x.replace(/\{(\w+)\}/g, (_, k) => values[k]),
+    esc: (v) => String(v == null ? '' : v),
+    invoke: async () => null,
+    status: () => 'get', savedSoon: () => false, soonNoteText: () => 'Soon note', isSaved: () => false,
+    cardOpts: () => ({}), needsSetup: () => false, setupDone: () => false, easyTag: () => false,
+    verGroup: () => null, favMark: () => '', coverLabel: () => '', coverLabelPush: () => '',
+    pic: () => '', thumbOf: (v) => v, tileThumb: () => 160, media: (v) => v, pct: () => 50,
+    WRENCH: '[wrench]', DISC_S: '[disc]', LAYERS: '[layers]', SAVE_ICON: () => '',
+    tn: (n, one, many) => (n === 1 ? one : many), fmtNum: String,
+  });
+  vm.runInContext([konst('SOURCE_KINDS'), fn(app, 'sourceKindLabel'), fn(app, 'sourceInstallDone')].join('\n'), c);
+  return c;
+}
+
+test('a package that arrived ready skips the setup ask and says it is ready to play', async () => {
+  const c = installCtx();
+  const asked = [];
+  c.matchSource = async (id, name) => { asked.push([id, name]); };
+  const toasts = [];
+  c.invoke = async (command, args) => { c.calls = c.calls || []; c.calls.push([command, args]); return command === 'source_copy_ready' ? true : null; };
+  await c.sourceInstallDone('g1', 'Some Game', (m) => toasts.push(m));
+  assert.deepEqual(JSON.parse(JSON.stringify(c.calls)), [['source_copy_ready', { id: 'g1' }]]);
+  assert.deepEqual(toasts, ['Ready to play.']);
+  assert.deepEqual(asked, []);
+});
+
+test('a package that is not ready goes on to the matching ask, with no toast of its own', async () => {
+  const c = installCtx();
+  const asked = [];
+  c.matchSource = async (id, name) => { asked.push([id, name]); };
+  const toasts = [];
+  c.invoke = async () => false;
+  await c.sourceInstallDone('g1', 'Some Game', (m) => toasts.push(m));
+  assert.deepEqual(asked, [['g1', 'Some Game']]);
+  assert.deepEqual(toasts, []);
+});
+
+test('trouble asking falls back to the matching ask, as before', async () => {
+  const c = installCtx();
+  const asked = [];
+  c.matchSource = async (id, name) => { asked.push([id, name]); };
+  const toasts = [];
+  c.invoke = async () => { throw new Error('The core could not be asked.'); };
+  await c.sourceInstallDone('g1', 'Some Game', (m) => toasts.push(m));
+  assert.deepEqual(asked, [['g1', 'Some Game']]);
+  assert.deepEqual(toasts, []);
+});
+
+test('the finished-download decision sends source games through the ready check', () => {
+  const doneHandler = app.slice(app.indexOf('onInstall(({ payload: p })'), app.indexOf("T.event.listen('game'"));
+  assert.match(doneHandler, /if \(byId\(id\) && byId\(id\)\.source\) return sourceInstallDone\(id, name, doneToast\);/);
+});
+
+test('a cover shows its source\'s kind as a badge, and the source-badge switch leaves it', () => {
+  const draw = (a, opts) => {
+    const c = installCtx();
+    // The real cardOpts() defaults (source and status badges on), so a bare draw shows both.
+    c.cardOpts = () => opts || { source: true, status: true };
+    vm.runInContext(fn(app, 'poster'), c);
+    return c.poster(a, false, 0, false, 0, 0, '');
+  };
+  const game = { id: 'g1', name: 'Hell Gate', source: 'Some Source', source_kind: 'repack' };
+  const both = draw(game);
+  assert.match(both, /badge tl src">Some Source</);
+  assert.match(both, /badge tl kind">Repack</);
+  // The kind badge is information, not the source's identity: the switch hides the name only.
+  const nameless = draw(game, { source: false });
+  assert.doesNotMatch(nameless, /badge tl src/);
+  assert.match(nameless, /badge tl kind">Repack</);
+  // No kind from the core: no badge, and the poster is untouched.
+  const plain = draw({ id: 'g2', name: 'Plain Game', source: 'Some Source' });
+  assert.match(plain, /badge tl src">Some Source</);
+  assert.doesNotMatch(plain, /badge tl kind/);
+});

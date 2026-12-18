@@ -1528,8 +1528,14 @@ function poster(a, mine, inst, wide, w, rank, move, showStatus) {
           : !S.library[a.id] && isSaved(a.id) && !mine ? `<span class="badge tl lib">${esc(t('In Library'))}</span>`
             : own ? `<span class="badge tl">${esc(t('You have it'))}</span>` : '';
   // A game from a download source wears its source's name, so it's clear where it came from.
+  // The kind says what the package is (a repack, a pre-installed set…): information of its own,
+  // not the source's identity, so the source-badge switch doesn't hide it. Under the source
+  // badge when both are there (see the .badge.tl.kind rules); guarded like the other helpers
+  // here, since tests load poster() on its own.
+  const kindLabel = typeof sourceKindLabel === 'function' ? sourceKindLabel(a.source_kind) : '';
   const lb = (S.library[a.id] && S.library[a.id].local ? `<span class="badge tl dev">${esc(S.library[a.id].tag === 'own' ? t('Added by You') : t('Local build'))}</span>` : '')
-    + (a.source && co.source ? `<span class="badge tl src"${/^#[0-9a-f]{6}$/i.test(a.source_color || '') ? ` style="color:${esc(a.source_color)};border-color:${esc(a.source_color)}66"` : ''}>${esc(a.source)}</span>` : '');
+    + (a.source && co.source ? `<span class="badge tl src"${/^#[0-9a-f]{6}$/i.test(a.source_color || '') ? ` style="color:${esc(a.source_color)};border-color:${esc(a.source_color)}66"` : ''}>${esc(a.source)}</span>` : '')
+    + (kindLabel ? `<span class="badge tl kind">${esc(kindLabel)}</span>` : '');
   // Your status for it, only where the caller asks (the Library's tiles): a quiet badge in the
   // corner the local-build badge uses, so it never shows over Discover's covers.
   const ustatV = showStatus && !rank && !lb && typeof gameStatusOf === 'function' ? gameStatusOf(a.id) : 'none';
@@ -6569,13 +6575,33 @@ function sourceDotColor(source) {
   if (/^#[0-9a-f]{6}$/i.test((source && source.color) || '')) return source.color;
   return ((S.settings || {}).ui || {}).accent || '#E8B84F';
 }
+// The eight kinds a source can have, as the core names them. The labels go through t() one by
+// one, so every one of them is picked up for translation.
+const SOURCE_KINDS = ['repack', 'preinstalled', 'scene', 'drm-free', 'rom', 'mods', 'catalog', 'mixed'];
+function sourceKindLabel(kind) {
+  switch (kind) {
+    case 'repack': return t('Repack');
+    case 'preinstalled': return t('Pre-installed');
+    case 'scene': return t('Scene Release');
+    case 'drm-free': return t('DRM-Free');
+    case 'rom': return t('ROM / Emulation');
+    case 'mods': return t('Mods & Updates');
+    case 'catalog': return t('Catalog Only');
+    case 'mixed': return t('Mixed');
+    default: return '';
+  }
+}
 function SourceCard(source) {
   const name = source.label || source.site || source.url;
   const color = sourceDotColor(source);
   const error = (S.sourceErrors || {})[source.url] || '';
   const ok = source.enabled ? `<span class="src-ok" aria-label="${esc(t('Active'))}" title="${esc(t('Active'))}">✓</span>` : '';
+  // What the source is (a repack, a pre-installed set…): a quiet chip beside its name, the
+  // core's guess or the player's word alike (the menu's classify group says which).
+  const kindLabel = sourceKindLabel(source.kind);
+  const kind = kindLabel ? `<span class="tag kind">${esc(kindLabel)}</span>` : '';
   const more = typeof MORE === 'string' ? MORE : '<span aria-hidden="true">⋮</span>';
-  return `<article class="source-card${source.enabled ? '' : ' off'}${error ? ' has-error' : ''}" data-key="${esc(source.url)}" data-source-url="${esc(source.url)}"><div class="source-identity"><span class="src-dot" style="background:${esc(color)}" aria-hidden="true"></span><div class="source-name"><div class="source-title"><h4>${esc(name)}</h4>${ok}</div><span>${esc(source.site || source.url)}</span></div></div>`
+  return `<article class="source-card${source.enabled ? '' : ' off'}${error ? ' has-error' : ''}" data-key="${esc(source.url)}" data-source-url="${esc(source.url)}"><div class="source-identity"><span class="src-dot" style="background:${esc(color)}" aria-hidden="true"></span><div class="source-name"><div class="source-title"><h4>${esc(name)}</h4>${kind}${ok}</div><span>${esc(source.site || source.url)}</span></div></div>`
     + `<div class="source-fact"><span>${esc(t('Games'))}</span><b>${esc(Number(source.games) || 0)}</b></div>`
     + `<div class="source-fact"><span>${esc(t('Last Synchronization'))}</span><b>${esc(sourceAge(source.age))}</b></div>`
     + `<div class="source-state">${SourceStatusIndicator(source)}</div>`
@@ -6636,13 +6662,24 @@ function sourceEditModal(url) {
     if (await saveSourceMeta(url, nameEl ? nameEl.value.trim() : '', colorEl ? colorEl.value : '')) close();
   }, tf('Edit {name}', { name }));
 }
+// The "Classify as…" group: the eight kinds, then Automatic (the core's own guess again, which
+// clears the player's word). The tick marks the source's current one: its manual kind, or
+// Automatic when the classification is the core's.
+function sourceKindItems(source) {
+  const manual = source && source.kindSource === 'manual' ? source.kind : '';
+  const items = SOURCE_KINDS.map((k) => ({ label: sourceKindLabel(k), act: 'source-kind', kind: k, url: source.url, check: manual === k }));
+  items.push({ label: t('Automatic'), act: 'source-kind', kind: '', url: source.url, check: !manual });
+  return items;
+}
 function sourceMenu(el) {
   const url = el.dataset.url;
   const index = (S.sources || []).findIndex((s) => s.url === url);
   if (index < 0) return;
+  const source = S.sources[index];
   const items = [
     { label: t('Sync Games'), icon: 'refresh', act: 'source-refresh', url },
     { label: t('Edit Name & Colour'), icon: 'look', act: 'source-edit', url },
+    { label: t('Classify as…'), icon: 'flag', sub: sourceKindItems(source) },
     '-',
   ];
   if (index > 0) items.push({ label: t('Move up'), icon: 'move', act: 'source-up', url });
@@ -8744,7 +8781,9 @@ function menuRows(items) {
     const named = i.dot ? ` aria-label="${esc(i.label + ' · ' + i.dot)}"` : '';
     // `raw`: a file name or path, shown as it is (Title Case leaves it alone).
     const raw = i.raw ? ' data-raw' : '';
-    return `<button type="button" role="menuitem" class="${i.cls || ''}" data-act="${i.act}" data-id="${esc(i.id || '')}"${i.k ? ` data-k="${esc(i.k)}"` : ''}${i.url ? ` data-url="${esc(i.url)}"` : ''}${named}${raw}>${icon}${esc(i.label)}${i.check ? `<span class="ck">${CHECK}</span>` : ''}${dot}</button>`;
+    // `kind`: the source's kind in the classify group (empty for Automatic, which clears it).
+    const kind = i.kind != null ? ` data-kind="${esc(i.kind)}"` : '';
+    return `<button type="button" role="menuitem" class="${i.cls || ''}" data-act="${i.act}" data-id="${esc(i.id || '')}"${i.k ? ` data-k="${esc(i.k)}"` : ''}${i.url ? ` data-url="${esc(i.url)}"` : ''}${kind}${named}${raw}>${icon}${esc(i.label)}${i.check ? `<span class="ck">${CHECK}</span>` : ''}${dot}</button>`;
   }).join('');
 }
 function menu(at, items) {
@@ -9489,6 +9528,14 @@ async function packInstalled(id, name, games, open) {
   // Its own named inputs say whether it's set up; the install's one copy may be another game's.
   const ready = su && (su.inputs?.length ? su.inputs_ready : su.copy);
   if (su && su.needs && !ready) setupModal(from);
+}
+// A game from a download source, once it's in. A package that arrived ready (its folder has its
+// own manifest, and its kind needs no setup) is ready to play: the setup ask is skipped. Any
+// trouble asking falls back to the ask below, as before.
+async function sourceInstallDone(id, name, doneToast) {
+  const ready = await invoke('source_copy_ready', { id }).catch(() => false);
+  if (ready) { doneToast(t('Ready to play.')); return; }
+  return matchSource(id, name);
 }
 // A game from a download source, once it's in: which installed recomp its files fit is checked
 // against each manifest (a verified dump first). A verified hit is set up directly; a name
@@ -13098,6 +13145,19 @@ async function act(el, e) {
       } catch (err) { fail(err); }
       return;
     }
+    // Its kind among the eight: the player's word (manual), or null to go back to the core's
+    // own guess (Automatic). The card redraws at once; the catalog reloads on behind it.
+    case 'source-kind': {
+      const url = el.dataset.url;
+      const kind = el.dataset.kind || '';
+      try {
+        S.sources = await invoke('source_meta_set', { url, patch: { kind: kind || null } });
+        srcTwinReset();
+        if (S.view === 'settings' && S.setTab === 'sources') setSection('sources', false);
+        loadCatalog(true).catch(() => { /* the next look shows it */ });
+      } catch (err) { fail(err); }
+      return;
+    }
     // Its place in the list: every source's order is written down at once, so a swap is one step.
     case 'source-up':
     case 'source-down': {
@@ -14649,9 +14709,10 @@ onInstall(({ payload: p }) => {
       const after = () => {
         // The finished toast, with its way to Downloads when the helper is here.
         const doneToast = (m) => (typeof toastDone === 'function' ? toastDone(m) : toast(m));
-        // A game from a download source: which installed recomp its files fit is checked against
-        // each manifest, and the player picks one to set up.
-        if (byId(id) && byId(id).source) return matchSource(id, name);
+        // A game from a download source: a package that arrived ready is ready to play (the ask
+        // is skipped); otherwise which installed recomp its files fit is checked against each
+        // manifest, and the player picks one to set up.
+        if (byId(id) && byId(id).source) return sourceInstallDone(id, name, doneToast);
         // An update never opens the setup by itself: its files were asked for when it was first set up, and Play asks again if they're missing.
         if (S.easy.has(id) && wasInstalled) afterUpdate(id, name);
         else if (S.easy.has(id) && !busy) loadSetup(id).then(async () => { const su = S.setup[id]; if (su && su.needs && su.status && !su.status.ready && !auto) doneToast(tf('{name} is installed. Set it up from its page.', { name })); else if (su && su.needs && su.status && !su.status.ready) await setupModal(id); else doneToast(tf('{name} is ready to play.', { name })); });

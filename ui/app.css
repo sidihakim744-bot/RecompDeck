@@ -267,6 +267,10 @@ body.isl-on main::after{content:'';display:block;height:84px}
 .qp.add{background:rgba(11,18,32,.82);color:var(--cyan);border:1.5px solid rgba(232,184,75,.6);backdrop-filter:blur(6px)}
 .badge.tl.lib{color:var(--cyan)}
 .badge.tl.src{color:var(--cyan);border:1px dashed rgba(232,184,75,.45);max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The source's kind on a cover: the same quiet chip, under the source badge when both are
+   there (39px clears the first badge's 24px height plus the gap, like .badge.tl.state.low). */
+.badge.tl.kind{max-width:82%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge.tl.src + .badge.tl.kind{top:39px}
 
 /* ---------- home ---------- */
 /* The banner follows the window's width, but also never takes more than half its height: on a
@@ -4639,6 +4643,9 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 .source-title h4{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15.5px/1.3 Archivo,Figtree,sans-serif;letter-spacing:-.01em}
 .source-name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
 .source-title .src-ok{margin-left:7px}
+/* The source's kind, a tag shrunk to the card's title size: the neutral fill and border come
+   from .tag itself, only the muted text and the smaller metrics are its own. */
+.source-title .tag.kind{flex:none;height:19px;padding:0 7px;margin-left:8px;border-radius:6px;font-size:11px;color:var(--muted)}
 .source-fact{display:flex;flex-direction:column;gap:3px;min-width:0}
 .source-fact:nth-of-type(2){grid-area:games}
 .source-fact:nth-of-type(3){grid-area:sync}

@@ -4191,5 +4191,15 @@
  "Continue {name}": "Continue {name}",
  "Search the Catalog for “{q}”": "Search the Catalog for “{q}”",
  "Add a Source": "Add a Source",
- "Discover Catalogs": "Discover Catalogs"
+ "Discover Catalogs": "Discover Catalogs",
+ "Repack": "Repack",
+ "Pre-installed": "Pre-installed",
+ "Scene Release": "Scene Release",
+ "DRM-Free": "DRM-Free",
+ "ROM / Emulation": "ROM / Emulation",
+ "Mods & Updates": "Mods & Updates",
+ "Catalog Only": "Catalog Only",
+ "Mixed": "Mixed",
+ "Classify as…": "Classify as…",
+ "Ready to play.": "Ready to play."
 }
