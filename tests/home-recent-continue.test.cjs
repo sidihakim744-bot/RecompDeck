@@ -86,7 +86,7 @@ function homeCtx(S = {}) {
     foundInFolders: () => [], foundSection: () => '', foundCallout: () => '',
     favs: () => [], follows: () => [], devOf: () => null, recentlyUpdated: () => [],
     trendShelf: () => '', newsSection: () => '', offlineNote: () => '', sponsBand: () => '',
-    homeBanner: () => '', homeBox: () => '', homeFacts: () => '',
+    homeBanner: () => '', homeBox: () => '', homeFacts: () => '', genreShelves: () => '',
     slider: (f) => `[hero:${f.map((a) => a.id).join(',')}]`,
     downloadingApps: () => [], updatesReadyApps: () => [], platformApps: () => [],
     shelf: (key, title, list) => (list && list.length ? `[${key}:${title}:${list.map((a) => a.id).join(',')}]` : ''),

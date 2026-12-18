@@ -2386,6 +2386,21 @@ function continueApp() {
   const g = recs.slice().sort((x, y) => (y.last_played || 0) - (x.last_played || 0))[0];
   return g && typeof libApp === 'function' ? libApp(g) : null;
 }
+// Home's genre shelves: one row per kind of game with enough games for one, the kind played most
+// on this PC first, then the biggest. The same rule as the phone's Home rows (phone.js homeGenres,
+// same four), so a kind gets a row on one screen when it gets one on the other. The count is the
+// recomps of the kind in the pool Home already picked (this system, not coming soon); kinds the
+// catalog doesn't spell like GENRES spells them stay out, and so do thin ones. Each row is that
+// kind's games, most downloaded first with Easy Setup ones leading; See all opens Discover on the
+// kind, the order the row shows.
+const GENRE_ROW_MIN = 4;
+function genreShelves(pool, games) {
+  const played = {}, count = {};
+  for (const g of jumpRecs()) { const a = libApp(g); if (a && a.genre) played[a.genre] = (played[a.genre] || 0) + (g.played_secs || 0); }
+  for (const a of pool) if (GENRES[a.genre]) count[a.genre] = (count[a.genre] || 0) + 1;
+  const keys = Object.keys(count).filter((g) => count[g] >= GENRE_ROW_MIN).sort((x, y) => (played[y] || 0) - (played[x] || 0) || count[y] - count[x]);
+  return keys.map((g) => shelf('genre:' + g, t(GENRES[g]), oneEach(games.filter((a) => a.genre === g).sort(byDl)).slice(0, 16), { see: true, turnkey: true })).join('');
+}
 
 function pageHome() {
   const apps = visible();
@@ -2418,6 +2433,7 @@ function pageHome() {
       favs: () => (fav.length ? shelf('favs', t('Favorites'), fav, { mine: true, quick: true, see: true }) : ''),
       mytag: () => { const r = typeof myTagRow === 'function' ? myTagRow() : null; return r ? shelf('mytag', tf('From your tags: {tag}', { tag: r.tag }), r.list, { mine: true, quick: true }) : ''; },
       newforyou: () => { const list = typeof newForYouApps === 'function' ? newForYouApps((S.settings.ui || {}).new_for_you) : []; return list.length ? shelf('newforyou', t('New For Your Copies'), list, { head: `<button type="button" class="btn sm" data-act="newforyou-clear">${esc(t('Clear'))}</button>` }) : ''; },
+      genres: () => genreShelves(pool, games),
       ready: () => (ready.length >= 4 ? shelf('ready', t('Ready to Play'), ready, { see: true, note: t('The launcher sets these up for you. No extra steps.') }) : ''),
       updated: () => shelf('updated', t('Recently updated'), recentlyUpdated(games), { see: true, sub: (a) => esc(tf('Updated {when}', { when: ago(Date.parse(a.released) / 1000) })) }),
       follow: () => (follows().length ? shelf('follow', t('From developers you follow'), oneEach(games.filter((a) => a.dev && follows().includes(a.dev)).sort(byNew), true), { see: true, sub: (a) => esc((devOf(a) || {}).name || a.author || '') }) : ''),
@@ -2434,7 +2450,7 @@ function pageHome() {
 // ---------- Home's order, from the website (admin: Launcher > Home page) ----------
 // The rows in their built-in order. '@app_home' is where the App Home Banner sat before the website
 // could move it; it's used only when the website's list hasn't come (yet, or ever).
-const HOME_ROWS = ['played', 'recentviewed', 'downloading', 'attention', 'updready', 'favs', 'mytag', 'newforyou', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
+const HOME_ROWS = ['played', 'recentviewed', 'downloading', 'attention', 'updready', 'favs', 'mytag', 'newforyou', 'genres', 'ready', '@app_home', 'updated', 'follow', 'found', 'trend', 'new', 'platform', 'easy', 'news'];
 // The website's list ({v: 1, items, hide}): undefined until asked, null when there isn't one, and then
 // Home keeps its built-in order. It's asked for at start, every 10 minutes, and when Home opens
 // (at most once a minute), so a change in the admin shows the next time a player opens Home.
@@ -2788,7 +2804,11 @@ function findActive(f) {
   return !!(f && (f.genre || f.origin || f.tag || f.show || f.source || f.easy || f.mp || f.great || f.deckgreat));
 }
 function seeAll(key) {
-  const to = SEE_ALL[key];
+  // A genre shelf's See all: Discover with that genre, most popular first (the row's own order).
+  // The genres come from the catalog, so they aren't in SEE_ALL's fixed list; a kind the launcher
+  // doesn't know (no GENRES entry) has no row to begin with, and goes nowhere here too.
+  const genre = typeof key === 'string' && key.startsWith('genre:') ? key.slice(6) : '';
+  const to = SEE_ALL[key] || (genre && GENRES[genre] ? { find: { genre, sort: 'popular' } } : null);
   if (!to) return;
   // The Library's sort is the player's saved choice: this sets it for this visit only.
   if (to.lib) {

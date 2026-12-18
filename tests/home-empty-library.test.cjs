@@ -51,7 +51,7 @@ function ctx(apps, extra = {}) {
     easyTag: () => false, haveAny: () => false, foundInFolders: () => [], favs: () => [], follows: () => [],
     devOf: () => null, jumpRecs: () => Object.values(S.library),
     offlineNote: () => '', foundSection: () => '', foundCallout: () => '[callout]', newsSection: () => '',
-    sponsBand: () => '', homeBanner: () => '', homeBox: () => '',
+    sponsBand: () => '', homeBanner: () => '', homeBox: () => '', genreShelves: () => '',
     slider: (feats) => `[hero:${feats.map((a) => a.id).join(',')}]`,
     shelf: (key, title, list) => (list && list.length ? `[${key}:${title}:${list.map((a) => a.id).join(',')}]` : ''),
     bannerKick: () => ({ kind: '', label: '', fact: '' }),

@@ -28,7 +28,7 @@ function home(ui) {
     t: same, tf: same, esc: same, ago: same,
     homeBanner: () => '', homeBox: () => '',
     slider: () => '[banner]', homeFacts: () => '', downloadingApps: none, updatesReadyApps: none, platformApps: none,
-    shelf: (key) => `[${key}]`
+    genreShelves: () => '', shelf: (key) => `[${key}]`
   });
   vm.runInContext(fn('pageHome'), c);
   vm.runInContext(app.slice(app.indexOf('const HOME_ROWS'), app.indexOf('\n', app.indexOf('const HOME_ROWS'))), c);
