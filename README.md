@@ -58,6 +58,13 @@ Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI a
   that arrives with its own configuration is ready to play right after installation — no
   setup question asked.
 - **Proton on Linux:** a Windows-only recomp can run on Linux through Proton.
+- **Downloads and updates:** every install and update lands in **Downloads** history with
+  its verified state. Recomp updates are checked at launch and every 30 minutes — or press
+  **Check for updates** there or in Settings → Updates any time. Auto-download stays off
+  unless you turn it on per game or for all games.
+- **Settings:** language and clock format, appearance, hiding AI-assisted recomps or their
+  labels, hidden games, Proton choices, Big Picture, plugins and controllers — all under
+  **Settings**, with a filter box to find any option.
 - **Big Picture and Android:** a controller-first TV layout, and a companion Android app
   ([RecompDeck Mobile](https://github.com/sidihakim744-bot/RecompDeck-Mobile)); see
   [docs/BUILDING.md](docs/BUILDING.md) for the Android build and its current status.
@@ -79,7 +86,8 @@ Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI a
 ## Adding your own sources
 
 A source is a JSON list of games and their download links. You supply the list and every link
-in it; RecompDeck only reads it. There are four ways to add one — plus a fifth press when a
+in it; RecompDeck only reads it. There are several ways in — by link, by file, detected
+on this PC, by browser link, through a registry directory — plus one extra press when a
 host only answers browsers:
 
 1. **By link.** In **Settings → Download sources**, paste the link under **Add a source** and
@@ -104,9 +112,56 @@ host only answers browsers:
    nothing is bypassed: the browser that solves the challenge is the one that retrieves
    the list. (On Android, the same button opens your system browser instead, and the list
    is pasted back in — see the mobile app's own guide.)
+6. **From a registry directory.** In **Settings → Download sources → Discover Sources** you
+   can browse a directory of source links: turn on the proposed community directory (or add
+   your own registry by its https link), press **Search**, and **Add** a listed source — it
+   then travels exactly the same road as a typed link. **Search all registries** asks every
+   registry you have turned on at once. Nothing is fetched until you turn a registry on and
+   search, and nothing is imported until you press **Add**. A source you already have reads
+   **Added**; the statuses shown are the directory's own words, not an endorsement.
 
 Every source also carries a kind (see **Source kinds** above): detected from what the list
 declares when it is added or refreshed, correctable any time from the source's ⋯ menu.
+
+### Managing a source
+
+**Settings → Download sources** lists every source in your order: name and colour square,
+how many games it holds, when it was last read, and whether it is **Off**. On each row:
+
+- **Rename or recolour** — type a name (up to 40 characters), pick a colour, press **Save**.
+  The Catalog badge follows your name and colour.
+- **On/Off switch** — while Off, its games leave the Catalog and stop counting as available
+  copies; turn it back On and they return.
+- **Games** — opens the source's own browser: search its games, sort by name, sites or date,
+  filter by *Ready to Download* / *Needs Debrid*, open a game to see its copies' hosts, or
+  check links (Works / Gone / Unknown).
+- **⋯ menu** — **Sync games** (re-fetch now), **Edit Name & Colour**, **Classify as…**
+  (below), **Move up/down**, and **Remove**. Removing also deletes the source's saved copy
+  and settings (name, colour, kind); an imported file on your disk stays where it was.
+- **Refresh / Refresh all** — a linked list is otherwise considered fresh for 6 hours;
+  refreshing re-fetches it now (a file source is re-read from its file). If the network
+  fails, the copy already on disk is kept — and a failed sync now shows its reason on the
+  card instead of claiming success.
+
+Below the list, **Export…** writes just your source links to a file you pick (for moving
+to another PC), and **Import sources…** reads such a list back: each link is fetched, the
+ones that fail are left out and counted. Kinds are not exported — on a new machine each
+source re-detects its declared kind, and a kind you chose by hand you choose again.
+
+### Source kinds, in practice
+
+- **Automatic:** when a source is added (link, file, browser link, registry, or Fetch in
+  browser) or refreshed, the launcher reads the list's own JSON for a plainly declared
+  kind — a top-level `type`, `kind`, `category`, `format` or `contentType` field, or a
+  plainly-named boolean such as `"repack": true`. Words outside the known vocabulary are
+  ignored: the launcher never guesses a kind a list did not declare.
+- **Yours wins:** open the source's ⋯ menu → **Classify as…**, pick one of the eight kinds,
+  or **Automatic** to hand the choice back to detection. Your choice is saved in the
+  launcher's own settings (never written into the source's JSON) and detection never
+  overwrites it.
+- **Ready to play:** for a Repack or Pre-installed source whose downloaded copy arrives
+  with its own `recomplauncher.json`, installation finishes ready to play — no setup
+  question. Every other kind follows the normal matching and setup flow.
 
 The list format is the same shape Hydra's own source files use, so a Hydra-style list you
 already have works by link or by file, and Ascendara lists saved on this PC import at first
@@ -145,6 +200,29 @@ Link checks are honest about uncertainty: only a confirmed missing link — a 40
 service's explicit "gone" — is shown as gone. A temporary problem (network trouble, rate
 limiting with a 429, or a server error with a 5xx) is shown as unknown, not dead, so a copy
 is not written off because of a momentary failure.
+
+### When adding or syncing fails
+
+- **"That list has no game with a link the launcher reads."** — nothing in the list parsed
+  into a game (bad JSON, wrong shape, or entries without a name or `http(s)`/`magnet:`
+  link). Nothing half-broken is kept: fix the list or the link and try again.
+- **The host only answers browsers.** The card says so — press **Fetch in browser**
+  (way 5 above) instead of retrying the direct link.
+- **A source holds 0 games / "not read yet".** Press **Refresh** on its row; check the
+  link still answers or the file is still where you put it. A remote list that suddenly
+  answers empty does not replace the good copy already on disk.
+- **No Available badge on a recomp.** Check the source is **On**, refreshed after any
+  file/link fix, and that the copy's title (and console, if named) really matches the
+  recomp's original game.
+- **"That game has no download left."** Go Back and pick a different copy, refresh the
+  source, check its links in the source browser, or configure a debrid service if the
+  copies you want need one.
+- **A torrent seems stuck.** Metadata lookup is bounded (60 seconds by default); a
+  v2-only torrent is refused with its own message — use the magnet link for the same
+  torrent, or a debrid service, or pick another copy.
+
+Full troubleshooting, including privacy details, is in
+[docs/SOURCES.md](docs/SOURCES.md#troubleshooting).
 
 ## Build it
 
