@@ -25,6 +25,10 @@ mod sources;
 mod sourcefetch;
 pub mod cloud;
 pub mod devtools;
+pub mod readiness;
+pub mod provenance;
+pub mod compat;
+pub mod companion;
 pub mod display;
 pub mod door;
 pub mod dllcheck;
@@ -1236,7 +1240,9 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         exe,
         asset: asset.name.clone(),
         size: asset.size,
-        sha256: got.sha256,
+        // A copy: the download record below keeps the digest too, to say what the release
+        // announced beside what was checked.
+        sha256: got.sha256.clone(),
         verified: got.verified,
         installed_at: prev.as_ref().map(|p| p.installed_at).unwrap_or_else(now),
         updated_at: now(),
@@ -1326,14 +1332,72 @@ async fn do_install(app: &AppHandle, st: &App, id: &str, dir: Option<PathBuf>, t
         Err(e) => {
             trail::note(format!("Install {id}: the library couldn't be saved ({e}), so its old files wait for the next start"));
             update.leave_for_next_start();
+            // The install history: the update didn't count, and the next start puts the version
+            // the saved library has back. That's a rollback, said as one.
+            let _ = provenance::note_install(
+                &st.dir,
+                provenance::InstallEvent {
+                    id: id.to_string(),
+                    name: str_of(&entry, "name").to_string(),
+                    from_tag: prev.as_ref().map(|p| p.tag.clone()).unwrap_or_default(),
+                    to_tag: tag_got.clone(),
+                    kind: "update".to_string(),
+                    result: "rolled_back".to_string(),
+                    detail: "The launcher puts the previous version back at its next start.".to_string(),
+                    when: now(),
+                },
+            );
         }
     }
+    // The real bytes that landed, read before the file may go: the record keeps what the release
+    // announced beside it, so the Downloads page can say when they differ.
+    let real_size = std::fs::metadata(&got.file).map(|m| m.len()).unwrap_or(asset.size);
     if !keep {
         let _ = std::fs::remove_file(&got.file);
     }
-    note_download(
+    // Where the file came from, exactly: its URL, its host, the asset's name, the size the release
+    // announced, its digest when it had one, and what was checked (see provenance).
+    let url = if asset.browser_download_url.is_empty() { asset.url.clone().unwrap_or_default() } else { asset.browser_download_url.clone() };
+    let host = provenance::host_of(&url);
+    let source = if host.contains("github") { "github" } else if host.contains("sourceforge") { "sourceforge" } else if url.is_empty() { "" } else { "website" };
+    let sha = if got.sha256.is_empty() {
+        asset.digest.as_deref().unwrap_or("").trim_start_matches("sha256:").to_string()
+    } else {
+        got.sha256.clone()
+    };
+    let rec = provenance::DownloadRecord {
+        id: id.to_string(),
+        name: str_of(&entry, "name").to_string(),
+        tag: tag_got.clone(),
+        from: prev.as_ref().map(|p| p.tag.clone()).unwrap_or_default(),
+        repo: str_of(&entry, "repo").to_string(),
+        size: real_size,
+        secs: started.elapsed().as_secs(),
+        when: now(),
+        update: prev.is_some(),
+        verified: got.verified,
+        url: url.clone(),
+        host,
+        asset: asset.name.clone(),
+        expected_size: asset.size,
+        sha256: sha,
+        source: source.to_string(),
+        integrity: provenance::integrity_of(got.verified, asset.size, real_size).to_string(),
+    };
+    let _ = provenance::note(&st.dir, rec);
+    // The install history: one row per finished install or update, however it ended.
+    let _ = provenance::note_install(
         &st.dir,
-        json!({"id": id, "name": str_of(&entry, "name"), "tag": tag_got, "from": prev.as_ref().map(|p| p.tag.clone()).unwrap_or_default(), "repo": str_of(&entry, "repo"), "size": asset.size, "secs": started.elapsed().as_secs(), "when": now(), "update": prev.is_some(), "verified": got.verified}),
+        provenance::InstallEvent {
+            id: id.to_string(),
+            name: str_of(&entry, "name").to_string(),
+            from_tag: prev.as_ref().map(|p| p.tag.clone()).unwrap_or_default(),
+            to_tag: tag_got,
+            kind: if prev.is_some() { "update" } else { "install" }.to_string(),
+            result: "done".to_string(),
+            detail: String::new(),
+            when: now(),
+        },
     );
     let mut p = Progress::new(id, "done", 1, 1);
     let gh = !catalog::site_only(str_of(&entry, "repo"));
@@ -1518,20 +1582,288 @@ async fn want_count(st: State<'_, App>, id: String) -> Res<u64> {
     Ok(got.map(|f| catalog::interest_n(&f.data)).unwrap_or(0))
 }
 
-/// Finished downloads, newest first, for the Downloads page.
-fn note_download(dir: &Path, rec: Value) {
-    let p = dir.join("downloads.json");
-    let mut list: Vec<Value> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    list.insert(0, rec);
-    list.truncate(200);
-    if let Ok(b) = serde_json::to_vec(&list) {
-        let _ = std::fs::write(&p, b);
+/// Finished downloads, newest first, for the Downloads page: what came, what the release said it
+/// should be, and what was checked (see provenance). Rows written before provenance still read.
+#[tauri::command]
+async fn download_history(st: State<'_, App>) -> Res<Vec<provenance::DownloadRecord>> {
+    Ok(provenance::load(&st.dir))
+}
+
+/// Every install or update's ending, newest first, for the Downloads page: "done", "failed", or
+/// "rolled_back" when the launcher puts the previous version back.
+#[tauri::command]
+async fn install_history(st: State<'_, App>) -> Res<Vec<provenance::InstallEvent>> {
+    Ok(provenance::installs(&st.dir))
+}
+
+// ---------- compatibility reports (this PC's own database) ----------
+
+/// One game's compatibility reports, newest first: what players tested, on which release, with
+/// which copy and setup. Kept on this PC (compat.json); nothing is sent anywhere by these commands.
+#[tauri::command]
+async fn compat_list(st: State<'_, App>, id: String) -> Res<Vec<compat::Report>> {
+    Ok(compat::list(&compat::load(&st.dir), &id))
+}
+
+/// Counts for one game, optionally for one of its releases.
+#[tauri::command]
+async fn compat_summary(st: State<'_, App>, id: String, recomp_tag: Option<String>) -> Res<compat::Summary> {
+    Ok(compat::summary(&compat::load(&st.dir), &id, recomp_tag.as_deref()))
+}
+
+/// Keep one report the player wrote. The core fills its id, the game it belongs to and the
+/// launcher's version; the error codes ("compat-…") are for the window to translate.
+#[tauri::command]
+async fn compat_add(st: State<'_, App>, id: String, report: compat::Report) -> Res<compat::Report> {
+    let mut r = report;
+    r.game = id.clone();
+    if r.created == 0 {
+        r.created = now();
+    }
+    let (saved, _) = compat::add(&st.dir, r, env!("CARGO_PKG_VERSION")).map_err(Error::Msg)?;
+    Ok(saved)
+}
+
+/// Remove one of the player's own reports.
+#[tauri::command]
+async fn compat_delete(st: State<'_, App>, id: String, report_id: String) -> Res<bool> {
+    compat::remove(&st.dir, &id, &report_id).map(|_| true).map_err(Error::Msg)
+}
+
+/// One game's reports as a portable file. Answers how many were written.
+#[tauri::command]
+async fn compat_export(st: State<'_, App>, id: String, path: String) -> Res<usize> {
+    let store = compat::load(&st.dir);
+    let json = compat::export_json(&store, &id).map_err(Error::Msg)?;
+    std::fs::write(&path, json).map_err(Error::Io)?;
+    Ok(compat::list(&store, &id).len())
+}
+
+/// Add reports from a portable file, keeping what's already there.
+#[tauri::command]
+async fn compat_import(st: State<'_, App>, path: String) -> Res<compat::Import> {
+    let bytes = std::fs::read(&path).map_err(Error::Io)?;
+    let mut store = compat::load(&st.dir);
+    let n = compat::import_json(&bytes, &mut store, env!("CARGO_PKG_VERSION"));
+    compat::save(&st.dir, &store).map_err(Error::Io)?;
+    Ok(n)
+}
+
+// ---------- phone companion (the PC's own LAN server) ----------
+
+/// The running companion server, when Settings started one. Its token lives in `companion.json`,
+/// so the same pairing link works across restarts.
+static COMPANION: Mutex<Option<companion::Server>> = Mutex::new(None);
+
+/// What the companion server answers with about this PC: its library, its jobs, and the two things
+/// a phone may ask it to do (queue an install, add a source). It reads the same state the window
+/// reads; the only network it does is adding a source, which is the phone's own request.
+struct PcHost {
+    app: AppHandle,
+}
+
+impl companion::Host for PcHost {
+    fn status(&self) -> companion::Status {
+        let st = self.app.state::<App>();
+        let games = st.lib.lock().unwrap().installed.len();
+        let jobs = st.jobs.lock().unwrap().len();
+        companion::Status { name: pc_name(), version: env!("CARGO_PKG_VERSION").to_string(), games, jobs, updates: 0 }
+    }
+
+    fn library(&self) -> Vec<companion::GameRow> {
+        let st = self.app.state::<App>();
+        let installed: Vec<Installed> = st.lib.lock().unwrap().installed.values().cloned().collect();
+        let cat = cached_catalog(&st);
+        let mut rows = vec![];
+        for g in installed {
+            let entry = catalog::app(&cat, &g.id).cloned().unwrap_or(Value::Null);
+            let listed = str_of(&entry, "name");
+            let name = if listed.is_empty() { g.name.clone() } else { listed.to_string() };
+            rows.push(companion::GameRow { id: g.id.clone(), name, tag: g.tag.clone(), version: g.version.clone(), state: game_state_for_companion(&st, &g) });
+        }
+        rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        rows
+    }
+
+    fn jobs(&self) -> Vec<companion::JobRow> {
+        let st = self.app.state::<App>();
+        let ids: Vec<String> = st.jobs.lock().unwrap().keys().cloned().collect();
+        let seen = INSTALL_SEEN.lock().unwrap().clone();
+        let lib = st.lib.lock().unwrap();
+        let mut rows = vec![];
+        for id in ids {
+            let name = lib.installed.get(&id).map(|g| g.name.clone()).unwrap_or_else(|| id.clone());
+            let (phase, pct) = match seen.as_ref().and_then(|m| m.get(&id)) {
+                Some((p, _)) => {
+                    let pct = if p.total > 0 { ((p.done.min(p.total) as f64 / p.total as f64) * 100.0).round() as u8 } else { 0 };
+                    (p.phase.to_string(), pct.min(100))
+                }
+                None => ("working".to_string(), 0),
+            };
+            rows.push(companion::JobRow { id, name, phase, pct });
+        }
+        rows
+    }
+
+    fn updates(&self) -> Vec<companion::UpdateRow> {
+        // The core keeps no list of newer releases between checks (asking GitHub is the window's
+        // job, on its own schedule), so the phone sees updates only once this PC has checked
+        // them. Honest, and no surprise requests from a phone.
+        vec![]
+    }
+
+    fn queue(&self, id: &str) -> Result<(), (u16, &'static str, String)> {
+        let st = self.app.state::<App>();
+        if st.jobs.lock().unwrap().contains_key(id) {
+            return Err((409, "busy", "That game is already downloading or installing.".into()));
+        }
+        if let Some(why) = files_busy(&st, id) {
+            return Err((409, "busy", why.to_string()));
+        }
+        // Only what this PC can install from its own catalog: a source game's download needs the
+        // source's own options, which the phone can't know. Sending the source is its own command.
+        let known = st.lib.lock().unwrap().installed.contains_key(id) || catalog::app(&cached_catalog(&st), id).is_some();
+        if !known {
+            return Err((404, "unknown_game", "That game isn't in this PC's Library or catalog.".into()));
+        }
+        let job = DlQueuedJob {
+            id: id.to_string(),
+            kind: "release".into(),
+            dir: None,
+            tag: None,
+            file: None,
+            option: None,
+            host: None,
+            torrent_native: false,
+            torrent_limit_kbps: None,
+            waits_build: false,
+            group: None,
+        };
+        enqueue_dl_job(&self.app, job).map_err(|e| (502, "failed", e.to_string()))
+    }
+
+    fn add_source(&self, url: &str) -> Result<(String, usize), (u16, &'static str, String)> {
+        let url = url.trim();
+        if !url.starts_with("http") {
+            return Err((400, "bad_url", "That isn't a link.".into()));
+        }
+        let st = self.app.state::<App>();
+        let ui = st.lib.lock().unwrap().settings.ui.clone();
+        // The fetch is async and this runs on the companion's own thread: a small runtime of its
+        // own waits for it, the way a script would.
+        let data = {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| (502, "source_failed", e.to_string()))?;
+            rt.block_on(sources::fetch(&st.http, &st.dir, &ui, url, false))
+        }
+        .map_err(|e| (502, "source_failed", e.to_string()))?;
+        let games = sources::parse(url, &data).len();
+        if games == 0 {
+            return Err((502, "source_failed", "That list has no games in it.".into()));
+        }
+        let named = data.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        let name = named.unwrap_or_else(|| url.to_string());
+        // One settings write: the listing, and what the fetched list declares about its kind.
+        set_source_url_and_kind(&st, url, &data).map_err(|e| (502, "source_failed", e.to_string()))?;
+        Ok((name, games))
     }
 }
 
+/// One installed game's state for the phone: installing when a job is under way, else the setup
+/// answer (ready, or what it still needs).
+fn game_state_for_companion(st: &App, g: &Installed) -> String {
+    if st.jobs.lock().unwrap().contains_key(&g.id) {
+        return "installing".to_string();
+    }
+    let Some(p) = profile_of(st, &g.id, g) else {
+        return "not_ready".to_string();
+    };
+    let status = easy_status(st, &g.id, g, &p, None);
+    if status.ready {
+        return "ready".to_string();
+    }
+    if (status.reason == "copy" || status.reason == "files") && inputs::main_path(&p, g).is_none() {
+        return "needs_copy".to_string();
+    }
+    "needs_setup".to_string()
+}
+
+/// The PC's name for the pairing link: the machine's own name where the system keeps one.
+fn pc_name() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+        if !name.trim().is_empty() {
+            return name;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(name) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("scutil").arg("--get").arg("ComputerName").output() {
+            if out.status.success() {
+                let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !name.is_empty() {
+                    return name;
+                }
+            }
+        }
+    }
+    "RecompDeck PC".to_string()
+}
+
+/// What the window shows for the companion: whether it runs, and the pairing link and QR.
+fn companion_state_json() -> Value {
+    let guard = COMPANION.lock().unwrap();
+    let Some(server) = guard.as_ref() else {
+        return companion_off();
+    };
+    let port = server.local_addr().port();
+    let host = companion::lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    let link = companion::pairing_link(&host, port, server.token(), &pc_name());
+    json!({ "running": true, "link": link, "qr": cloud::qr_svg(&link), "host": host, "port": port, "name": pc_name() })
+}
+
+fn companion_off() -> Value {
+    json!({ "running": false, "link": "", "qr": "", "host": "", "port": 0, "name": pc_name() })
+}
+
+/// Start the companion server (Settings → Phone Companion). The usual port first; when something
+/// else holds it, any free one works — the link says which.
 #[tauri::command]
-async fn download_history(st: State<'_, App>) -> Res<Vec<Value>> {
-    Ok(std::fs::read(st.dir.join("downloads.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
+async fn companion_start(app: AppHandle, st: State<'_, App>) -> Res<Value> {
+    {
+        let mut guard = COMPANION.lock().unwrap();
+        if guard.is_none() {
+            let token = companion::load_token(&st.dir).map_err(Error::Io)?;
+            let server = companion::Server::start(Arc::new(PcHost { app: app.clone() }), companion::DEFAULT_PORT, token.clone())
+                .or_else(|_| companion::Server::start(Arc::new(PcHost { app: app.clone() }), 0, token))?;
+            *guard = Some(server);
+        }
+    }
+    Ok(companion_state_json())
+}
+
+/// Whether the companion server runs, and the pairing link and QR when it does.
+#[tauri::command]
+async fn companion_state() -> Res<Value> {
+    Ok(companion_state_json())
+}
+
+/// Stop the companion server: the link stops working, and the token stays for the next start.
+#[tauri::command]
+async fn companion_stop() -> Res<Value> {
+    if let Some(server) = COMPANION.lock().unwrap().take() {
+        server.stop();
+    }
+    Ok(companion_off())
 }
 
 fn human(b: u64) -> String {
@@ -1716,6 +2048,22 @@ fn spawn_release_install(app: &AppHandle, job: DlQueuedJob, cancel: Arc<AtomicBo
             }
             Err(e) => {
                 trail::note(format!("Install {id}: {e}"));
+                // The install history: one row per attempt, however it ended. A game already in
+                // the Library was an update; the error says what stopped it.
+                let g = st.lib.lock().unwrap().installed.get(&id).cloned();
+                let _ = provenance::note_install(
+                    &st.dir,
+                    provenance::InstallEvent {
+                        id: id.clone(),
+                        name: g.as_ref().map(|x| x.name.clone()).unwrap_or_default(),
+                        from_tag: g.as_ref().map(|x| x.tag.clone()).unwrap_or_default(),
+                        to_tag: String::new(),
+                        kind: if g.is_some() { "update" } else { "install" }.to_string(),
+                        result: "failed".to_string(),
+                        detail: e.to_string(),
+                        when: now(),
+                    },
+                );
                 let mut p = Progress::new(&id, "error", 0, 0);
                 p.msg = Some(e.to_string());
                 tell_install(&app2, p);
@@ -9709,6 +10057,68 @@ fn game_setup(app: AppHandle, st: State<'_, App>, id: String) -> Option<Setup> {
     })
 }
 
+/// Smart Recomp readiness: the game's seven steps, one progress and one next action, from what the
+/// launcher already knows. No network here: the newer release's tag comes from the window's own
+/// cache (`latest`, what it already heard from update_info), so the answer is instant and works
+/// offline.
+#[tauri::command(async)]
+fn game_readiness(st: State<'_, App>, id: String, latest: Option<String>) -> readiness::Readiness {
+    readiness::build(&readiness_facts(&st, &id, latest.as_deref().unwrap_or("")))
+}
+
+/// Everything readiness::build works from, gathered the way the game's page gathers it (the same
+/// profile, the same rows, the same setup answer Play gives).
+fn readiness_facts(st: &App, id: &str, latest: &str) -> readiness::Facts {
+    let mut f = readiness::Facts { verify: true, ..Default::default() };
+    // One game of several answers for its recomp's install.
+    let recomp = recomp_of(st, id);
+    let Some(g) = st.lib.lock().unwrap().installed.get(&recomp).cloned() else {
+        return f;
+    };
+    f.installed = true;
+    f.installed_tag = g.tag.clone();
+    let newest = latest.trim();
+    f.updatable = !newest.is_empty() && newest != g.tag;
+    f.latest_tag = if f.updatable { newest.to_string() } else { String::new() };
+    // A download or update under way is the "wait" state; its last word says the phase.
+    let busy = st.jobs.lock().unwrap().contains_key(&recomp) || st.jobs.lock().unwrap().contains_key(id);
+    if busy {
+        let phase = INSTALL_SEEN.lock().unwrap().as_ref().and_then(|seen| seen.get(&recomp)).map(|(p, _)| p.phase).unwrap_or("working");
+        f.job = Some(readiness::Job { phase: phase.to_string(), pct: 0 });
+    }
+    let Some(p) = profile_of(st, &recomp, &g) else {
+        f.copy_state = "not_needed".into();
+        return f;
+    };
+    // The setup's own answer, the same Play gives.
+    let status = easy_status(st, &recomp, &g, &p, None);
+    f.setup_ready = status.ready;
+    f.setup_reason = status.reason.to_string();
+    f.setup_detail = status.detail.clone();
+    f.setup_changed = status.changed;
+    // The files it asks for: each row's path when picked and there. Rows the player turned off and
+    // the one the launcher fetches itself aren't theirs to pick.
+    let rows = inputs::rows(&p, &g, &st.dir).unwrap_or_default();
+    let asked: Vec<&inputs::Row> = rows.iter().filter(|r| !r.off && !r.runtime).collect();
+    f.files_total = asked.len();
+    f.files_found = asked.iter().filter(|r| r.path.is_some()).count();
+    f.missing_files = asked.iter().filter(|r| r.path.is_none()).map(|r| r.label.clone()).collect();
+    // The original copy: what the match says, else whether its main file is picked at all.
+    let needs_copy = p.game.is_some() || !p.inputs.is_empty();
+    f.copy_state = match g.match_level.as_str() {
+        "verified" => "verified".into(),
+        "metadata" => "metadata".into(),
+        _ if !needs_copy => "not_needed".into(),
+        _ => if inputs::main_path(&p, &g).is_some() { "verified".into() } else { "none".into() },
+    };
+    f.copy_detail = if f.copy_state == "none" {
+        p.main_input().map(|m| m.label.clone()).unwrap_or_default()
+    } else {
+        g.match_name.clone()
+    };
+    f
+}
+
 /// What the installed build needs from the PC (`system` in its recomplauncher.json), and what of it
 /// this PC is too old for.
 fn system_needs(p: &profile::Profile, g: &Installed) -> Option<(sysneeds::OsNeeds, Vec<sysneeds::TooOld>)> {
@@ -15319,7 +15729,7 @@ pub fn run() {
             convert_copy,
             convert_cancel, looks_info, set_look, look_picture, ui_data,
             reset_settings, tray::tray_words, tray::quit_launcher, ach::ach_access, ach::ach_status, ach::ach_apply, ach::ach_profile, prof::prof_card, prof::prof_board, prof::prof_places, prof::prof_locker, prof::prof_change, prof::prof_picture, prof::prof_report, ach::ach_games, ach::ach_board, ach::ach_game_web, ach::ach_report, ach::ach_tracker_get, ach::ach_game, ach::ach_send_now, ach::ach_set_disc, ach::ach_set_folder, ach::ach_sound, ach::ach_log, ach::ach_peek, ach::ach_rule, ach::ach_reset, ach::ach_reset_game, ach::ach_test_toast, ach::ach_toast_take, ach::ach_toast_done, cloud::account_start, cloud::account_poll, cloud::account_cancel, cloud::account_state, cloud::account_signout,
-            cloud::saves_check, cloud::saves_pick, cloud::saves_play_without_cloud, cloud::saves_cloud, cloud::saves_cloud_follow_all, download_history, report_counts, play_reports, want_count, cloud::saves_info, cloud::saves_status, cloud::saves_peek, cloud::saves_upload_now, cloud::cloud_retry, cloud::saves_overview, cloud::saves_backup, cloud::saves_restore, cloud::saves_cloud_delete, cloud::saves_share, cloud::saves_set_place, cloud::saves_set_override, cloud::saves_add_place, cloud::saves_remove_place, cloud::saves_open, saves_set_root, saves_open_root, missing_files, missing_made, dll_check, dll_aside, gpu_choice, prefer_fast_gpu, copy_check, wine_tools, deck_scores, latest_counts, team_notes, trending, ig_info, ig_view, usage::pc_specs, usage::recomp_request,
+            cloud::saves_check, cloud::saves_pick, cloud::saves_play_without_cloud, cloud::saves_cloud, cloud::saves_cloud_follow_all, download_history, install_history, game_readiness, compat_list, compat_summary, compat_add, compat_delete, compat_export, compat_import, companion_start, companion_state, companion_stop, report_counts, play_reports, want_count, cloud::saves_info, cloud::saves_status, cloud::saves_peek, cloud::saves_upload_now, cloud::cloud_retry, cloud::saves_overview, cloud::saves_backup, cloud::saves_restore, cloud::saves_cloud_delete, cloud::saves_share, cloud::saves_set_place, cloud::saves_set_override, cloud::saves_add_place, cloud::saves_remove_place, cloud::saves_open, saves_set_root, saves_open_root, missing_files, missing_made, dll_check, dll_aside, gpu_choice, prefer_fast_gpu, copy_check, wine_tools, deck_scores, latest_counts, team_notes, trending, ig_info, ig_view, usage::pc_specs, usage::recomp_request,
             adopt::adopt_scan, adopt::migrate_scan, adopt::migrate_pick, adopt::adopt_pick, adopt::adopt_add, adopt::adopt_check, adopt::startup_rescan_scan, adopt::set_project, usage::usage_hello, usage::usage_event, usage::data_ids, usage::reset_ids, ping::usage_open, ping::usage_mode, usage::run_report, cloud::inbox, cloud::inbox_done, cloud::betas, cloud::beta_join, cloud::beta_leave, launcher_notes, scan_info, devtools::dev_add, devtools::add_any, devtools::dev_check, devtools::dev_starter, fs_places, fs_list, fs_extract, gb_mods, gb_mod, gb_install
         ])
         .build(tauri::generate_context!())
