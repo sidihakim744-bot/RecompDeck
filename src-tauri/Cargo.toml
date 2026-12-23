@@ -11,6 +11,11 @@ rust-version = "1.90"
 name = "recompdeck_lib"
 crate-type = ["cdylib", "rlib"]
 
+# The SDK's validator: the launcher's own recomplauncher.json checks, without the app.
+[[bin]]
+name = "recompdeck-cli"
+path = "src/bin/recompdeck-cli.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 cc = "1"

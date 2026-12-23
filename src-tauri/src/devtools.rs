@@ -273,37 +273,37 @@ pub(crate) fn add_folder(st: &App, path: String, exe_pick: Option<PathBuf>, tag:
     Ok(g)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct Item {
     /// "ok", "warn" or "err".
-    level: &'static str,
-    text: String,
+    pub level: &'static str,
+    pub text: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    detail: String,
+    pub detail: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct Report {
     /// Where the launcher's profile for it comes from: "appimage", "folder", "release" (the
     /// catalog's copy of the release's own file), "ours" (our profile for the game) or "none".
-    source: &'static str,
-    file: String,
-    has_file: bool,
+    pub source: &'static str,
+    pub file: String,
+    pub has_file: bool,
     /// The file can't be read as JSON, or doesn't fit the format: what's wrong and where.
-    error: String,
+    pub error: String,
     /// What the file gives players: 0 nothing yet, 1 plays from the launcher, 2 settings, 3 full setup.
     /// Kept for older pages; the page shows `flow` and `caps` instead.
-    level: u8,
+    pub level: u8,
     /// How the game gets the player's copy: "launch" (passed to it when it starts), "prepare" (a
     /// step that runs once before Play), or "" when it asks for nothing.
-    flow: &'static str,
+    pub flow: &'static str,
     /// What the setup can do besides: "settings", "verify" (known dumps), "inputs" (more than one
     /// file), "saves" (says where it saves).
-    caps: Vec<&'static str>,
-    items: Vec<Item>,
+    pub caps: Vec<&'static str>,
+    pub items: Vec<Item>,
     /// The file in today's SDK, when it isn't yet (see `converted`), to copy into the release.
     #[serde(skip_serializing_if = "Option::is_none")]
-    converted: Option<String>,
+    pub converted: Option<String>,
 }
 
 /// The setup's flow and what it can do, read from the profile as it is (no new fields needed).
@@ -336,13 +336,25 @@ fn err(text: impl Into<String>, detail: impl Into<String>) -> Item {
     Item { level: "err", text: text.into(), detail: detail.into() }
 }
 
-/// What the launcher makes of a game's recomplauncher.json: read fresh from its folder each time.
-#[tauri::command(async)]
-pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
-    let g = st.lib.lock().unwrap().installed.get(&id).cloned().ok_or_else(|| Error::Msg("It isn't in your Library.".into()))?;
-    let dir = g.path.clone();
+/// What a folder's own file says, checked as written: an AppImage's embedded manifest first, then
+/// recomplauncher.json, read fresh each time. What the Launcher Support page (`dev_check`) and the
+/// CLI (`validate_dir`) both ask, so the two never drift.
+struct DirCheck {
+    has_file: bool,
+    /// The folder holds an AppImage with its manifest embedded.
+    embedded: bool,
+    items: Vec<Item>,
+    /// The file can't be read as JSON, or doesn't fit the format: what's wrong and where.
+    error: String,
+    /// The file in today's SDK, when it isn't yet (see `converted`).
+    converted: Option<String>,
+    profile: Option<profile::Profile>,
+    location: String,
+}
+
+fn check_dir(dir: &Path) -> DirCheck {
     let file = dir.join(FILE);
-    let embedded = profile::release_profile(&dir).filter(|p| p.embedded);
+    let embedded = profile::release_profile(dir).filter(|p| p.embedded);
     let mut items = vec![];
     let mut error = String::new();
     let mut conv: Option<String> = None;
@@ -388,7 +400,7 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
                         error = "The file has to be one JSON object, in { }.".into();
                     }
                     if error.is_empty() {
-                        match read_profile(&v, &dir) {
+                        match read_profile(&v, dir) {
                             Err(e) => error = e,
                             Ok(p) => prof = Some(p),
                         }
@@ -397,6 +409,28 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
             },
         }
     }
+    let has_embedded = embedded.is_some();
+    let location = embedded.map(|p| p.location).unwrap_or_else(|| file.display().to_string());
+    DirCheck { has_file, embedded: has_embedded, items, error, converted: conv, profile: prof, location }
+}
+
+/// "format", then every profile check, in the order the guide lists them. Gives back the level
+/// reached.
+fn check_format(p: &profile::Profile, dir: &Path, g: &Installed, items: &mut Vec<Item>) -> u8 {
+    if p.format != 1 {
+        items.push(err("\"format\" has to be 1", "Without it the launcher skips the whole file."));
+    } else {
+        items.push(ok("Format 1"));
+    }
+    check_profile(p, dir, g, items)
+}
+
+/// What the launcher makes of a game's recomplauncher.json: read fresh from its folder each time.
+#[tauri::command(async)]
+pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
+    let g = st.lib.lock().unwrap().installed.get(&id).cloned().ok_or_else(|| Error::Msg("It isn't in your Library.".into()))?;
+    let dir = g.path.clone();
+    let DirCheck { has_file, embedded, items: mut items, error, converted: conv, profile: prof, location } = check_dir(&dir);
     // What's actually used: embedded metadata, the folder file, then catalog/built-in.
     let cat = crate::cached_catalog(&st);
     let entry = catalog::app(&cat, &id).cloned().unwrap_or(Value::Null);
@@ -404,19 +438,14 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
     // Where it comes from is find's own answer (profile::Origin): the catalog's copy of the
     // release's own file, or our profile (turned on for the game, or an older one).
     let source = match used.as_ref().map(|p| p.origin) {
-        Some(profile::Origin::Folder) => if embedded.is_some() { "appimage" } else { "folder" },
+        Some(profile::Origin::Folder) => if embedded { "appimage" } else { "folder" },
         Some(profile::Origin::Release) => "release",
         Some(profile::Origin::Ours | profile::Origin::Store | profile::Origin::Boot) => "ours",
         Some(profile::Origin::None) | None => "none",
     };
     let mut level = 0u8;
     if let Some(p) = prof.as_ref() {
-        if p.format != 1 {
-            items.push(err("\"format\" has to be 1", "Without it the launcher skips the whole file."));
-        } else {
-            items.push(ok("Format 1"));
-        }
-        level = check_profile(p, &dir, &g, &mut items);
+        level = check_format(p, &dir, &g, &mut items);
     } else if !has_file && source == "none" {
         items.push(warn(
             "No recomplauncher.json in this folder",
@@ -429,9 +458,104 @@ pub fn dev_check(st: State<'_, App>, id: String) -> Res<Report> {
         ));
         level = check_profile(p, &dir, &g, &mut items);
     }
-    let location = embedded.map(|p| p.location).unwrap_or_else(|| file.display().to_string());
     let (flow, caps) = prof.as_ref().filter(|p| p.format == 1).or(used.as_ref()).map(summary).unwrap_or(("", vec![]));
     Ok(Report { source, file: location, has_file, error, level, flow, caps, items, converted: conv })
+}
+
+/// What the launcher makes of a release folder's recomplauncher.json, without the launcher: the
+/// same checks as the Launcher Support page (`dev_check`), for developers to run before they
+/// publish (`recompdeck-cli validate`). No catalog, no library, no network: the folder is all
+/// there is. The game is a stand-in named by the folder, so nothing here needs an installed game.
+pub fn validate_dir(dir: &Path) -> Report {
+    let DirCheck { has_file, embedded, items: mut items, error, converted: conv, profile: prof, location } = check_dir(dir);
+    let g = Installed {
+        id: "validate".into(),
+        name: name_of(dir, None),
+        path: dir.to_path_buf(),
+        ..Default::default()
+    };
+    let mut level = 0u8;
+    if let Some(p) = prof.as_ref() {
+        level = check_format(p, dir, &g, &mut items);
+        items.extend(release_file_items(p, dir));
+    } else if !has_file {
+        items.push(warn(
+            "No recomplauncher.json in this folder",
+            "Play still starts the program the launcher found, but players set the game up by hand. Make a starter file to begin: the developer guide covers it.",
+        ));
+    }
+    let (flow, caps) = prof.as_ref().filter(|p| p.format == 1).map(summary).unwrap_or(("", vec![]));
+    Report {
+        source: if embedded { "appimage" } else { "folder" },
+        file: location,
+        has_file,
+        error,
+        level,
+        flow,
+        caps,
+        items,
+        converted: conv,
+    }
+}
+
+/// The release's own files a manifest names, checked as written on this OS: every program it
+/// starts or builds with, and every folder it says the game writes into. A program that isn't
+/// here under its own name but is here as the native twin of one (Game.exe beside Game) is said,
+/// so a release missing a build for one OS is caught the same way for every game; a program that
+/// isn't there at all is already an error from the checks above. Places made when the game runs
+/// ({data}, saves, settings) aren't the release's, so they aren't checked here.
+fn release_file_items(p: &profile::Profile, dir: &Path) -> Vec<Item> {
+    let mut out = vec![];
+    let mut seen = BTreeSet::new();
+    let mut programs: Vec<&str> = vec![];
+    if let Some(s) = p.start.as_ref() {
+        programs.extend(s.program.iter().map(String::as_str));
+    }
+    if let Some(pr) = p.prepare.as_ref() {
+        programs.extend(pr.program.iter().map(String::as_str));
+    }
+    for raw in programs {
+        if !seen.insert(raw.to_string()) {
+            continue;
+        }
+        // Joined on dir: a bare name ("Game.exe") fills to itself, and its parent is nothing.
+        let path = dir.join(profile::fill(raw, dir, None));
+        if profile::named_program(path.clone()).is_some() {
+            continue;
+        }
+        let twin = path.file_name().and_then(|n| n.to_str()).and_then(|n| profile::native_twin(path.parent().unwrap_or(dir), n));
+        let Some(twin) = twin else { continue };
+        let twin = twin.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        out.push(warn(
+            format!("\"{raw}\" isn't in this folder; only {twin} is"),
+            "A release ships a build for every OS it supports, and names each build in \"start.program\". The launcher starts the first one that's there, so a build missing from the release is missing on that OS.",
+        ));
+    }
+    for (name, places) in &p.folders {
+        for place in places {
+            // A place with an "if" only applies when that path is there; without it, this one
+            // never does either.
+            if !place.when.is_empty() && !PathBuf::from(profile::fill(&place.when, dir, None)).exists() {
+                continue;
+            }
+            // Only the release's own folder: {install}, or a bare path. {data} and the rest are
+            // made when the game runs, and a * is the game's own layout: neither is shipped.
+            let own = !place.path.contains('*') && (!place.path.contains('{') || place.path.starts_with("{install}"));
+            if !own || !seen.insert(place.path.clone()) {
+                continue;
+            }
+            let path = PathBuf::from(profile::fill(&place.path, dir, None));
+            let here = if path.is_absolute() { path } else { dir.join(&path) };
+            if here.exists() {
+                continue;
+            }
+            out.push(warn(
+                format!("folders.{name}: {} isn't there yet", place.path),
+                "A folder the game writes to is usually made by the setup step or on the first start. Check the path if it never appears.",
+            ));
+        }
+    }
+    out
 }
 
 /// What "game.check" lets the launcher do with the player's copy.
@@ -1230,5 +1354,110 @@ mod tests {
             assert!(!INTERNAL.contains(&name), "{name} is on the internal list but a developer can write it");
             assert!(props.contains_key(&shown), "Profile.{name} isn't in docs/recomplauncher.schema.json");
         }
+    }
+
+    // validate_dir: the same checks without the launcher, for recompdeck-cli.
+
+    /// A fresh temp folder for a validate_dir test.
+    fn scratch(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("rl-validate-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A release folder: the manifest, plus each file named (written as a program that runs).
+    fn release(tag: &str, manifest: &Value, files: &[&str]) -> PathBuf {
+        let d = scratch(tag);
+        for f in files {
+            let path = d.join(f);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, "#!/bin/sh\n").unwrap();
+        }
+        std::fs::write(d.join("recomplauncher.json"), manifest.to_string()).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_valid_release_folder_has_no_errors() {
+        let d = release("valid", &serde_json::json!({ "format": 1, "name": "Test", "start": { "program": ["game"] } }), &["game"]);
+        let r = super::validate_dir(&d);
+        assert!(r.has_file);
+        assert_eq!(r.source, "folder");
+        assert!(r.error.is_empty(), "{}", r.error);
+        assert!(!r.items.iter().any(|i| i.level == "err"), "{:?}", r.items);
+        assert!(r.items.iter().any(|i| i.level == "ok" && i.text == "Play starts game"), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_folder_without_a_file_says_so() {
+        let d = scratch("nofile");
+        let r = super::validate_dir(&d);
+        assert!(!r.has_file);
+        assert!(r.items.iter().any(|i| i.level == "warn" && i.text == "No recomplauncher.json in this folder"), "{:?}", r.items);
+        assert!(!r.items.iter().any(|i| i.level == "err"), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_file_that_is_not_json_is_an_error() {
+        let d = scratch("broken");
+        std::fs::write(d.join("recomplauncher.json"), "{ not json").unwrap();
+        let r = super::validate_dir(&d);
+        assert!(r.has_file);
+        assert!(r.error.starts_with("It isn't valid JSON"), "{}", r.error);
+        assert!(r.items.is_empty(), "{:?}", r.items);
+    }
+
+    #[test]
+    fn an_unknown_top_level_key_is_a_warning() {
+        let d = release("unknown", &serde_json::json!({ "format": 1, "start": { "program": ["game"] }, "colour": "blue" }), &["game"]);
+        let r = super::validate_dir(&d);
+        assert!(r.items.iter().any(|i| i.level == "warn" && i.text.contains("Not part of the format") && i.text.contains("\"colour\"")), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_missing_start_program_is_an_error() {
+        let d = release("missing", &serde_json::json!({ "format": 1, "start": { "program": ["nope"] } }), &[]);
+        let r = super::validate_dir(&d);
+        assert!(r.items.iter().any(|i| i.level == "err" && i.text == "None of \"start.program\" is in this folder: nope"), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_build_only_there_under_its_other_os_name_is_a_warning() {
+        // The release ships the Linux build only: the Windows name the file lists is not there.
+        let d = release("twin", &serde_json::json!({ "format": 1, "start": { "program": ["Game.exe", "Game"] } }), &["Game"]);
+        let r = super::validate_dir(&d);
+        assert!(r.items.iter().any(|i| i.level == "ok" && i.text == "Play starts Game"), "{:?}", r.items);
+        assert!(r.items.iter().any(|i| i.level == "warn" && i.text == "\"Game.exe\" isn't in this folder; only Game is"), "{:?}", r.items);
+        assert!(!r.items.iter().any(|i| i.level == "err"), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_declared_folder_that_is_not_there_is_a_warning() {
+        let d = release("folders", &serde_json::json!({
+            "format": 1,
+            "start": { "program": ["game"] },
+            "folders": { "game": [{ "path": "{install}/Game" }, { "path": "{data}/saves" }] }
+        }), &["game"]);
+        let r = super::validate_dir(&d);
+        assert!(r.items.iter().any(|i| i.level == "warn" && i.text == "folders.game: {install}/Game isn't there yet"), "{:?}", r.items);
+        // {data} is made when the game runs: not the release's to ship.
+        assert!(!r.items.iter().any(|i| i.text.contains("{data}/saves")), "{:?}", r.items);
+    }
+
+    #[test]
+    fn a_declared_folder_that_is_there_is_fine() {
+        let d = release("foldersthere", &serde_json::json!({
+            "format": 1,
+            "start": { "program": ["game"] },
+            "folders": { "game": [{ "path": "{install}/Game" }] }
+        }), &["game"]);
+        std::fs::create_dir(d.join("Game")).unwrap();
+        let r = super::validate_dir(&d);
+        assert!(!r.items.iter().any(|i| i.text.contains("folders.game")), "{:?}", r.items);
     }
 }

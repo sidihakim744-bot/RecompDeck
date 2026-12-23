@@ -1,0 +1,93 @@
+name: RecompDeck validate
+description: Validate a recomp's recomplauncher.json (or its release folder) with the RecompDeck launcher's own checks, before you publish.
+author: RecompDeck
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  path:
+    description: The release folder to validate, or the path of its recomplauncher.json.
+    required: false
+    default: "."
+  version:
+    description: The RecompDeck release to take recompdeck-cli from, or "latest".
+    required: false
+    default: "latest"
+  from_source:
+    description: "'true' to build recompdeck-cli with cargo install --git instead of downloading a release asset. Slower: it builds the launcher's library too."
+    required: false
+    default: "false"
+outputs:
+  ready:
+    description: "'true' when the release has no errors (warnings allowed), 'false' otherwise."
+    value: ${{ steps.validate.outputs.ready }}
+runs:
+  using: composite
+  steps:
+    - name: Install recompdeck-cli
+      shell: bash
+      env:
+        REPO: sidihakim744-bot/RecompDeck
+        VERSION: ${{ inputs.version }}
+        FROM_SOURCE: ${{ inputs.from_source }}
+      run: |
+        set -euo pipefail
+        if [ "$FROM_SOURCE" = "true" ]; then
+          cargo install --git "https://github.com/$REPO" --bin recompdeck-cli
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          exit 0
+        fi
+        api="https://api.github.com/repos/$REPO/releases/latest"
+        if [ "$VERSION" != "latest" ]; then
+          api="https://api.github.com/repos/$REPO/releases/tags/$VERSION"
+        fi
+        os=$(uname -s | tr '[:upper:]' '[:lower:]')
+        if [ "$os" != "linux" ] && [ "$os" != "darwin" ]; then
+          echo "recompdeck-cli has no release asset for $os; set from_source: 'true' (needs Rust)." >&2
+          exit 1
+        fi
+        arch=$(uname -m)
+        case "$arch" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "no recompdeck-cli release asset for $arch; set from_source: 'true' (needs Rust)." >&2; exit 1 ;;
+        esac
+        # The release ships recompdeck-cli-<os>-<arch>.tar.gz (or .zip) with the binary inside.
+        url=$(curl -fsSL "$api" | jq -r --arg os "$os" --arg arch "$arch" \
+          '[.assets[] | select(.name | test("recompdeck-cli") and test($os) and test($arch))][0].browser_download_url // empty')
+        if [ -z "$url" ]; then
+          echo "no recompdeck-cli asset for $os/$arch in \"$VERSION\"; set from_source: 'true' (needs Rust)." >&2
+          exit 1
+        fi
+        dir="$RUNNER_TEMP/recompdeck-cli"
+        mkdir -p "$dir" "$RUNNER_TEMP/bin"
+        cd "$dir"
+        curl -fsSL "$url" -o archive
+        case "$url" in
+          *.zip) unzip -q archive ;;
+          *) tar -xzf archive ;;
+        esac
+        bin=$(find . -name recompdeck-cli -type f | head -n1)
+        if [ -z "$bin" ]; then
+          echo "the release archive holds no recompdeck-cli." >&2
+          exit 1
+        fi
+        install -m 0755 "$bin" "$RUNNER_TEMP/bin/recompdeck-cli"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: Validate the release
+      id: validate
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+      run: |
+        set -uo pipefail
+        if recompdeck-cli validate "$TARGET"; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          code=$?
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 2 ]; then
+            echo "recompdeck-cli could not run: check the path input (usage or IO error)." >&2
+            exit "$code"
+          fi
+        fi

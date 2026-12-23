@@ -1520,6 +1520,39 @@ page. A file the launcher can't read is skipped, and the built-in one (if any) i
 
 Stuck, or want us to write the file with you? Open an issue, or send us your file.
 
+## Validate before you release
+
+The same check is a command line tool, for your release folder or a CI job, with no Launcher,
+catalog or network: `recompdeck-cli`, in a RecompDeck checkout.
+
+```
+cargo build --manifest-path src-tauri/Cargo.toml --bin recompdeck-cli
+./target/debug/recompdeck-cli validate path/to/release          # or path/to/release/recomplauncher.json
+./target/debug/recompdeck-cli validate path/to/release --json   # the full report, for your own tools
+```
+
+It reads the release's own `recomplauncher.json` (an AppImage's embedded one, when there is one)
+and reports every problem the Developer tab would, plus the release's own files: a program named
+for one OS that isn't in the release, a `folders` path that isn't there. Exit code 0 means no
+errors (warnings allowed) and the last line says `RecompDeck Ready`; exit code 1 means errors to
+fix; 2 means the path or the command line was wrong.
+
+In your recomp's own repository, validate every release with the action:
+
+```yaml
+- uses: sidihakim744-bot/RecompDeck/sdk/recompdeck-validate-action@main
+  with:
+    path: dist/MyGame-linux-x86_64
+```
+
+And a static badge for your README, once your releases pass:
+
+```md
+[![RecompDeck Ready](https://img.shields.io/badge/RecompDeck-Ready-brightgreen)](https://recomplauncher.com)
+```
+
+The quickstart, the action's inputs and the asset it downloads are in [sdk/README.md](../sdk/README.md).
+
 ## Achievements
 
 Recomp Achievements is RecompDeck's achievement system: achievements pop up as players earn them, whole games can be Mastered, and Ranked points go on the leaderboards. It's separate from `recomplauncher.json`: a small C library in your recomp reports unlocks to the launcher, using the game's own achievements (Xbox 360), rules on console memory, or events you fire from your code.
