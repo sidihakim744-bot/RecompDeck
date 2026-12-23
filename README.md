@@ -2,12 +2,57 @@
 
 <p align="center"><b>RecompDeck Launcher</b> · by <b>REX MACHINE</b> · recompiled and decompiled PC games, in one place.</p>
 
+> **From your original game files to a fully configured PC recomp. One platform, one seamless workflow.**
+
 RecompDeck Launcher finds, installs, updates and plays PC recomps: native PC versions of console
 games, made by their developers from the original game. You bring your own copy of the game,
 and the launcher sets it up. It ships no game file and no download source of its own.
 
 Maintained by [sidihakim744-bot](https://github.com/sidihakim744-bot), with AI assistance
 (OpenCode).
+
+## What RecompDeck is
+
+RecompDeck connects three worlds that usually stay apart:
+
+- **Original Game Sources** — the copies you own and the lists you add yourself: by link, by
+  file, detected on your PC, through your browser, or from a registry directory. The project
+  provides no game file and no source of its own; your copies and your lists stay on your PC.
+- **Smart Recomp Engine** — it checks your copy against each recomp's own manifest, reads what
+  its developer declared (files, discs, setup steps, settings), prepares all of it, and verifies
+  it before launch. One card on the game's page says exactly what stands between you and Play —
+  a file to pick, a disc to recognise, a new release to build again — with one **Prepare & Play**
+  button to close every gap.
+- **Recomp Ecosystem** — the catalog of recomps and their developers' own GitHub releases, with
+  their versions and configurations; a validator developers run before they publish
+  (`recompdeck-cli`, a GitHub Action and a "RecompDeck Ready" badge); and player test reports
+  attached to the exact release, config and copy they were made with.
+
+The three meet in a **Ready-to-Play Library**: games installed, verified and configured — one
+press to play, updates checked and offered, and every download traced from its exact origin to
+its checksum.
+
+## Built on RecompLauncher
+
+RecompDeck is a fork of [RecompLauncher](https://github.com/elripalda/RecompLauncher) by
+Ruben L. and its contributors — their work is the base of this one, and the GPL keeps it
+credited (License, below). RecompDeck develops on that base:
+
+- **Smart Recomp Engine** — the "Prepare & Play" readiness above: your copy checked, the
+  manifest-driven setup prepared, the files verified before launch, one next step at a time.
+- **Developer SDK** — `recompdeck-cli validate` checks a release with the launcher's own rules
+  before it ships, plus a GitHub Action and a "RecompDeck Ready" badge
+  ([sdk/README.md](sdk/README.md), [docs/DEVELOPERS.md](docs/DEVELOPERS.md)). The manifest
+  format itself is unchanged: a release that RecompLauncher reads, RecompDeck reads.
+- **Trust and integrity** — every download records its exact origin: the URL, its host, the
+  asset's name, the size the release announced beside the bytes that landed, its SHA-256 and an
+  integrity verdict. Installs are transactional — when one fails, the previous version is put
+  back — and the install history says when that happened.
+- **Compatibility Database** — player test reports per recomp, attached to the exact release,
+  config and copy tested. They stay on your PC, exportable, and the launcher uploads nothing.
+- **Android companion** — pair the [RecompDeck Mobile](https://github.com/sidihakim744-bot/RecompDeck-Mobile)
+  app with your PC on your own network: see its Library, watch its downloads, queue an install
+  or an update from the phone, and send it a source list.
 
 ## Screenshots
 
