@@ -104,7 +104,7 @@ test('the side column has no buttons, and Launcher Support is a box on Overview'
   assert.doesNotMatch(rail, /quickActs|btn/);
   // (Beta 68) The store card can sit between them (Placement in RecompDeck on the site),
   // (Beta 69) and the spot above Ready to Play holds what the site places there.
-  assert.match(rail, /S\.tab === 'overview' \? topSpot\(a\) \+ readyCard\(a\) \+ igSlot\(a, 'side'\) \+ supportCard\(a\) : ''/);
+  assert.match(rail, /S\.tab === 'overview' \? topSpot\(a\) \+ prepCard\(a\) \+ readyCard\(a\) \+ igSlot\(a, 'side'\) \+ supportCard\(a\) : ''/);
 });
 
 test('the facts card leaves out who made it (it is under the title)', () => {

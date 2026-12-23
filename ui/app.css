@@ -4831,3 +4831,77 @@ body:not(.tv-on) :is(.src-note .src-body,.src-note .src-name,.src-note .src-kick
 /* The sources tab mixes the new sections with the legacy setting groups: the parent gap is
    off (each section carries its own air), so groups that follow each other keep their own. */
 .set-body[data-sec="sources"]>.set-group+.set-group{margin-top:26px}
+
+/* ---------- Prepare & Play, the Downloads provenance, the Compatibility Database and the
+   Phone Companion: the cards and panels added with them (see ui/app.js and ui/tv.js) ---------- */
+
+/* Prepare & Play: the core's readiness for a game — its steps, how far it is, and the one button
+   that does the next thing. The marks are the launcher's own: tick, dash, warning, spinner, cross. */
+.prep .prep-bar{height:8px;border-radius:8px;background:var(--fill3);overflow:hidden;margin:12px 0 2px}
+.prep .prep-bar i{display:block;height:100%;background:var(--cyan)}
+.prep-steps{display:flex;flex-direction:column;margin-top:6px}
+.prep-step{display:flex;align-items:flex-start;gap:10px;padding:7px 0}
+.prep-ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:1px}
+.prep-ic svg{width:12px;height:12px}
+.prep-step.st-ok .prep-ic{color:#04161b;background:var(--cyan)}
+.prep-step.st-todo .prep-ic{color:var(--muted);background:var(--fill3)}
+.prep-step.st-warn .prep-ic{color:#171205;background:var(--warn)}
+.prep-step.st-busy .prep-ic{color:var(--ink);background:var(--fill3)}
+.prep-step.st-error .prep-ic{color:var(--bg);background:var(--bad)}
+.prep-k{display:flex;flex-direction:column;gap:1px;min-width:0}
+.prep-k b{font-size:14px}
+.prep-k span{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.prep-miss{margin-top:12px}
+.prep-miss b{font-size:13px}
+.prep-miss ul{margin:6px 0 0;padding-inline-start:18px;display:flex;flex-direction:column;gap:3px}
+.prep-miss li{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.prep-upd{margin:12px 0 0;font-size:13.5px;font-weight:600;color:var(--warn)}
+.prep-go{width:100%;margin-top:16px}
+
+/* A Recent row's provenance: where the download came from, as the core recorded it. It sits under
+   its row in the same list, so it reads as part of it. */
+.dl-prov{display:flex;flex-direction:column;gap:7px;padding:13px 16px 15px;border-top:1px solid var(--line);background:var(--fill)}
+.dl-prov-row{display:flex;gap:12px;align-items:baseline;font-size:13px;min-width:0}
+.dl-prov-row>span:first-child{flex:none;width:78px;color:var(--dim);font-weight:600}
+.dl-prov-row>span:last-child{overflow-wrap:anywhere;min-width:0}
+.dl-sha{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted)}
+.prov-warn{margin:5px 0 0;font-size:13px;font-weight:600;color:var(--bad)}
+.dl-info svg{transition:transform var(--dur-open) var(--ease)}
+.dl-info.on svg{transform:rotate(180deg)}
+.dl-mism{height:22px;font-size:11.5px;padding:0 8px}
+
+/* The Compatibility Database: what this PC's tests say, by verdict, and the form to add one. */
+.compat-sum{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin:12px 0 2px}
+.compat-cc{display:inline-flex;align-items:center;gap:8px}
+.compat-cc b{font-size:14.5px}
+.compat .rep-filter{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.compat .rep-filter .chip{height:30px;padding:0 12px;font-size:12.5px}
+.compat .rep-filter .chip.on{color:var(--ink);background:var(--fill2,rgba(255,255,255,.08));border-color:var(--line3)}
+.compat-list{display:flex;flex-direction:column;margin-top:12px}
+.compat-rep{padding:12px 0;border-top:1px solid var(--line)}
+.compat-rep:first-child{border-top:0;padding-top:2px}
+.compat-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.compat-top small{color:var(--dim);font-size:12.5px;margin-left:auto}
+.compat-tag{flex:none;height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:700;color:var(--muted);background:var(--fill2);border:1px solid var(--line2)}
+.compat-meta{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.compat-del{width:28px;height:28px;opacity:.45}
+button.compat-del:hover{opacity:1;background:var(--fill2);color:var(--ink)}
+.compat-none{margin:10px 0 0}
+.compat-acts{margin-top:14px}
+.compat-note{margin:10px 0 0;font-size:12.5px}
+.compat-form{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
+.compat-form .set-row{padding:12px 0}
+.compat-form .acts{flex:1;justify-content:flex-end}
+.compat-form .field{max-width:280px;height:38px;padding:0 14px}
+.compat-form textarea.field{height:auto;padding:10px 14px;max-width:100%}
+.compat-err{margin:10px 0 0;font-size:13.5px;font-weight:600;color:var(--bad)}
+
+/* Settings → Phone Companion: the QR code the core draws (on white, so a phone can read it in
+   any theme) and the link to pair with. */
+.pc-qr-row{display:flex;justify-content:center;padding:16px 0 4px}
+.pc-qr{width:184px;height:184px;background:#fff;border-radius:14px;padding:10px;display:grid;place-items:center;flex:none}
+.pc-qr svg{width:100%;height:100%}
+.pc-link{font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){
+  .dl-info svg{transition:none}
+}

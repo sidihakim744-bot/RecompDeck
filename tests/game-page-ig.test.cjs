@@ -39,7 +39,7 @@ test('the top place is a narrow spot above Ready to Play', () => {
   assert.equal(top.igCard(g, 'side'), '');
   assert.equal(cardAt('side').igCard(g, 'top'), '');
   assert.match(fn(app, 'topSpot'), /igSlot\(a, 'top'\)/);
-  assert.match(app, /topSpot\(a\) \+ readyCard\(a\) \+ igSlot\(a, 'side'\)/);
+  assert.match(app, /topSpot\(a\) \+ prepCard\(a\) \+ readyCard\(a\) \+ igSlot\(a, 'side'\)/);
 });
 
 test('play times are short in English', () => {

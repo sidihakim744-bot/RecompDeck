@@ -1563,7 +1563,10 @@
       const a = libAppOf(h.id);
       const press = `data-go-game="${esc(h.id)}"`;
       const pill = scanTag(h.id, h.tag, h.update);
-      return `<button type="button" class="tv-item" data-f data-key="scan:${esc(h.id + '@' + h.tag)}" ${press}>${a.cover ? `<img src="${esc(media(thumbOf(a.cover, 400)))}" alt="">` : '<span class="ph"></span>'}<span class="k">${esc(a.name || h.name)}<small>${esc(tf('Installed {tag}', { tag: h.tag }))}</small></span>${pill}</button>`;
+      // The one trust mark that needs saying without opening anything: a download that didn't
+      // match its checksum (download_history's integrity), as on the desktop's Recent row.
+      const mism = h.integrity === 'mismatch' ? `<span class="scan-pill bad" title="${esc(t('Mismatch'))}"><i>✕</i>${esc(t('Mismatch'))}</span>` : '';
+      return `<button type="button" class="tv-item" data-f data-key="scan:${esc(h.id + '@' + h.tag)}" ${press}>${a.cover ? `<img src="${esc(media(thumbOf(a.cover, 400)))}" alt="">` : '<span class="ph"></span>'}<span class="k">${esc(a.name || h.name)}<small>${esc(tf('Installed {tag}', { tag: h.tag }))}</small></span>${pill}${mism}</button>`;
     }).filter(Boolean);
     // The launcher's own update is counted in the Downloads badge, so it needs a row here too, or the
     // badge points at a page with nothing to press. Same words and same selfUpdate() as the desktop.
@@ -1903,6 +1906,41 @@
     }
   }
 
+  // Prepare & Play, as on the desktop: the core's readiness for this game — its steps, how far it
+  // is, what's missing — and the one button that does the next thing. Same words, same marks and
+  // same roads as the desktop's card (prepFor and prepPlay in app.js).
+  function tvPrepBlock(id) {
+    const r = typeof prepFor === 'function' ? prepFor(id) : null;
+    if (!r || typeof r !== 'object') return '';
+    const pct = Math.max(0, Math.min(100, Math.round(Number(r.progress) || 0)));
+    const steps = (Array.isArray(r.steps) ? r.steps : []).filter((s) => s && typeof s === 'object');
+    const missing = Array.isArray(r.missing) ? r.missing : [];
+    const mark = (s) => {
+      const m = typeof PREP_MARK !== 'undefined' ? (PREP_MARK[s.state] || PREP_MARK.todo) : null;
+      if (!m) return '';
+      const tip = t(m.tip);
+      return `<dd class="tv-prep-st st-${m.cls}" role="img" aria-label="${esc(tip)}" title="${esc(tip)}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${m.d}"/></svg></dd>`;
+    };
+    const stepRow = (s) => {
+      const label = typeof PREP_STEP !== 'undefined' && PREP_STEP[s.key] ? t(PREP_STEP[s.key]) : String(s.key || '');
+      return `<div><dt>${esc(label)}${s.detail ? `<small>${esc(s.detail)}</small>` : ''}</dt>${mark(s)}</div>`;
+    };
+    const miss = missing.length ? `<p class="tv-prep-miss" dir="auto">${missing.slice(0, 4).map(esc).join(' · ')}${missing.length > 4 ? ` <small>${esc(tf('And {n} more missing files.', { n: missing.length - 4 }))}</small>` : ''}</p>` : '';
+    const upTag = (S.updates || {})[id] || '';
+    const upd = r.update_available ? `<p class="tv-prep-upd">${esc(upTag ? tf('Update available: {tag}', { tag: upTag }) : t('Update available'))}</p>` : '';
+    const action = String(r.action || '');
+    const known = typeof PREP_LABEL !== 'undefined' && Object.prototype.hasOwnProperty.call(PREP_LABEL, action);
+    const label = known ? t(PREP_LABEL[action]) : t('Prepare & Play');
+    const dis = !known || action === 'wait' ? ' disabled' : '';
+    return `<section class="tv-block"><h3>${esc(t('Prepare & Play'))}<small>${pct}%</small></h3>
+      <div class="tv-panel tv-prep" data-f data-key="g-prep">
+        <div class="tv-prep-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+        ${steps.length ? `<dl>${steps.map(stepRow).join('')}</dl>` : ''}${miss}${upd}
+      </div>
+      <div class="tv-acts"><button type="button" class="tv-btn" data-f data-key="g-prepb" data-tvact="prep" data-id="${esc(id)}"${dis}>${glyph('a', 'tv-keyg')}<span>${esc(label)}</span></button></div>
+    </section>`;
+  }
+
   function pageGame(id) {
     wantCounts();
     const a = byId(id) || (S.library[id] ? libApp(S.library[id]) : null);
@@ -1986,6 +2024,7 @@
           ${play?.last_played ? `<p class="tv-meta">${esc(tf('{time} played · last played {when}', { time: playedFor(play), when: ago(play.last_played) }))}</p>` : ''}
           ${sbLine}
           <div class="tv-acts">${acts}</div>
+          ${tvPrepBlock(id)}
           ${a.soon && !a.custom ? `<p class="tv-soon-note" dir="auto">${esc(soonNoteText(a))}</p>` : ''}
           ${stNote}
           ${tagsOf(a).length ? `<div class="tv-acts tv-tags" aria-label="${esc(t('Tags'))}">${tagsOf(a).map((tg) => `<button type="button" class="tv-tag" data-f data-key="tag:${esc(tg)}" data-tvact="tag" data-tag="${esc(tg)}">${window.FeatIcons ? window.FeatIcons.svg(window.FeatIcons.feat(tg), 19) : ''}<span>${esc(tg)}</span></button>`).join('')}</div>` : ''}
@@ -3498,6 +3537,9 @@
     const act = el.dataset.tvact, id = el.dataset.id;
     switch (act) {
       case 'play': sfx('select'); return playGame(id);
+      // Prepare & Play's one button: the core's action picks the road (prepPlay in app.js), the
+      // same one the desktop's card uses.
+      case 'prep': sfx('select'); return Promise.resolve(prepPlay(id)).then(() => draw(true));
       case 'resume': sfx('select'); return invoke('resume_game').catch(fail);
       case 'cancel': return cancelDownload(id).then(() => draw(true));
       case 'dl-resume': sfx('select'); return resumeDl(id);

@@ -1359,3 +1359,21 @@ body.light .tv-sheet-in{background:var(--noise),#F7F2E7}
    --acc while its page is up, as it does with a built-in theme. */
 body.theme-pack .tv-stage{--tvbg:var(--bg);--tvrgb:var(--pack-tvrgb,18,16,14);--tvrgb2:var(--pack-tvrgb2,13,11,9);--tvcard:var(--card);--tvink:var(--ink);--tvinkrgb:var(--pack-tvinkrgb,243,234,211);--tvsoft:var(--muted);--tvmuted:var(--muted);--tvdim:var(--dim)}
 body.theme-pack #tv{--acc:var(--cyan);--accink:var(--acc-ink)}
+
+/* Prepare & Play on the game page (tvPrepBlock): the core's readiness steps and its one button,
+   as a compact panel — the desktop's marks and words, at TV size. */
+.tv-prep-bar{height:8px;border-radius:8px;background:rgba(var(--tvinkrgb,244,248,252),.14);overflow:hidden}
+.tv-prep-bar i{display:block;height:100%;background:var(--acc,#E8B84B)}
+.tv-prep dl{margin-top:10px}
+.tv-prep dl div{min-height:0;padding:11px 0}
+.tv-prep dt small{font-size:16px;font-weight:500;color:var(--tvmuted,#a7b3c4);line-height:1.35;white-space:normal;display:block;overflow-wrap:anywhere}
+.tv-prep-st{flex:none;display:grid;place-items:center}
+.tv-prep-st svg{display:block}
+.tv-prep-st.st-ok{color:#3ddc97}
+.tv-prep-st.st-todo{color:var(--tvmuted,#a7b3c4)}
+.tv-prep-st.st-warn{color:#ffc857}
+.tv-prep-st.st-busy{color:var(--tvsoft,#c9d3e0)}
+.tv-prep-st.st-error{color:#ff6b6b}
+.tv-prep-miss{margin:12px 0 0;font:500 17px/1.5 Figtree,sans-serif;color:var(--tvmuted,#a7b3c4);overflow-wrap:anywhere}
+.tv-prep-miss small{font-size:15px}
+.tv-prep-upd{margin:12px 0 0;font:600 18px Figtree,sans-serif;color:#ffc857}

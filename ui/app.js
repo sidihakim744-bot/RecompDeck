@@ -2193,6 +2193,85 @@ function readyCard(a) {
     ${rows.map((r) => `<div class="set-row"><div class="k"><b>${esc(r.k)}</b>${r.html ? `<span>${r.html}${r.d ? ' ' + esc(r.d) : ''}</span>` : `<span>${esc(r.d)}</span>`}${r.tags ? `<span class="fmts">${r.tags}</span>` : ''}</div><div class="acts">${r.fix}${r.fix && r.v !== true ? '' : okMark(r.v)}</div></div>`).join('')}</div>`;
 }
 
+// ---------- Prepare & Play: the core's readiness for a game (game_readiness) ----------
+// The core's answer, kept per game under a key of everything that changes it (its install, its
+// setup's state, a job or a build running, an update on offer), and read again when the key
+// changes — the same way Launcher Support's supLocalFor works. The window never works the
+// readiness out itself: it shows the core's steps, its progress and its action.
+S.prep = {};
+function prepKey(id) {
+  const g = S.library[id] || {}, su = S.setup[id];
+  const busy = !!(S.jobs[id] || (S.setupJobs || {})[id] || (S.setupJobs || {})[parentId(id)]);
+  const st = su && su !== 'loading' && su.status ? `${su.status.ready ? 1 : 0}:${su.status.reason || ''}` : 'none';
+  return `${g.tag || ''}@${g.updated_at || 0}@${g.path || ''}@${st}@${busy ? 1 : 0}@${(S.updates || {})[id] || ''}`;
+}
+function prepFor(id) {
+  const key = prepKey(id);
+  const have = S.prep[id];
+  if (have && have.key === key) return have.v;
+  S.prep[id] = { key, v: null };
+  invoke('game_readiness', { id, latest: (S.updates || {})[id] || '' }).then((v) => {
+    // The state moved on while this was read: the newer read is the one that counts.
+    const now = S.prep[id];
+    if (!now || now.key !== key) return;
+    now.v = v && typeof v === 'object' ? v : null;
+    if (S.view === 'game' && S.arg === id) refreshGame();
+    if (window.tvRefresh && document.body.classList.contains('tv-on')) window.tvRefresh();
+  }).catch(() => {});
+  return null;
+}
+// The one button's label per action, and what each one does (prepPlay): every road is an existing
+// one, never a second way in. "wait" means something is already running, so the button waits too.
+const PREP_LABEL = { install: N_('Install'), update: N_('Update'), copy: N_('Pick Your Copy'), setup: N_('Set Up'), play: N_('Play'), fix: N_('Set Up Again'), wait: N_('In progress…') };
+const PREP_STEP = { installed: N_('Game Installed'), version: N_('Compatible Version'), copy: N_('Original Files'), files: N_('Required Files'), setup: N_('Setup'), disk: N_('Disk Space'), verify: N_('Verified Before Launch') };
+// A step's state as its mark: the tick, the dash, the warning, the spinner and the cross, as the
+// rest of the launcher draws them.
+const PREP_MARK = {
+  ok: { d: 'm5 12.5 4.5 4.5L19 7.5', cls: 'ok', tip: N_('Done') },
+  todo: { d: 'M7 12h10', cls: 'todo', tip: N_('To do') },
+  warn: { d: 'M12 8v5M12 16.5v.01', cls: 'warn', tip: N_('Needs a look') },
+  busy: { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', cls: 'busy', tip: N_('In progress') },
+  error: { d: 'm7 7 10 10M17 7 7 17', cls: 'error', tip: N_('Problem') },
+};
+// What the button does, by the core's action. Install and Update go through the install road,
+// Play through the Play button's own guards, and Copy, Setup and Fix through the setup window:
+// it's where the copy, the game's other files and a build that didn't finish are picked again.
+async function prepPlay(id) {
+  const r = (S.prep[id] || {}).v;
+  const action = r && r.action;
+  if (!action || action === 'wait' || !Object.prototype.hasOwnProperty.call(PREP_LABEL, action)) return;
+  if (action === 'install') return startInstall(id);
+  if (action === 'update') return updateGame(id);
+  if (action === 'play') return playGame(id);
+  return setupModal(id);
+}
+window.prepPlay = prepPlay;
+function prepCard(a) {
+  if (!a || a.soon) return '';
+  const r = prepFor(a.id);
+  if (!r || typeof r !== 'object') return '';
+  const id = esc(a.id);
+  const pct = Math.max(0, Math.min(100, Math.round(Number(r.progress) || 0)));
+  const steps = (Array.isArray(r.steps) ? r.steps : []).filter((s) => s && typeof s === 'object');
+  const missing = Array.isArray(r.missing) ? r.missing : [];
+  const more = verifyShown(missing);
+  const action = String(r.action || '');
+  const known = Object.prototype.hasOwnProperty.call(PREP_LABEL, action);
+  const label = known ? t(PREP_LABEL[action]) : t('Prepare & Play');
+  const btn = `<button type="button" class="btn main prep-go" data-act="prep-play" data-id="${id}"${known && action !== 'wait' ? '' : ' disabled'}>${esc(label)}</button>`;
+  const stepRow = (s) => {
+    const m = PREP_MARK[s.state] || PREP_MARK.todo;
+    const tip = t(m.tip);
+    return `<div class="prep-step st-${m.cls}"><span class="prep-ic" role="img" aria-label="${esc(tip)}" title="${esc(tip)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${m.d}"/></svg></span><span class="prep-k"><b>${esc(t(PREP_STEP[s.key] || s.key))}</b>${s.detail ? `<span>${esc(s.detail)}</span>` : ''}</span></div>`;
+  };
+  const upTag = (S.updates || {})[a.id] || '';
+  const upd = r.update_available ? `<p class="prep-upd">${esc(upTag ? tf('Update available: {tag}', { tag: upTag }) : t('Update available'))}</p>` : '';
+  const miss = missing.length ? `<div class="prep-miss"><b>${esc(t('Missing Files'))}</b><ul>${more.shown.map((f) => `<li dir="auto">${esc(f)}</li>`).join('')}</ul>${more.rest ? `<p class="muted">${esc(tf('And {n} more missing files.', { n: more.rest }))}</p>` : ''}</div>` : '';
+  return `<div class="card prep"><div class="card-h"><h3>${esc(t('Prepare & Play'))}</h3><span>${esc(tf('{pct}%', { pct }))}</span></div>
+    <div class="prep-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+    ${steps.length ? `<div class="prep-steps">${steps.map(stepRow).join('')}</div>` : ''}${miss}${upd}${btn}</div>`;
+}
+
 // Play time from the sessions the launcher counted, on every PC of the account when signed in:
 // this week, this month, and the last two weeks.
 function playCard(g, a) {
@@ -3784,6 +3863,146 @@ function reviewsModal(id, verdict) {
 }
 const viaPx = (x) => !!x && (x.proton === true || x.proton === 1 || x.proton === '1' || x.proton === 'true');
 
+// ---------- Compatibility Database: test reports kept on this PC, one list per game ----------
+// Distinct from the reviews above, and it works offline: the core keeps these tests (the ones
+// added here and the ones imported from a file), and the window only draws and adds to them.
+// A refused test comes back as a code; each one is said plainly through t().
+const COMPAT_ERR = {
+  'compat-bad-verdict': N_('That verdict isn\'t one a test can have.'),
+  'compat-bad-game': N_('That test isn\'t for this game.'),
+  'compat-bad-tag': N_('That version tag doesn\'t fit this game.'),
+  'compat-bad-version': N_('That game version doesn\'t fit this game.'),
+  'compat-bad-note': N_('That note has a problem in it.'),
+  'compat-duplicate': N_('You\'ve already added this test.'),
+  'compat-not-found': N_('That test isn\'t in the list anymore.'),
+};
+function compatErrText(e) {
+  const code = String((e && e.code) || (e && e.message) || e || '').trim();
+  return t(COMPAT_ERR[code] || code);
+}
+// A copy match level as the core records it (the same levels srcMatchHtml reads).
+const COMPAT_MATCH = { verified: N_('Verified'), metadata: N_('Matches by Name') };
+async function loadCompat(id) {
+  const c = S.compat[id] || (S.compat[id] = { list: [], sum: null, tag: '', form: false, err: '', busy: false, loaded: false });
+  if (c.busy) return;
+  c.busy = true;
+  try {
+    const [list, sum] = await Promise.all([invoke('compat_list', { id }), invoke('compat_summary', { id, recompTag: c.tag || undefined })]);
+    c.list = (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object');
+    c.sum = sum && typeof sum === 'object' ? sum : null;
+    c.err = '';
+  } catch (e) { c.err = compatErrText(e); }
+  c.busy = false;
+  c.loaded = true;
+  if (S.view === 'game' && S.arg === id) refreshGame();
+}
+async function compatSave(id) {
+  const c = S.compat[id];
+  if (!c || c.busy) return;
+  const val = (sel) => { const box = document.getElementById(sel); return box ? String(box.value || '').trim() : ''; };
+  const deck = document.getElementById('cf-deck');
+  const inst = S.library[id] || {};
+  const su = S.setup[id] && S.setup[id] !== 'loading' ? S.setup[id] : null;
+  const report = { recomp_tag: val('cf-tag'), game_version: val('cf-ver'), region: val('cf-region'), controller: val('cf-pad'), deck: !!(deck && deck.getAttribute('aria-checked') === 'true'), note: val('cf-note'), verdict: val('cf-verdict') };
+  // What the game's own state already says, as the core recorded it: the copy's match level and
+  // the setup's last reason. Nothing is guessed.
+  if (inst.match_level) report.match_level = String(inst.match_level);
+  const reason = su && su.status && su.status.reason;
+  if (reason) report.setup_reason = String(reason);
+  c.busy = true;
+  try {
+    await invoke('compat_add', { id, report });
+    c.err = '';
+    c.form = false;
+    c.busy = false;
+    return loadCompat(id);
+  } catch (e) {
+    // Refused: the core's word in the player's language, and the form stays open to fix it.
+    c.err = compatErrText(e);
+    c.busy = false;
+    if (S.view === 'game' && S.arg === id) refreshGame();
+  }
+}
+async function compatDel(id, rid) {
+  const c = S.compat[id];
+  if (!c || c.busy) return;
+  c.busy = true;
+  // The core refuses (compat-not-found) when no report of that game carries that id: said in the
+  // player's words, like every other refused test.
+  let ok = true;
+  try { ok = await invoke('compat_delete', { id, reportId: rid }); } catch (e) { c.busy = false; return toast(compatErrText(e), true); }
+  c.busy = false;
+  if (!ok) return toast(t('Couldn\'t delete it.'), true);
+  return loadCompat(id);
+}
+async function compatExport(id) {
+  // The same road as Settings' Export Sources: no save dialog everywhere, the file goes in a
+  // folder the player picks.
+  const dir = await pickFile({ title: t('A folder for the saved tests'), directory: true }).catch(fail);
+  if (!dir) return;
+  try {
+    const name = 'compat-' + String(id).replace(/[^A-Za-z0-9._-]/g, '_') + '.json';
+    const path = String(dir).replace(/[\\/]+$/, '') + (String(dir).includes('\\') ? '\\' : '/') + name;
+    const n = await invoke('compat_export', { id, path });
+    toast(tf('{n} tests saved to {path}.', { n: Number(n) || 0, path }));
+  } catch (err) { fail(err); }
+}
+async function compatImport(id) {
+  const p = await pickFile({ title: t('Saved compatibility tests (JSON)'), directory: false, filters: [{ name: 'JSON', extensions: ['json'] }] }).catch(fail);
+  if (!p) return;
+  const path = typeof p === 'string' ? p : p.path;
+  try {
+    const r = (await invoke('compat_import', { path })) || {};
+    const added = Number(r.added) || 0, skipped = Number(r.skipped) || 0, failed = Number(r.failed) || 0;
+    toast(tf('{n} tests added.', { n: added }));
+    if (skipped) toast(tf('{n} were already there.', { n: skipped }));
+    if (failed) toast(tf('{n} couldn\'t be read.', { n: failed }), true);
+  } catch (err) { fail(err); }
+  return loadCompat(id);
+}
+function compatCard(a) {
+  if (!a || a.soon) return '';
+  const id = a.id;
+  const c = S.compat[id];
+  if (!c) { loadCompat(id); return ''; }
+  // Nothing honest to show until the core has answered (a slow read stays quiet, not empty).
+  if (!c.loaded) return '';
+  if (c.err && !c.sum && !c.list.length) return `<div class="card compat"><div class="card-h"><h3>${esc(t('Compatibility Database'))}</h3></div><p class="muted" style="margin:6px 0 0">${esc(c.err)}</p></div>`;
+  const sum = c.sum || {};
+  const tags = Array.isArray(sum.tags) ? sum.tags : [];
+  const shown = c.tag ? (c.list || []).filter((r) => r.recomp_tag === c.tag) : (c.list || []);
+  const head = `<div class="card-h"><h3>${esc(t('Compatibility Database'))}</h3><span>${esc(tf('{n} tests', { n: Number(sum.total) || 0 }))}</span></div>`;
+  const counts = `<div class="compat-sum">${['runs', 'issues', 'broken'].map((k) => `<span class="compat-cc"><span class="rverdict v-${k}"><i aria-hidden="true"></i>${esc(t(RUN_WORD[k]))}</span><b>${esc(fmtNum(Number(sum[k]) || 0))}</b></span>`).join('')}${Number(sum.verified_copies) > 0 ? `<span class="tag">${esc(t('Verified Copies'))} · ${esc(fmtNum(Number(sum.verified_copies)))}</span>` : ''}</div>`;
+  const chips = tags.length > 1 ? `<div class="rep-filter" role="group" aria-label="${esc(t('Compatibility Database'))}"><button type="button" class="chip${c.tag ? '' : ' on'}" data-act="compat-tag" data-id="${esc(id)}" data-tag="">${esc(t('All Versions'))}</button>${tags.map((tg) => `<button type="button" class="chip${c.tag === tg.recomp_tag ? ' on' : ''}" data-act="compat-tag" data-id="${esc(id)}" data-tag="${esc(tg.recomp_tag || '')}">${esc(tg.recomp_tag || '')}</button>`).join('')}</div>` : '';
+  const repRow = (r) => {
+    const badge = RUN_WORD[r.verdict] ? `<span class="rverdict v-${esc(r.verdict)}"><i aria-hidden="true"></i>${esc(t(RUN_WORD[r.verdict]))}</span>` : `<span class="compat-tag">${esc(r.verdict || '')}</span>`;
+    const meta = [r.game_version, r.region, OS_NAME[r.os] || r.os || '', r.proton ? t('Through Proton') : '', r.controller, COMPAT_MATCH[r.match_level] ? t(COMPAT_MATCH[r.match_level]) : ''].filter(Boolean).join(' · ');
+    // created is Unix seconds, as the core writes it.
+    const when = Number(r.created) > 0 ? ago(Number(r.created)) : '';
+    return `<div class="compat-rep">
+      <div class="compat-top">${badge}${r.recomp_tag ? `<span class="compat-tag">${esc(r.recomp_tag)}</span>` : ''}${r.deck ? `<span class="rep-pxtag">${DECK_ICON(13)}${esc(t('Steam Deck'))}</span>` : ''}<small>${esc(when)}</small><button type="button" class="dl-notes compat-del" data-act="compat-del" data-id="${esc(id)}" data-rid="${esc(r.id)}" aria-label="${esc(t('Delete'))}" title="${esc(t('Delete'))}">${plSvg('bin', 15)}</button></div>
+      ${meta ? `<p class="compat-meta">${esc(meta)}</p>` : ''}
+      ${r.note ? `<p class="rep-note" dir="auto">${esc(r.note)}</p>` : ''}
+    </div>`;
+  };
+  const listHtml = shown.length ? `<div class="compat-list">${shown.map(repRow).join('')}</div>` : `<p class="muted compat-none">${esc(c.tag ? t('No tests for this version yet.') : t('No tests yet'))}</p>`;
+  const acts = `<div class="acts compat-acts">${c.form ? '' : `<button type="button" class="btn" data-act="compat-add-open" data-id="${esc(id)}">${esc(t('Add a Test'))}</button>`}<button type="button" class="btn" data-act="compat-export" data-id="${esc(id)}">${esc(t('Export'))}</button><button type="button" class="btn" data-act="compat-import" data-id="${esc(id)}">${esc(t('Import'))}</button></div>`;
+  const inst = S.library[id] || {};
+  const form = c.form ? `<div class="compat-form">
+    <div class="set-row"><div class="k"><b>${esc(t('Recomp Version'))}</b><span>${esc(t('The release this test is about, like v1.2.0.'))}</span></div><input class="field sm" id="cf-tag" type="text" value="${esc(inst.tag || '')}" aria-label="${esc(t('Recomp Version'))}"></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Game Version'))}</b><span>${esc(t('The original game\'s version or build, if you know it. Optional.'))}</span></div><input class="field sm" id="cf-ver" type="text" aria-label="${esc(t('Game Version'))}"></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Region'))}</b><span>${esc(t('The copy\'s region, if it has one. Optional.'))}</span></div><input class="field sm" id="cf-region" type="text" aria-label="${esc(t('Region'))}"></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Controller'))}</b><span>${esc(t('What you played with. Optional.'))}</span></div><input class="field sm" id="cf-pad" type="text" aria-label="${esc(t('Controller'))}"></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Steam Deck'))}</b><span>${esc(t('Turn on if you tested it on a Steam Deck or another handheld.'))}</span></div><button type="button" class="switch" role="switch" aria-checked="false" id="cf-deck" data-act="compat-deck" aria-label="${esc(t('Steam Deck'))}"></button></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Verdict'))}</b></div><select class="sel" id="cf-verdict" aria-label="${esc(t('Verdict'))}">${['runs', 'issues', 'broken'].map((k) => `<option value="${k}">${esc(t(RUN_WORD[k]))}</option>`).join('')}</select></div>
+    <div class="set-row"><div class="k"><b>${esc(t('Note'))}</b><span>${esc(t('What happened, in your words. Optional.'))}</span></div><textarea class="field" id="cf-note" rows="3" aria-label="${esc(t('Note'))}"></textarea></div>
+    ${c.err ? `<p class="compat-err" role="alert">${esc(c.err)}</p>` : ''}
+    <div class="acts"><button type="button" class="btn main" data-act="compat-save" data-id="${esc(id)}">${esc(t('Save'))}</button><button type="button" class="btn" data-act="compat-add-open" data-id="${esc(id)}">${esc(t('Cancel'))}</button></div>
+  </div>` : '';
+  return `<div class="card compat">${head}${counts}${chips}${listHtml}${acts}
+    <p class="muted compat-note">${esc(t('These tests stay on this PC. Nothing is uploaded.'))}</p>${form}</div>`;
+}
+
 // The catalog's "players": PCs that installed or played it from RecompDeck in the last 90 days.
 function playersText(a) {
   const n = Number(a.players);
@@ -3802,7 +4021,7 @@ function gameRail(a) {
   const sys = (a.systems || []).filter((k) => OS_NAME[k]);
   // Who made it is under the title; adding it somewhere, its project page and reporting are in the
   // "…" menu. Overview has what it needs to play, and what the launcher can do for it.
-  const overview = S.tab === 'overview' ? topSpot(a) + readyCard(a) + igSlot(a, 'side') + supportCard(a) : '';
+  const overview = S.tab === 'overview' ? topSpot(a) + prepCard(a) + readyCard(a) + igSlot(a, 'side') + supportCard(a) : '';
   // The facts come first, then what the recomp adds (Overview), then the rest.
   const feats = S.tab === 'overview' ? (a.features && a.features.length ? a.features : a.tags || []).slice(0, 8) : [];
   return `<div class="stack"><div class="card"><dl class="dl">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
@@ -3928,6 +4147,7 @@ function gameBody(a) {
       ${aboutCard(a)}
       ${shotsCard(a)}
       ${runsCard(a)}
+      ${compatCard(a)}
       ${a.description ? `<div class="card"><h3 style="margin-bottom:12px">${esc(t('From the developer'))}</h3><div class="md">${md(a.description)}</div></div>` : ''}
       ${readmeCard(a)}
       ${bootNote(a) || setupGuide(a) || devSteps(a).length ? `<div class="card"><h3 style="margin:0">${esc(t('How to Set Up'))}</h3>${setupGuide(a) ? `<p style="margin:8px 0 0">${esc(setupGuide(a))}</p>` : ''}${bootNote(a) ? `<p style="margin:8px 0 0">${esc(bootNote(a))}</p>` : ''}${stepsNote(a)}</div>` : ''}
@@ -5758,6 +5978,20 @@ async function loadDlHist() {
   if (S.view === 'downloads') render(true);
   if (window.tvRedraw) window.tvRedraw();
 }
+// What each install, update and rollback ended as (install_history), read the same way as the
+// download history: the old list stays until the new one is in, so the page doesn't blink.
+async function loadInstHist() {
+  try { S.instHist = (await invoke('install_history')) || []; } catch { S.instHist = S.instHist || []; }
+  if (S.view === 'downloads') render(true);
+  if (window.tvRedraw) window.tvRedraw();
+}
+// A Recent row's chevron: its provenance panel opens and closes under the row.
+function dlInfoToggle(el) {
+  const k = `${el.dataset.id}@${el.dataset.when}`;
+  const box = S.dlInfo || (S.dlInfo = {});
+  if (box[k]) delete box[k]; else box[k] = true;
+  return render(true);
+}
 const took = (s) => (s < 60 ? tf('{n} sec', { n: Math.max(1, s) }) : tf('{n} min', { n: Math.round(s / 60) }));
 // A setup step's time left, from how fast its pct has moved since `from` (stepEvent): said only after
 // a few seconds and a bit of progress, so the first jumps don't promise too much. A step that sends
@@ -6101,6 +6335,7 @@ function dlFreeLine() {
 // launcher's own update isn't here: it has its pill in the title bar.
 function pageDownloads() {
   if (!S.dlHist) loadDlHist();
+  if (!S.instHist && typeof loadInstHist === 'function') loadInstHist();
   const hist = S.dlHist || [];
   const act = Object.keys(S.jobs).concat(Object.keys(S.paused || {}).filter((id) => !S.jobs[id])), fails = S.recent.filter((r) => !S.jobs[r.id] && r.phase === 'error');
   const ups = Object.keys(S.updates).filter((id) => S.library[id] && !S.jobs[id] && !(S.paused || {})[id]);
@@ -6189,6 +6424,32 @@ function pageDownloads() {
   const shown = latestPerGame(kept).slice(0, 40);
   const builtAfter = ui.built_after || {};
   const builtPill = (h) => (h.update && builtAfter[h.id] === h.tag ? `<span class="scan-pill built" title="${esc(t(BUILT_TIP))}">${BUILT_I}${esc(t('Built'))}</span>` : '');
+  // Where a download came from, as the core recorded it (download_history's url, host, asset,
+  // expected_size, sha256 and integrity): opened from the row with a chevron, so the list itself
+  // stays calm. A mismatch is the one thing said on the row itself, without opening anything.
+  const provOpen = S.dlInfo || (S.dlInfo = {});
+  const provKey = (h) => h.id + '@' + h.when;
+  const hasProv = (h) => !!(h.url || h.host || h.asset || h.sha256 || h.integrity || h.expected_size);
+  const integPill = (h) => (h.integrity === 'mismatch' ? `<span class="tag ended dl-mism">${esc(t('Mismatch'))}</span>` : '');
+  const shaHtml = (sha) => {
+    const full = String(sha);
+    const short = full.length > 20 ? full.slice(0, 16) + '…' : full;
+    const copy = typeof canCopyText === 'function' && canCopyText() ? ` <button type="button" class="btn sm" data-act="dl-sha" data-sha="${esc(full)}">${esc(t('Copy'))}</button>` : '';
+    return `<span class="dl-sha-w"><code class="dl-sha" title="${esc(full)}" dir="ltr">${esc(short)}</code>${copy}</span>`;
+  };
+  const provRow = (h) => {
+    const row = (k, v) => `<div class="dl-prov-row"><span>${esc(k)}</span>${v}</div>`;
+    const rows = [];
+    if (h.host) rows.push(row(t('Host'), `<span dir="ltr">${esc(h.host)}</span>`));
+    if (h.url) rows.push(row(t('Address'), `<span dir="ltr">${esc(h.url)}</span>`));
+    if (h.asset) rows.push(row(t('File'), `<span dir="ltr">${esc(h.asset)}</span>`));
+    if (h.expected_size && h.size && Number(h.expected_size) !== Number(h.size)) rows.push(row(t('Size'), esc(tf('Downloaded {got}, expected {expected}', { got: fmtB(h.size), expected: fmtB(h.expected_size) }))));
+    if (h.sha256) rows.push(row(t('SHA-256'), shaHtml(h.sha256)));
+    if (h.integrity === 'verified') rows.push(row(t('Integrity'), `<span class="tag complete">${esc(t('Verified'))}</span>`));
+    if (h.integrity === 'unverified') rows.push(row(t('Integrity'), `<span class="tag">${esc(t('Not verified'))}</span>`));
+    const warn = h.integrity === 'mismatch' ? `<p class="prov-warn">${esc(t('This download doesn\'t match its checksum.'))}</p>` : '';
+    return `<div class="dl-prov">${rows.join('')}${warn}</div>`;
+  };
   const recentRow = (h) => {
     const a = appOf(h.id), inst = S.library[h.id];
     // Patch Notes opens the game's Updates tab, where the newest release's notes start open. A
@@ -6197,17 +6458,34 @@ function pageDownloads() {
     const notes = hasNotes ? `<button type="button" class="dl-notes" data-act="upd-game" data-id="${esc(h.id)}" aria-label="${esc(t('Patch Notes'))}" title="${esc(t('Patch Notes'))}">${INFO_I}</button>` : '<span class="dl-notes" aria-hidden="true"></span>';
     const link = byId(h.id) || inst ? ` link" data-act="open" data-id="${esc(h.id)}` : '';
     // Only the store's Safe pill: every download is checked against its checksum, so saying so on
-    // each row is noise.
-    return `<div class="dl-row${link}">${wide(h.id)}<div class="mid"><b>${esc(a.name || h.name)}</b><span class="dl-sub"><span>${didWhat(h)}</span>${scanPill({ ...h, verified: false })}${builtPill(h)}</span></div><span class="dl-time">${esc(clockOf(h.when))}</span>${notes}</div>`;
+    // each row is noise. A mismatch is the exception: it's said on the row.
+    const prov = hasProv(h) ? (() => {
+      const on = !!provOpen[provKey(h)];
+      const tip = tf('Where {name} came from', { name: a.name || h.name });
+      return `<button type="button" class="dl-notes dl-info${on ? ' on' : ''}" data-act="dl-info" data-id="${esc(h.id)}" data-when="${esc(h.when)}" aria-expanded="${on}" aria-label="${esc(tip)}" title="${esc(tip)}">${CHEV_D}</button>`;
+    })() : '';
+    return `<div class="dl-row${link}">${wide(h.id)}<div class="mid"><b>${esc(a.name || h.name)}</b><span class="dl-sub"><span>${didWhat(h)}</span>${scanPill({ ...h, verified: false })}${builtPill(h)}${integPill(h)}</span></div><span class="dl-time">${esc(clockOf(h.when))}</span>${notes}${prov}</div>`;
   };
   let day = '';
   const recentRows = shown.map((h) => {
     const label = dayOf(h.when);
     const head = label === day ? '' : `<div class="dl-day">${esc(label)}</div>`;
     day = label;
-    return head + recentRow(h);
+    return head + recentRow(h) + (hasProv(h) && provOpen[provKey(h)] ? provRow(h) : '');
   }).join('');
-  const nothing = !dlCount && !ups.length && !fails.length && !shown.length;
+  // What each install, update and rollback ended as. A rollback and a failure are said as they
+  // are: the version the game was put back to, or the problem's own words.
+  const ihist = S.instHist || [];
+  const ihRow = (x) => {
+    const a = appOf(x.id);
+    const name = x.name || a.name || x.id;
+    const what = didWhat({ update: x.kind === 'update', from: x.from_tag, tag: x.to_tag });
+    const res = x.result === 'rolled_back' ? `<span class="tag paused">${esc(t('Restored Previous Version'))}</span>` : x.result === 'failed' ? `<span class="tag ended">${esc(t('Failed'))}</span>` : '';
+    const detail = x.result !== 'done' && x.detail ? `<span class="dl-sub"><span dir="auto">${esc(x.detail)}</span></span>` : '';
+    const link = byId(x.id) || S.library[x.id] ? ` link" data-act="open" data-id="${esc(x.id)}` : '';
+    return `<div class="dl-row${link}"><div class="mid"><b>${esc(name)}</b><span class="dl-sub"><span>${what}</span>${res}</span>${detail}</div><span class="dl-time">${esc(ago(x.when))}</span></div>`;
+  };
+  const nothing = !dlCount && !ups.length && !fails.length && !shown.length && !ihist.length;
   const n = (k) => `<span class="dl-n">${k}</span>`;
   const shelf = (title, count, extra, rows) => `<section class="shelf dl-shelf"><div class="shelf-h"><h2>${esc(title)}${n(count)}</h2>${extra}</div><div class="dl-list">${rows}</div></section>`;
   const updateAll = ups.length > 1 ? `<button type="button" class="btn sm" data-act="update-all">${DOWN}${esc(t('Update all'))}</button>` : '';
@@ -6217,6 +6495,7 @@ function pageDownloads() {
     ${upRows ? shelf(t('Updates ready'), ups.length, updateAll, upRows) : ''}
     ${failRows ? shelf(t('Didn\'t finish'), fails.length, '', failRows) : ''}
     ${shown.length ? shelf(t('Recent'), shown.length, clear, recentRows) : ''}
+    ${ihist.length ? shelf(t('Install History'), ihist.length, '', ihist.map(ihRow).join('')) : ''}
     ${nothing ? `<div class="empty"><h2>${esc(t('No downloads'))}</h2><p>${esc(t('Games you install or update show their progress here.'))}</p></div>` : ''}</div>`;
 }
 
@@ -6331,6 +6610,7 @@ const SET_ICONS = {
   plugins: '<path d="M10 4.5a2 2 0 0 1 4 0V6h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 0 0 0 4H19v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V20H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H5V7a1 1 0 0 1 1-1h4z"/>',
   beta: '<path d="M9.5 3h5M10 3v6.2L4.8 18.1A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.9L14 9.2V3"/><path d="M7.2 14h9.6"/>',
   network: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z"/>',
+  companion: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.8 5.3h2.4M11 18.6h2"/>',
 };
 // Hide the Site's Name (ech.rs): how the launcher's own sites are asked on a network that blocks
 // them by name. The same three choices as Big Picture's Networking.
@@ -6375,6 +6655,38 @@ function networkGroup(group, row, st) {
     <span class="acts proxy-fields"><input class="field sm" id="catalog-url" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(DEFAULT_CATALOG_URL)}" value="${esc(ui.catalog_url || '')}" aria-label="${esc(t('Catalog Address'))}"><input class="field sm" id="catalog-ttl" type="number" min="1" max="168" step="1" value="${catalogTtlFromUi(ui)}" aria-label="${esc(t('Catalog Refresh (hours)'))}"><button type="button" class="btn sm main" data-act="catalog-save">${esc(t('Save'))}</button></span></div>`;
   return group(t('Networking'), hideNameRow() + row(t('Proxy'), t('Where the launcher\'s requests go: the list, GitHub, downloads and the website. Use one if GitHub can\'t be reached from your network.'), pick) + fields + catalogFields);
 }
+// Settings → Phone Companion: the little server a phone on the same network pairs with. The core
+// says whether it's on; the window shows its word, the QR code it hands out and the link.
+function companionGroup(group, row) {
+  if (S.companion === undefined) {
+    S.companion = null;
+    invoke('companion_state').then((v) => { S.companion = v && typeof v === 'object' ? v : null; if (S.view === 'settings' && S.setTab === 'companion') setSection('companion', false); }).catch(() => { S.companion = null; });
+  }
+  const st = S.companion || {};
+  const running = !!st.running;
+  const addr = st.host && st.port ? `${st.host}:${st.port}` : '';
+  // The QR code is the core's own SVG markup: it goes in only when it is one. Nothing else here
+  // is ever inserted raw.
+  const qr = String(st.qr || '').trimStart();
+  const qrHtml = qr.startsWith('<svg') ? `<div class="pc-qr" role="img" aria-label="${esc(t('QR Code'))}">${qr}</div>` : '';
+  const ctl = running
+    ? `<button type="button" class="btn sm" data-act="companion-stop">${esc(t('Stop'))}</button>`
+    : `<button type="button" class="btn sm main" data-act="companion-start">${esc(t('Start'))}</button>`;
+  const link = running && st.link ? row(t('Pairing Link'), '', `<span class="set-ctl2"><code class="pc-link" dir="ltr">${esc(st.link)}</code><button type="button" class="btn sm" data-act="companion-copy" data-link="${esc(st.link)}">${esc(t('Copy'))}</button></span>`) : '';
+  const state = running ? (addr ? tf('On at {address}.', { address: addr }) : t('On.')) : t('Off.');
+  return group(t('Phone Companion'),
+    `<p class="set-note">${esc(state)}</p>`
+    + (running ? `<p class="set-note">${esc(t('Your phone needs to be on the same Wi-Fi network as this PC. The phone app pairs with the link.'))}</p>` : '')
+    + (qrHtml ? `<div class="pc-qr-row">${qrHtml}</div>` : '')
+    + link,
+    ctl);
+}
+// Start or stop the companion server: the core's answer (the same shape companion_state gives) is
+// kept and the section drawn again, so the button, the QR and the link say where it stands now.
+async function companionAct(act) {
+  try { S.companion = await invoke(act === 'companion-start' ? 'companion_start' : 'companion_stop'); } catch (e) { fail(e); }
+  if (S.view === 'settings' && S.setTab === 'companion') setSection('companion', false);
+}
 // Settings → Updates and Downloads starts with the launcher's own updates, apart from the games':
 // the version you're on (or the one that's ready), and its two switches. A Flatpak is updated by
 // Flatpak, so it has no switch to update itself.
@@ -6404,7 +6716,7 @@ async function saveProxy(mode) {
     if (S.view === 'settings') setSection('network', false);
   } catch (e) { fail(e); }
 }
-const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
+const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['companion', N_('Phone Companion')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
 // The Settings filter field: a section stays listed while its name has the text in it.
 function setTabOk(label, q) {
   const needle = String(q || '').trim().toLowerCase();
@@ -6851,6 +7163,9 @@ function pageSettings() {
     }
     case 'network':
       body = networkGroup(group, row, st);
+      break;
+    case 'companion':
+      body = companionGroup(group, row);
       break;
     case 'playing': {
       const hh = !!S.handheld, eff = (k) => (st[k] == null ? hh : !!st[k]);
@@ -13630,6 +13945,14 @@ async function act(el, e) {
     case 'setup': return setupModal(id);
     // The Reviews card: All Reviews, and a long note opened in place.
     case 'rep-all': return reviewsModal(id);
+    // The Compatibility Database card: its form, its filters, and its share in and out.
+    case 'compat-add-open': { const c = S.compat[id]; if (!c) return; c.form = !c.form; c.err = ''; return refreshGame(); }
+    case 'compat-deck': { const on = el.getAttribute('aria-checked') === 'true'; el.setAttribute('aria-checked', String(!on)); return; }
+    case 'compat-save': return compatSave(id);
+    case 'compat-del': return compatDel(id, el.dataset.rid);
+    case 'compat-tag': { const c = S.compat[id]; if (!c) return; c.tag = el.dataset.tag || ''; return loadCompat(id); }
+    case 'compat-export': return compatExport(id);
+    case 'compat-import': return compatImport(id);
     case 'rep-open': {
       const note = el.previousElementSibling;
       const open = note.classList.toggle('open');
@@ -13797,6 +14120,8 @@ async function act(el, e) {
     case 'dl-up': moveDlWait(id, -1); return;
     case 'dl-down': moveDlWait(id, 1); return;
     case 'play': return playGame(id);
+    // Prepare & Play's one button: the core's action picks the road (see prepPlay).
+    case 'prep-play': return prepPlay(id);
     case 'stop': return invoke('stop', { id });
     case 'resume': return invoke('resume_game').catch(fail);
     case 'version': return startInstall(id, undefined, el.dataset.tag);
@@ -13845,6 +14170,9 @@ async function act(el, e) {
     case 'set-tab': return setSection(el.dataset.k);
     case 'devshot': return devShotView(el.dataset.id, Number(el.dataset.i));
     case 'dl-clear': return saveUi({ [el.dataset.k]: Math.floor(Date.now() / 1000) });
+    // A Recent row's "where it came from": the provenance panel opens and closes under its row.
+    case 'dl-info': return dlInfoToggle(el);
+    case 'dl-sha': { const ok = await copyText(el.dataset.sha || ''); return toast(ok ? t('Copied.') : t('Couldn\'t copy.'), !ok); }
     case 'rel': return toggleRel(el);
     case 'upd-game': S.nextTab = 'updates'; S.toTabs = true; return go('game', id);
     case 'reset': return resetModal(el.dataset.k);
@@ -13915,6 +14243,9 @@ async function act(el, e) {
     case 'radius': await saveUi({ radius: Number(el.dataset.r) }); paintTheme(); return render(true);
     case 'card-opt': { const o = Object.assign({}, cardOpts()); o[el.dataset.k] = !o[el.dataset.k]; await saveUi({ card_opts: o }); return render(true); }
     case 'hide-name': { await saveSettings({ hide_name: el.dataset.k || '' }, true); return setSection('network', false); }
+    // Phone Companion: the core says whether the server is on; its answer is drawn again.
+    case 'companion-start': case 'companion-stop': return companionAct(a);
+    case 'companion-copy': { const ok = await copyText(el.dataset.link || ''); return toast(ok ? t('Copied.') : t('Couldn\'t copy.'), !ok); }
     case 'skip-backup': return invoke('skip_backup').catch(() => {});
     case 'check-all': return checkAll();
     case 'check-upd': {
@@ -14710,6 +15041,8 @@ onInstall(({ payload: p }) => {
     S.recent = [p].concat(S.recent.filter((r) => r.id !== id)).slice(0, 20);
     // Read again, keeping the old list until the new one is in, so Recent doesn't blink away.
     if (p.phase === 'done') loadDlHist();
+    // An install that ended (or failed, or was rolled back) is in the install history now.
+    if (p.phase === 'done' || p.phase === 'error') loadInstHist();
     const name = byId(id)?.name || id;
     // The library isn't refreshed yet, so this still says whether it was here before this download.
     const wasInstalled = !!S.library[id];
