@@ -289,6 +289,7 @@ The UI is plain HTML/CSS/JS in `ui/`, with no build step of its own.
 - [docs/BUILDING.md](docs/BUILDING.md): prerequisites and how to build and run it.
 - [docs/SOURCES.md](docs/SOURCES.md): the player guide — adding, checking, using and fixing your own download sources.
 - [docs/DOWNLOAD-SOURCES.md](docs/DOWNLOAD-SOURCES.md): the source format, matching, what the launcher never does.
+- [docs/SELF-HOSTED-LIBRARIES.md](docs/SELF-HOSTED-LIBRARIES.md): libraries of game files you already store — folders, NAS shares, and your own `index.json` server.
 - [docs/DEVELOPERS.md](docs/DEVELOPERS.md): what a recomp's `recomplauncher.json` can say.
 - [docs/SETUP-INPUTS.md](docs/SETUP-INPUTS.md): the named setup inputs.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the review rules.
