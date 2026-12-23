@@ -4021,7 +4021,7 @@ function gameRail(a) {
   const sys = (a.systems || []).filter((k) => OS_NAME[k]);
   // Who made it is under the title; adding it somewhere, its project page and reporting are in the
   // "…" menu. Overview has what it needs to play, and what the launcher can do for it.
-  const overview = S.tab === 'overview' ? topSpot(a) + prepCard(a) + readyCard(a) + igSlot(a, 'side') + supportCard(a) : '';
+  const overview = S.tab === 'overview' ? topSpot(a) + prepCard(a) + readyCard(a) + igSlot(a, 'side') + libraryCard(a) + supportCard(a) : '';
   // The facts come first, then what the recomp adds (Overview), then the rest.
   const feats = S.tab === 'overview' ? (a.features && a.features.length ? a.features : a.tags || []).slice(0, 8) : [];
   return `<div class="stack"><div class="card"><dl class="dl">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
@@ -5761,6 +5761,8 @@ document.addEventListener('change', (e) => {
   if (el.matches('[data-act="dl-limit-kbps"]')) { const v = Math.max(0, Math.floor(Number(el.value) || 0)); saveUi({ dl_limit_kbps: v }); const sel = el.closest('.acts') && el.closest('.acts').querySelector('[data-act="dl-limit-preset"]'); if (sel) sel.value = dlLimitPreset(v); return; }
   if (el.matches('[data-act="dl-simultaneous"]')) { saveUi({ dl_simultaneous: dlSlots({ dl_simultaneous: el.value }) }).then(() => dlBuildsNotify()); return; }
   if (el.matches('[data-act="proxy-mode"]')) { if (el.value === 'custom') { S.proxyMode = 'custom'; setSection('network', false); } else saveProxy(el.value); return; }
+  // The library kind changes what the location field is for: the form is drawn again with its field.
+  if (el.matches('[data-act="slib-kind"]')) { S.slibForm.kind = LIB_KINDS[el.value] ? el.value : 'folder'; S.slibForm.err = ''; setSection('libraries', false); return; }
   if (el.matches('[data-lk-amount]')) {
     const id = el.dataset.lkAmount, v = Number(el.value);
     setLook(id, (S.looks[id] || {}).look || '', v).then(() => paintLooks());
@@ -6611,6 +6613,8 @@ const SET_ICONS = {
   beta: '<path d="M9.5 3h5M10 3v6.2L4.8 18.1A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.9L14 9.2V3"/><path d="M7.2 14h9.6"/>',
   network: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z"/>',
   companion: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.8 5.3h2.4M11 18.6h2"/>',
+  // A stack of servers: games kept on the player's own folders, shares and servers.
+  libraries: '<rect x="4" y="4.5" width="16" height="6" rx="1.6"/><rect x="4" y="13.5" width="16" height="6" rx="1.6"/><path d="M7.5 7.5h.01M7.5 16.5h.01M11 7.5h5.5M11 16.5h5.5"/>',
 };
 // Hide the Site's Name (ech.rs): how the launcher's own sites are asked on a network that blocks
 // them by name. The same three choices as Big Picture's Networking.
@@ -6716,7 +6720,184 @@ async function saveProxy(mode) {
     if (S.view === 'settings') setSection('network', false);
   } catch (e) { fail(e); }
 }
-const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['companion', N_('Phone Companion')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
+// ---------- Self-Hosted Libraries: games already stored in folders, network shares or the player's own servers ----------
+// A third system, apart from Download sources: named libraries of files the player already has.
+// The core (src-tauri/src/libraries.rs) lists, scans and matches them; the window only draws its
+// answers and never works a match out itself. The launcher reads these files and never changes them.
+// One label per kind, for both the list's chip and the form's select, so a chip says what the
+// form offered. ('Share' on its own is the save-sharing verb's key; it isn't reused here.)
+const LIB_KINDS = {
+  folder: { label: N_('Folder'), help: N_('A folder on this PC or on your network, with games in it.') },
+  share: { label: N_('Network Share'), help: N_('A network share: \\\\server\\share on Windows, or a mounted folder like /mnt/nas/Games.') },
+  server: { label: N_('Self-Hosted Server'), help: N_('The address of your server\'s index.json, starting with http:// or https://.') },
+};
+// The core's refusal codes for library_add and its friends, in the player's words (the COMPAT_ERR way).
+const LIB_ERR = {
+  'lib-bad-name': N_('A library needs a name of 1 to 60 characters.'),
+  'lib-bad-kind': N_('That library kind doesn\'t exist. Pick a folder, a network share or a self-hosted server.'),
+  'lib-bad-location': N_('That location doesn\'t work. A folder or share needs a full path, like \\\\server\\share or /mnt/nas/Games; a server needs an address that starts with http:// or https://.'),
+  'lib-duplicate': N_('That library is already added.'),
+  'lib-not-found': N_('That library isn\'t in the list anymore.'),
+  'lib-server-fetch': N_('The server didn\'t answer. Check its address, then scan again.'),
+};
+function libErrText(e) {
+  const code = String((e && e.code) || (e && e.message) || e || '').trim();
+  return t(LIB_ERR[code] || code);
+}
+// How well a library copy matched a recomp, and what each level means: the same words the rest of
+// the launcher uses for copy levels. A name match is never a verified dump, and nothing matched is
+// picked by hand in Easy Setup.
+const LIB_LEVEL = { verified: N_('Verified'), metadata: N_('Metadata'), manual: N_('Manual') };
+const LIB_LEVEL_TIP = { verified: N_('Its files check out'), metadata: N_('The name matches: confirm it'), manual: N_('Nothing to check it by: pick its files yourself') };
+
+// The list, the add form's working state and the last scan: the core's answers, kept while the
+// section is open.
+S.slibs = undefined;
+S.slibForm = { kind: 'folder', err: '' };
+S.slibScan = null;
+async function loadSlibs() {
+  S.slibs = null;
+  try { S.slibs = (await invoke('library_list')) || []; } catch (e) { S.slibs = []; }
+  if (S.view === 'settings' && S.setTab === 'libraries') setSection('libraries', false);
+}
+async function slibToggle(id, on) {
+  try { await invoke('library_set_enabled', { id, on }); } catch (e) { return toast(libErrText(e), true); }
+  // Which libraries are on changes what a scan finds: the game pages read the matches again.
+  S.libMatches = undefined;
+  return loadSlibs();
+}
+async function slibRemove(id) {
+  try { await invoke('library_remove', { id }); } catch (e) { return toast(libErrText(e), true); }
+  S.libMatches = undefined;
+  toast(t('Library removed. Your files stay where they are.'));
+  return loadSlibs();
+}
+function slibRename(id, name) {
+  modal(`<h2>${esc(t('Rename Library'))}</h2>
+    <p class="muted">${esc(t('A name to find the library by. Only the name changes; your files stay where they are.'))}</p>
+    <div class="acts"><input class="field" id="slib-rename" type="text" maxlength="60" value="${esc(name || '')}" aria-label="${esc(t('Name'))}"></div>
+    <div class="acts"><button type="button" class="btn main" data-x="ok">${esc(t('Save'))}</button><button type="button" class="btn" data-x="no">${esc(t('Cancel'))}</button></div>`,
+    async (x, close) => {
+      if (x.dataset.x !== 'ok') return;
+      const next = String(($('#slib-rename') || {}).value || '').trim();
+      close();
+      if (!next || next === name) return;
+      try { await invoke('library_rename', { id, name: next }); } catch (e) { return toast(libErrText(e), true); }
+      toast(t('Renamed.'));
+      S.libMatches = undefined;
+      return loadSlibs();
+    }, t('Rename Library'));
+}
+async function slibAdd(name, kind, location) {
+  const nm = String(name || '').trim(), loc = String(location || '').trim();
+  let lib;
+  try { lib = await invoke('library_add', { name: nm, kind, location: loc }); } catch (e) { S.slibForm.err = libErrText(e); return; }
+  S.slibForm = { kind, err: '' };
+  S.slibScan = null;
+  // The new library can hold copies: the game pages read the matches again.
+  S.libMatches = undefined;
+  toast(tf('Library {name} added.', { name: (lib && lib.name) || nm }));
+  return loadSlibs();
+}
+// The folder picker, the same one the ROM folders use: the picked folder fills the location field.
+async function slibPick() {
+  const p = await pickFile({ title: t('A folder with games you already have'), directory: true }).catch(fail);
+  if (!p) return;
+  const box = $('#slib-loc');
+  if (box) box.value = typeof p === 'string' ? p : p.path;
+}
+async function slibScan() {
+  S.slibScan = { busy: true };
+  if (S.view === 'settings' && S.setTab === 'libraries') setSection('libraries', false);
+  let entries = null, err = '';
+  try { entries = (await invoke('library_scan_all')) || []; } catch (e) { err = libErrText(e); }
+  S.slibScan = entries ? { busy: false, when: Date.now(), entries } : { busy: false, err };
+  if (entries) {
+    // The scan changed what the libraries hold: the game pages read the matches again.
+    S.libMatches = undefined;
+    toast(tn(entries.length, '1 game found.', '{n} games found.'));
+  }
+  if (S.view === 'settings' && S.setTab === 'libraries') setSection('libraries', false);
+}
+// Settings → Self-Hosted Libraries: the list with each library's switch and actions, the way to
+// add one, and the scan. Everything here is drawn from the core's answers (library_list,
+// library_scan_all); the window keeps no copy of what they are.
+function librariesSection(group, row, sw) {
+  const f = S.slibForm, list = S.slibs, scan = S.slibScan || {};
+  const kind = LIB_KINDS[f.kind] ? f.kind : 'folder';
+  const chip = (k) => `<span class="tag">${esc(LIB_KINDS[k] ? t(LIB_KINDS[k].label) : k)}</span>`;
+  const rows = Array.isArray(list) && list.length
+    ? list.map((l) => `<div class="set-row"><div class="k"><b>${esc(l.name)}</b><span class="path" title="${esc(l.location)}">${esc(l.location)}</span></div>
+      <span class="acts set-ctl2">${chip(l.kind)}${sw(l.id, l.enabled, l.name, 'slib-toggle')}
+      <button type="button" class="btn sm" data-act="slib-rename" data-id="${esc(l.id)}" data-name="${esc(l.name)}">${esc(t('Rename'))}</button>
+      <button type="button" class="btn sm danger" data-act="slib-remove" data-id="${esc(l.id)}">${esc(t('Remove'))}</button></span></div>`).join('')
+    : `<p class="set-empty">${esc(list == null ? t('Loading…') : t('No libraries yet. Add a folder, a network share or a self-hosted server below.'))}</p>`;
+  // The location field: a picked folder for Folder, a typed path for Share, the server's address for Server.
+  const loc = kind === 'server'
+    ? `<input class="field sm" id="slib-loc" type="text" inputmode="url" placeholder="http://192.168.1.100:8080/index.json" autocomplete="off" spellcheck="false" aria-label="${esc(t('Location'))}">`
+    : `<input class="field sm" id="slib-loc" type="text" placeholder="${kind === 'share' ? '\\\\server\\share or /mnt/nas/Games' : ''}" autocomplete="off" spellcheck="false" aria-label="${esc(t('Location'))}">${kind === 'folder' ? `<button type="button" class="btn sm" data-act="slib-pick">${esc(t('Choose Folder…'))}</button>` : ''}`;
+  const form = `<div class="set-row"><div class="k"><b>${esc(t('Name'))}</b><span>${esc(t('A name to find the library by.'))}</span></div><input class="field sm" id="slib-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="${esc(t('Name'))}"></div>`
+    + `<div class="set-row"><div class="k"><b>${esc(t('Kind'))}</b></div><select class="sel" data-act="slib-kind" aria-label="${esc(t('Kind'))}">${Object.keys(LIB_KINDS).map((k) => `<option value="${k}"${kind === k ? ' selected' : ''}>${esc(t(LIB_KINDS[k].label))}</option>`).join('')}</select></div>`
+    + `<div class="set-row"><div class="k"><b>${esc(t('Location'))}</b><span>${esc(t(LIB_KINDS[kind].help))}</span></div><span class="acts set-ctl2">${loc}</span></div>`
+    + (f.err ? `<p class="compat-err" role="alert">${esc(f.err)}</p>` : '')
+    + `<div class="set-row"><div class="k"></div><span class="acts"><button type="button" class="btn sm main" data-act="slib-add">${esc(t('Add a Library'))}</button></span></div>`;
+  return group(t('Self-Hosted Libraries'),
+      `<p class="set-note">${esc(t('The folders, network shares and self-hosted servers holding games you already have. The launcher reads them to offer a copy you already own on a game\'s page. It never changes your files. This is separate from Download sources.'))}</p>`
+      + rows
+      + row(t('Scan Libraries'), t('Look through every library you turned on, and match what it holds against recomps.'), `<button type="button" class="btn sm"${scan.busy ? ' disabled' : ''} data-act="slib-scan">${esc(scan.busy ? t('Scanning…') : t('Scan Libraries'))}</button>`)
+      + (scan.err ? `<p class="compat-err" role="alert">${esc(scan.err)}</p>` : '')
+      + (Array.isArray(scan.entries) ? `<p class="set-note">${esc(tn(scan.entries.length, '1 game found.', '{n} games found.'))}</p>` : ''))
+    + group(t('Add a Library'), form);
+}
+
+// The core's matches for every recomp (library_matches), asked once and kept: an empty answer is
+// an answer, so a game with no library copy stays quiet. Read again after a scan or a change.
+S.libMatches = undefined;
+function loadLibMatches() {
+  if (S.libMatches !== undefined) return;
+  S.libMatches = null;
+  invoke('library_matches').then((v) => {
+    S.libMatches = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    if (S.view === 'game' && S.arg) refreshGame();
+    if (window.tvRefresh && document.body.classList.contains('tv-on')) window.tvRefresh();
+  }).catch(() => { S.libMatches = {}; });
+}
+// The copies the libraries hold for a recomp: [] when it has none, null while the core is asked.
+function libMatchesFor(id) {
+  if (S.libMatches === undefined) { loadLibMatches(); return null; }
+  return (S.libMatches || {})[id] || [];
+}
+// On the game's page, under Ready to Play: the copies the player already stores, and the way to use
+// one. Folder and share copies go through the same set_game_copy road as picking the file by hand;
+// a server's file isn't downloaded yet, so it only says where it is.
+function libraryCard(a) {
+  const list = libMatchesFor(a.id);
+  if (!list || !list.length) return '';
+  const inst = !!S.library[a.id];
+  const row = (m) => {
+    const where = String(m.kind === 'server' ? m.url || '' : m.path || '');
+    const lv = LIB_LEVEL[m.level] ? `<span class="tag${m.level === 'verified' ? ' complete' : m.level === 'manual' ? ' quiet' : ''}" title="${esc(t(LIB_LEVEL_TIP[m.level]))}">${esc(t(LIB_LEVEL[m.level]))}</span>` : '';
+    let act;
+    if (m.kind === 'server') act = `<span class="tag quiet">${esc(tf('Available on {name}', { name: m.library_name }))}</span>`;
+    else if (!inst) act = `<button type="button" class="btn sm" disabled>${esc(t('Install First'))}</button>`;
+    else act = `<button type="button" class="btn sm main" data-act="slib-use" data-id="${esc(a.id)}" data-path="${esc(m.path)}">${esc(t('Use It'))}</button>`;
+    return `<div class="set-row"><div class="k"><b>${esc(m.library_name)} · ${esc(m.game)}</b><span class="path" title="${esc(where)}">${esc(midShort(where))}</span></div><span class="acts set-ctl2">${lv}${act}</span></div>`;
+  };
+  return `<div class="card libmatch"><div class="card-h"><h3>${esc(t('In Your Self-Hosted Libraries'))}</h3></div>${list.map(row).join('')}</div>`;
+}
+// "Use It" on a library copy: the same road as pickCopy, with the path the scan already has. The
+// game reads the file where it is; nothing is copied or moved.
+async function libUseCopy(id, path) {
+  const p = String(path || '');
+  if (!p) return false;
+  try { await invoke('set_game_copy', { id, path: p }); } catch (e) { toast(libErrText(e), true); return false; }
+  delete S.setup[id];
+  await loadSetup(id);
+  toast(t('Got it. Press Play.'));
+  return true;
+}
+
+const SET_SECTIONS = [['general', N_('General')], ['report', N_('Report a Problem')], ['beta', N_('Beta')], ['account', N_('Account')], ['reviews', N_('Reviews')], ['library', N_('Games and folders')], ['bring', N_('Bring Your Games')], ['libraries', N_('Self-Hosted Libraries')], ['updates', N_('Updates and downloads')], ['sources', N_('Download sources')], ['network', N_('Networking')], ['companion', N_('Phone Companion')], ['playing', N_('While Playing')], ['look', N_('Appearance')], ['bigpicture', N_('Big Picture mode')], ['plugins', N_('Plugins')], ['pads', N_('Controllers')], ['pc', N_('Your PC')], ['dev', N_('Developers')], ['changelog', N_('Changelog')], ['about', N_('About')]];
 // The Settings filter field: a section stays listed while its name has the text in it.
 function setTabOk(label, q) {
   const needle = String(q || '').trim().toLowerCase();
@@ -7159,6 +7340,13 @@ function pageSettings() {
         // Game accounts (optional): shown only when the helpers are there, so a pageSettings
         // drawn without them (as some tests draw it) still works.
         + (typeof gameAccountsGroup === 'function' ? gameAccountsGroup(group, row) : '');
+      break;
+    }
+    case 'libraries': {
+      // The libraries and the last scan are the core's answers, read once and refreshed when the
+      // player changes something (loadSlibs, slibScan).
+      if (S.slibs === undefined) loadSlibs();
+      body = librariesSection(group, row, sw);
       break;
     }
     case 'network':
@@ -14271,6 +14459,14 @@ async function act(el, e) {
     case 'rom-remove': await saveSettings({ rom_dirs: (S.settings.rom_dirs || []).filter((d) => d !== el.dataset.path) }); return scanRoms();
     case 'rom-scan': return scanRoms();
     case 'rom-emus': return emuFolders();
+    // Self-Hosted Libraries: the core owns the data (library_* commands); these only ask it.
+    case 'slib-toggle': return slibToggle(el.dataset.k, el.getAttribute('aria-checked') !== 'true');
+    case 'slib-rename': return slibRename(el.dataset.id, el.dataset.name);
+    case 'slib-remove': return slibRemove(el.dataset.id);
+    case 'slib-add': return slibAdd(($('#slib-name') || {}).value, S.slibForm.kind, (($('#slib-loc') || {}).value));
+    case 'slib-pick': return slibPick();
+    case 'slib-scan': return slibScan();
+    case 'slib-use': return libUseCopy(id, el.dataset.path).then((ok) => { if (ok && S.view === 'game') render(true); });
     case 'copies': return copiesModal(id);
     case 'palette': return openPalette();
     case 'tv': return window.enterTV && window.enterTV();

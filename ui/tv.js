@@ -1941,8 +1941,27 @@
     </section>`;
   }
 
+  // The game's copies in the player's self-hosted libraries (the desktop's libraryCard, in TV's
+  // words): the core's matches, the same levels, and the same "Use It" road (libUseCopy in app.js).
+  function tvLibBlock(id) {
+    const list = typeof libMatchesFor === 'function' ? libMatchesFor(id) : null;
+    if (!list || !list.length) return '';
+    const g = S.library[id];
+    const row = (m, i) => {
+      const where = String(m.kind === 'server' ? m.url || '' : m.path || '');
+      const level = typeof LIB_LEVEL !== 'undefined' && LIB_LEVEL[m.level] ? t(LIB_LEVEL[m.level]) : '';
+      const sub = [where, level].filter(Boolean).join(' · ');
+      const head = `<span class="k">${esc(m.library_name)} · ${esc(m.game)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
+      if (m.kind === 'server') return `<div class="tv-item"><span class="k">${esc(m.library_name)} · ${esc(m.game)}<small>${esc(sub)}</small></span><span class="tv-pill">${esc(tf('Available on {name}', { name: m.library_name }))}</span></div>`;
+      if (!g) return `<div class="tv-item off"><span class="k">${esc(m.library_name)} · ${esc(m.game)}<small>${esc(sub)}</small></span><span class="tv-pill">${esc(t('Install First'))}</span></div>`;
+      return `<button type="button" class="tv-item" data-f data-key="lib:${i}" data-tvact="slibuse" data-id="${esc(id)}" data-path="${esc(m.path)}">${head}<span class="tv-pill">${esc(t('Use It'))}</span></button>`;
+    };
+    return `<section class="tv-block"><h3>${esc(t('In Your Self-Hosted Libraries'))}</h3><div class="tv-panel" data-f data-key="g-libs">${list.map(row).join('')}</div></section>`;
+  }
+
   function pageGame(id) {
     wantCounts();
+    if (typeof loadLibMatches === 'function') loadLibMatches();
     const a = byId(id) || (S.library[id] ? libApp(S.library[id]) : null);
     if (!a) return pageHome();
     const g = S.library[id];
@@ -2028,7 +2047,7 @@
           ${a.soon && !a.custom ? `<p class="tv-soon-note" dir="auto">${esc(soonNoteText(a))}</p>` : ''}
           ${stNote}
           ${tagsOf(a).length ? `<div class="tv-acts tv-tags" aria-label="${esc(t('Tags'))}">${tagsOf(a).map((tg) => `<button type="button" class="tv-tag" data-f data-key="tag:${esc(tg)}" data-tvact="tag" data-tag="${esc(tg)}">${window.FeatIcons ? window.FeatIcons.svg(window.FeatIcons.feat(tg), 19) : ''}<span>${esc(tg)}</span></button>`).join('')}</div>` : ''}
-          ${ownAbout(a.id) ? `<section class="tv-block"><h3>${esc(t('Your Description'))}</h3><div class="tv-panel" data-f data-key="g-own"><p class="tv-about" dir="auto">${esc(ownAbout(a.id))}</p></div></section>` : ''}${about}${checkBlock}${shotRow}${achGameTV(id)}
+          ${ownAbout(a.id) ? `<section class="tv-block"><h3>${esc(t('Your Description'))}</h3><div class="tv-panel" data-f data-key="g-own"><p class="tv-about" dir="auto">${esc(ownAbout(a.id))}</p></div></section>` : ''}${about}${checkBlock}${tvLibBlock(id)}${shotRow}${achGameTV(id)}
         </div>
         ${aside}
       </div>${(() => { const inc = a.parent ? [] : gamesOf(a.id, a).map((x) => byId(a.id + '--' + x.id)).filter(Boolean); return inc.length ? row('inc', tn(inc.length, 'Includes 1 Game', 'Includes {n} Games'), inc.map((x) => poster(x, 'inc:' + x.id)).join('')) : ''; })()}${(() => { const like = moreLike(a); return like.length ? row('like', t('More like this'), like.map((x) => poster(x, 'm:' + x.id)).join('')) : ''; })()}`, 'game')}
@@ -3582,6 +3601,8 @@
       case 'romadd': sfx('select'); await addRomFolder(); return draw(true);
       case 'spgo': { const n = Number(id); if (!n) return; sfx('select'); return invoke('open_url', { url: `${SITE}/api/spons.php?go=${n}` }).catch(fail); }
       case 'haveit': sfx('select'); return window.haveIt(id);
+      // A copy in the player's self-hosted libraries: the same set_game_copy road as the desktop's.
+      case 'slibuse': sfx('select'); return Promise.resolve(window.libUseCopy ? window.libUseCopy(id, el.dataset.path) : null).then(() => draw(true));
       case 'pick-copy': case 'setup': case 'setup-reopen': sfx('select'); return tvSetup(id);
       case 'setupreq': return tvSetupReq(id);
       case 'pickgame': { const p = $('[data-key^="inc:"]'); if (p) { sfx('move'); focus(p); } return; }
