@@ -34,7 +34,8 @@ test('a project\'s own setup file arriving refreshes Easy Setup', () => {
 });
 
 test('the developer check names whose file the launcher uses: the release\'s copy, or our profile', () => {
-  assert.match(app, /release: t\('Your release\\'s file, as recomplauncher\.com read it'\), ours: t\('RecompDeck\\'s profile for this game'\)/);
+  // The fork reads the release's copy itself: the line names the launcher, not the old site.
+  assert.match(app, /release: t\('Your release\\'s file, as the launcher read it'\), ours: t\('RecompDeck\\'s profile for this game'\)/);
   assert.doesNotMatch(app, /'built-in': t\(|repo: t\('The recomplauncher\.json in its project'\)/);
 });
 

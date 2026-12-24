@@ -121,7 +121,7 @@ test('Settings > About always has the banner, and it opens the same window', asy
       SET_SECTIONS: [['about', 'About']], SET_ICONS: {}, DL_LIMITS: [0], OS_NAME: { windows: 'Windows' },
       okMark: () => '', ownedGames: () => [], homePinned: () => false, bgMode: () => '', setClock: () => {},
       autoInstall: () => false, autoUpdateAll: () => false, verName: String, discordUrl: () => '',
-      SUPPORT: 'https://recomplauncher.com/support', SITE: 'https://recomplauncher.com', HEART: '', DISCORD: '',
+      SITE: 'https://recomplauncher.com', HEART: '', DISCORD: '',
       starBanner: api.starBanner, starModal: () => { opened++; },
     });
     c.window = c;
@@ -129,7 +129,7 @@ test('Settings > About always has the banner, and it opens the same window', asy
     vm.runInContext(fn(app, 'pageSettings') + fn(app, 'act'), c);
     const html = c.pageSettings();
     const at = html.indexOf('<div class="star-banner">');
-    assert.ok(at > html.indexOf('>About<') && at < html.indexOf('>Support<'), 'between About and Support');
+    assert.ok(at > html.indexOf('>About<') && at < html.indexOf('>Community<'), 'between About and Community');
     assert.match(html.slice(at), /^<div class="star-banner">[^]*?<button type="button" class="btn star-go" data-act="star">/);
     await c.act({ dataset: { act: 'star' } });
     assert.equal(opened, 1);
@@ -155,7 +155,7 @@ test('Big Picture has Star on GitHub in Settings > About, reachable with the pad
   c.window = c;
   vm.runInContext(fn(tv, 'pageSettings', '  ') + fn(tv, 'activate', '  '), c);
   const html = c.pageSettings();
-  const about = html.slice(html.indexOf('<h3 class="tv-lh">About</h3>'), html.indexOf('data-key="s:support"'));
+  const about = html.slice(html.indexOf('<h3 class="tv-lh">About</h3>'), html.indexOf('data-key="s-about"'));
   // data-f: the pad can land on it.
   assert.match(about, /<button type="button" class="tv-item tv-star" data-f data-key="s:star" data-tvact="star">[^]*Star on GitHub/);
   await c.activate({ dataset: { tvact: 'star', key: 's:star' }, closest: () => null });

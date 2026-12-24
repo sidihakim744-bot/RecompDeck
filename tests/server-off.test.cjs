@@ -76,7 +76,7 @@ function settingsHtml(server, setTab) {
     autoInstall: () => false, autoUpdateAll: () => false,
     fmtB: String, folderCounts: () => '', sharedLibraryNote: () => '', fbIcon: () => '', INFO_I: '', dlssGroup: () => '', steamSyncGroup: () => '',
     devAllowed: () => false, clockSelect: () => '', clockRow: () => '', hideNameItem: () => '', monitorPicked: () => '', monitorName: () => '', launchboxRow: () => '',
-    startAtLoginNote: () => '', discordUrl: () => '', starBanner: () => '', verName: String, SITE: 'https://site.example', SUPPORT: 'https://support.example', DISCORD: '',
+    startAtLoginNote: () => '', discordUrl: () => '', starBanner: () => '', verName: String, SITE: 'https://site.example', DISCORD: '',
     sponsAccountOff: () => true, invoke: async () => ({}), pathGroup: () => '',
   });
   c.window = c;

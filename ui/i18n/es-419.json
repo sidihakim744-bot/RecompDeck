@@ -4309,5 +4309,13 @@
  "In Your Self-Hosted Libraries": "In Your Self-Hosted Libraries",
  "Available on {name}": "Available on {name}",
  "Install First": "Install First",
- "Use It": "Use It"
+ "Use It": "Use It",
+ "Can't reach the catalog right now.": "Can't reach the catalog right now.",
+ "Can't reach the catalog right now, so this is the list saved on your PC.": "Can't reach the catalog right now, so this is the list saved on your PC.",
+ "Can't reach the catalog right now. Try again in a bit.": "Can't reach the catalog right now. Try again in a bit.",
+ "Can't reach the site right now. Try again in a bit.": "Can't reach the site right now. Try again in a bit.",
+ "Your release's file, as the launcher read it": "Your release's file, as the launcher read it",
+ "RecompDeck {to} was put in place but didn't start, so {now} was put back. You can try the update again, or download it from RecompDeck's releases page.": "RecompDeck {to} was put in place but didn't start, so {now} was put back. You can try the update again, or download it from RecompDeck's releases page.",
+ "RecompDeck {to} didn't go in or didn't start, so this is still {now}. You can try the update again, or download it from RecompDeck's releases page.": "RecompDeck {to} didn't go in or didn't start, so this is still {now}. You can try the update again, or download it from RecompDeck's releases page.",
+ "See the release notes.": "See the release notes."
 }

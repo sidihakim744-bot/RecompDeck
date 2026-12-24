@@ -1918,5 +1918,14 @@
  "In Your Self-Hosted Libraries": "Dans vos bibliothèques auto-hébergées",
  "Available on {name}": "Disponible sur {name}",
  "Install First": "Installez-le d'abord",
- "Use It": "L'utiliser"
+ "Use It": "L'utiliser",
+ "Can't reach the catalog right now.": "Impossible de joindre le catalogue pour le moment.",
+ "Can't reach the catalog right now, so this is the list saved on your PC.": "Impossible de joindre le catalogue pour l'instant : voici la liste enregistrée sur ton PC.",
+ "Can't reach the catalog right now. Try again in a bit.": "Impossible de joindre le catalogue pour l'instant. Réessaie dans un moment.",
+ "Can't reach the site right now. Try again in a bit.": "Impossible de joindre le site pour l'instant. Réessaie dans un moment.",
+ "Your release's file, as the launcher read it": "Le fichier de votre version, tel que le launcher l'a lu",
+ "RecompDeck {to} was put in place but didn't start, so {now} was put back. You can try the update again, or download it from RecompDeck's releases page.": "RecompDeck {to} a été mis en place mais n'a pas démarré, {now} a donc été restauré. Vous pouvez réessayer la mise à jour, ou la télécharger depuis la page des versions de RecompDeck.",
+ "RecompDeck {to} didn't go in or didn't start, so this is still {now}. You can try the update again, or download it from RecompDeck's releases page.": "RecompDeck {to} ne s'est pas installé ou n'a pas démarré, vous avez donc toujours {now}. Vous pouvez réessayer la mise à jour, ou la télécharger depuis la page des versions de RecompDeck.",
+ "See the release notes.": "Voir les notes de version.",
+ "On GitHub": "Sur GitHub"
 }

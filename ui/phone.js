@@ -442,7 +442,7 @@
   function viewHome() {
     const all = pool();
     if (!all.length) {
-      const why = S.listGate ? gate() : empty('home', esc(S.offline ? t("Can't reach recomplauncher.com right now.") : t('Loading…')));
+      const why = S.listGate ? gate() : empty('home', esc(S.offline ? t("Can't reach the catalog right now.") : t('Loading…')));
       return `<header class="ph-vhd" data-key="hd"><h1 class="ph-disp ph-vt">RecompDeck</h1></header>${why}${continueRow()}`;
     }
     const feats = featured(), top = ranked(), genres = homeGenres();
@@ -472,7 +472,7 @@
     // With PC Discovery on: the phone's games or the PC's.
     const sys = pcOn() ? `<div class="ph-padx ph-catsys" data-key="sys"><div class="ph-pick">${seg('catsys', [`${ic('phone', 's')}${esc(t('Phone'))}`, `${ic('tv', 's')}PC`], pc ? 1 : 0, true)}</div></div>` : '';
     if (!all.length) {
-      const why = pc ? empty('tv', esc(PCX.failed ? t("Can't reach recomplauncher.com right now.") : t('Loading…'))) : gate() || empty('catalog', esc(S.offline ? t("Can't reach recomplauncher.com right now.") : t('No games yet')));
+      const why = pc ? empty('tv', esc(PCX.failed ? t("Can't reach the catalog right now.") : t('Loading…'))) : gate() || empty('catalog', esc(S.offline ? t("Can't reach the catalog right now.") : t('No games yet')));
       return head + sys + why;
     }
     const az = sortList(all);
@@ -871,7 +871,6 @@
       <div class="ph-panel ph-set" data-key="about"><h3>${esc(t('About'))}</h3>
         ${link('lang', t('Language'), lang, 'data-act="lang"')}
         ${link('discord', 'Discord', t('Help, news and other players'), 'data-act="discord"')}
-        ${link('heart', t('Support Us'), t('Help keep it running and growing'), 'data-act="support"')}
         ${srv ? link('globe', 'recomplauncher.com', '', 'data-act="site"') : ''}
         ${srow(tf('RecompDeck {v}', { v: S.version || '' }), engine(), '')}</div></div>`;
   }
@@ -2364,7 +2363,6 @@
       }
       case 'discord': return invoke('open_url', { url: discordUrl() }).catch(fail);
       case 'site': return invoke('open_url', { url: SITE }).catch(fail);
-      case 'support': return invoke('open_url', { url: SUPPORT }).catch(fail);
       case 'copy-logs': {
         let log = '';
         try { log = await invoke('android_log'); } catch (e) { return fail(e); }
@@ -2431,7 +2429,7 @@
         if (pcOn()) pcLoad(true);
         if (typeof androidSync === 'function') await androidSync();
         S.rels = {};
-        toast(offNow() ? t('Can\'t reach recomplauncher.com right now. Try again in a bit.') : t('The Catalog is up to date.'));
+        toast(offNow() ? t('Can\'t reach the catalog right now. Try again in a bit.') : t('The Catalog is up to date.'));
         return refresh();
       }
       case 'check-upd': {
@@ -2443,7 +2441,7 @@
         const ok = await checkUpdates(fresh);
         b.disabled = false;
         const n = updatesList().length;
-        toast(n ? tn(n, '1 update ready', '{n} updates ready') : ok === true && offNow() ? t('Can\'t reach recomplauncher.com right now. Try again in a bit.') : t('Everything is up to date.'));
+        toast(n ? tn(n, '1 update ready', '{n} updates ready') : ok === true && offNow() ? t('Can\'t reach the site right now. Try again in a bit.') : t('Everything is up to date.'));
         return refresh();
       }
       case 'tv': return toTV();
@@ -2936,7 +2934,7 @@
   }
   function bpHome() {
     const sh = bpShelf();
-    if (!sh.length) return `<div class="ph-bpnone" data-key="none">${S.listGate ? gate() : `<span class="ph-spin"></span><span>${esc(S.offline ? t("Can't reach recomplauncher.com right now.") : t('Loading…'))}</span>`}</div>`;
+    if (!sh.length) return `<div class="ph-bpnone" data-key="none">${S.listGate ? gate() : `<span class="ph-spin"></span><span>${esc(S.offline ? t("Can't reach the catalog right now.") : t('Loading…'))}</span>`}</div>`;
     if (!sh.some((a) => a.id === bp.focus)) bp.focus = sh[0].id;
     const shelf = sh.map((a) => `<button type="button" class="ph-press${a.id === bp.focus ? ' f' : ''}" data-bp="focus" data-id="${esc(a.id)}" data-key="s:${esc(a.id)}" aria-label="${esc(a.name)}">${coverBox(a, '', '', 180)}</button>`).join('');
     return `<div class="ph-bpscroll home" data-key="home"><section class="ph-bphero" data-key="hero">${bpInfo(appOf(bp.focus))}<div class="ph-bpshelf" data-key="shelf">${shelf}</div></section><div class="ph-bprows" data-key="rows">${bpRows()}</div></div>`;
@@ -3235,7 +3233,6 @@
       ${head('about', t('About'))}
       ${go('lang', t('Language'), '', 'data-act="lang" data-key="s-lang"', lang)}
       ${go('discord', 'Discord', t('Help, news and other players'), 'data-act="discord" data-key="s-dc"')}
-      ${go('heart', t('Support Us'), t('Help keep it running and growing'), 'data-act="support" data-key="s-support"')}
       ${srv ? go('globe', 'recomplauncher.com', '', 'data-act="site" data-key="s-site"') : ''}
       <div class="ph-bprow set" data-f data-key="s-ver"><span class="ph-col ph-grow"><span>${esc(tf('RecompDeck {v}', { v: S.version || '' }))}</span><small>${esc(engine())}</small></span></div>
       <button type="button" class="ph-bprow ph-press" data-bp="exit" data-key="exitrow">${ic('phone', 's')}<span>${esc(t('Leave Big Picture Mode'))}</span></button></div></div>`;

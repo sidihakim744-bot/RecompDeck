@@ -230,10 +230,11 @@ test("the verified developer's name gets the tick", () => {
   assert.match(render({}, FOLDER, { name: 'Dev', verified: true }, true), /By Dev<svg class="vtick"/);
 });
 
-test('the issue links the AI agent file and the guide', () => {
+test('the issue links the guide in RecompDeck\'s own repository', () => {
   const issue = issueOf(render({ support: { sdk: 'none' } }, null, { name: 'Dev', verified: true }));
-  assert.match(issue, /recomplauncher-agent\.md/);
-  assert.match(issue, /recomplauncher\.com\/sdk/);
+  // The fork has no agent file of its own: the issue sends developers to the docs in its repo.
+  assert.match(issue, /github\.com\/sidihakim744-bot\/RecompDeck\/blob\/main\/docs\/DEVELOPERS\.md/);
+  assert.doesNotMatch(issue, /recomplauncher\.com/, 'no pointer to the original project\'s site');
 });
 
 test("the issue names each missing feature's part of the file", () => {
