@@ -80,6 +80,10 @@ credited (License, below). RecompDeck develops on that base:
 - **Easy Setup from the recomp's own manifest:** a recomp declares what it needs in its own
   `recomplauncher.json`. The launcher checks your copy once, fills in its setup, and after that
   you just press Play.
+- **Prepare & Play:** every game's page carries a readiness card — the game installed, a compatible
+  version, your original files, the files it needs, its setup, disk space and a pre-launch check —
+  with a progress bar and one button that does the next right thing: install, pick your copy, set
+  up, update or play.
 - **Your own download sources:** add your own game lists — by link, or from a JSON file on your
   PC — and their games join the Catalog, download, unpack and land in your Library like any
   other game. Every list is yours: the project provides none, and yours stay in the launcher's
@@ -92,7 +96,15 @@ credited (License, below). RecompDeck develops on that base:
 - **Available on the covers:** a discrete **Available** badge on a recomp's cover when a
   compatible original game is in your sources, or a muted **Unavailable** chip when it isn't, so
   you know before you open the page.
+- **Self-hosted libraries:** point RecompDeck at game files you already store — a folder, a
+  NAS/network share, or your own `index.json` server. It reads them and never changes them, matches
+  them to recomps at the same verified / metadata / manual levels, and offers them on the game's
+  page, so you can play from a copy you own instead of downloading it twice
+  ([guide](docs/SELF-HOSTED-LIBRARIES.md)).
 - **Library:** every game in one place, with its setup, saves, mods, screenshots and play time.
+- **Compatibility database:** test a game and keep the result on your PC — the exact release, your
+  config and the copy you tested, with a verdict and a note. Reports stay local and exportable;
+  the launcher uploads nothing.
 - **Coming soon:** recomps still in preparation, in one list — save one and the launcher
   tells you the day it lands, and you can ask for a recomp that is missing.
 - **Source kinds:** every download source carries a kind — Repack, Pre-installed, Scene
@@ -107,12 +119,19 @@ credited (License, below). RecompDeck develops on that base:
   its verified state. Recomp updates are checked at launch and every 30 minutes — or press
   **Check for updates** there or in Settings → Updates any time. Auto-download stays off
   unless you turn it on per game or for all games.
+- **Trust and integrity:** every download records where it came from — the exact URL, its host, the
+  asset's name, the size the release announced beside the bytes that landed, its SHA-256 and an
+  integrity verdict. Installs are transactional: when one fails the previous version is put back,
+  and the install history says when that happened.
 - **Settings:** language and clock format, appearance, hiding AI-assisted recomps or their
   labels, hidden games, Proton choices, Big Picture, plugins and controllers — all under
   **Settings**, with a filter box to find any option.
 - **Big Picture and Android:** a controller-first TV layout, and a companion Android app
   ([RecompDeck Mobile](https://github.com/sidihakim744-bot/RecompDeck-Mobile)); see
   [docs/BUILDING.md](docs/BUILDING.md) for the Android build and its current status.
+- **Phone companion:** pair the RecompDeck Mobile app with your PC on your own network — see its
+  Library, watch its downloads, queue an install or an update from the phone, and send it a source
+  list. The phone reads your PC and asks it to act; it never reaches anything else.
 
 ## Quick start
 
