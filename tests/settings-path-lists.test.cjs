@@ -17,6 +17,9 @@ function libraryPage(settings, libs = []) {
       os: 'windows', settings, libs, library: {}, owned: {}, roms: [],
       ids: { usage: 'usage-id', stats: 'stats-id' }, setTab: 'library', view: 'settings',
     },
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs).
+    // These tests run with a server present; server-off hiding is in server-off.test.cjs.
+    serverOn: () => true,
     t: (s) => s, N_: (s) => s, tc: (s) => s, esc: String, MI: {},
     tf: (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]),
     LANGS: [['en', 'English']], systemLang: () => 'en',

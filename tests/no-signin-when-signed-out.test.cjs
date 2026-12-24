@@ -51,10 +51,12 @@ test('signed in, Settings > Account still shows the account and signing out', ()
 // ---------- the sidebar button ----------
 function accountBits(S) {
   const b = { hidden: false, innerHTML: '', title: '', classList: { toggle() {} } };
-  const fn = new Function('S', '$', 'window', `${plain}
+  // renderAccountBits hides the button with no server (net.rs); these tests run with a server
+  // present so they keep testing the sign-in gate (server-off hiding is in server-off.test.cjs).
+  const fn = new Function('S', '$', 'window', 'serverOn', `${plain}
     const reportsUnread = () => false;
     ${block(account, 'function renderAccountBits(')}
-    return renderAccountBits;`)(S, () => b, {});
+    return renderAccountBits;`)(S, () => b, {}, () => true);
   fn();
   return b;
 }
@@ -74,7 +76,9 @@ test('signed in, the sidebar account button shows the player', () => {
 function firstSteps(S) {
   const stepsLine = firstrun.match(/^  const steps = .*$/m)[0];
   const stepsArray = firstrun.match(/^  const STEPS = .*$/m)[0];
-  return new Function('S', `${stepsArray}\n${stepsLine}\nreturn steps;`)(S);
+  // steps() keeps the account/cloud steps only with a server present (net.rs); these tests run
+  // with one so they keep testing the sign-in gate (server-off hiding is in server-off.test.cjs).
+  return new Function('S', 'serverOn', `${stepsArray}\n${stepsLine}\nreturn steps;`)(S, () => true);
 }
 
 test('signed out, first run has no account or cloud step and goes sources to done', () => {

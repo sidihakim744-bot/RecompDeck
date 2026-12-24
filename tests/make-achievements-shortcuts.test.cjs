@@ -25,6 +25,9 @@ test('Settings > General has a Make Achievements row under Community, with or wi
   for (const discord of ['', 'https://discord.gg/example']) {
     const settings = { setup_done: true, library_dir: 'C:\\Recomp Library', ui: {} };
     const c = vm.createContext({
+      // The Make Achievements row is gated behind get_state's "server" (net.rs): this test runs
+      // with a server present, so the row shows. server-off hiding is in server-off.test.cjs.
+      serverOn: () => true,
       S: { os: 'windows', arch: 'x64', version: '1.0.0', settings, libs: [], library: {}, owned: {}, roms: [], ids: {}, setTab: 'about', view: 'settings' },
       t: (s) => s, N_: (s) => s, tc: (s) => s, esc: String,
       tf: (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]),

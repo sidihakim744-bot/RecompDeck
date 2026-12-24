@@ -10,7 +10,11 @@ const bpSaves = phone.match(/^ {2}function bpSaves\(\) \{[\s\S]*?^ {2}\}$/m)[0];
 const bpCloud = phone.match(/^ {2}function bpCloud\(\) \{[\s\S]*?^ {2}\}$/m)[0];
 
 test('signed in, Saves lists the cloud in the phone layout\'s order', () => {
-  assert.match(bpSaves, /const inCloud = acc\.signedIn \? bpCloud\(\) : '';/);
+  // The cloud is the original project's servers (net.rs): the fork gates it behind get_state's
+  // "server" (serverOn), so it shows only with a server present. These tests run with a server
+  // present (the list shows for a signed-in account, as it always did); the server-off "no list"
+  // path is covered in server-off.test.cjs.
+  assert.match(bpSaves, /const inCloud = serverOn\(\) && acc\.signedIn \? bpCloud\(\) : '';/);
   assert.match(bpSaves, /\$\{list\}\$\{known\.length \? inCloud \+ later : none \+ inCloud\}/);
   const phoneOrder = phone.match(/^ {2}function viewSaves\(/m) && /list \+ \(known\.length \? cloud \+ later : none \+ cloud\)/.test(phone);
   assert.ok(phoneOrder);

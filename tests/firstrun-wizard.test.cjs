@@ -88,6 +88,10 @@ function world(opts = {}) {
   };
   const ctx = vm.createContext({
     S, invoke, URL,
+    // The fork gates accounts, the cloud and sharing behind get_state's "server" (net.rs). These
+    // wizard tests run with a server present, so the sharing rows and account/cloud steps behave
+    // as they always did; server-off hiding is covered in server-off.test.cjs.
+    serverOn: () => true,
     document: {
       body: {
         classList: { add: (n) => classes.add(n), remove: (n) => classes.delete(n), contains: (n) => classes.has(n) },

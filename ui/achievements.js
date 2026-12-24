@@ -42,7 +42,9 @@ function achConsole(c) {
     if (box && onTab(id)) { const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 8; box.innerHTML = logLines(id); if (end) box.scrollTop = box.scrollHeight; }
   }
 
-  window.achTabs = (id) => (A.allowed && (byId(id) || S.library[id]) ? [['ach', t('Achievements'), '']] : []);
+  // Achievements sync with the original project's servers (net.rs): the fork runs none of its own
+  // yet, so the game page gets no Achievements tab until a fork server exists.
+  window.achTabs = (id) => (serverOn() && A.allowed && (byId(id) || S.library[id]) ? [['ach', t('Achievements'), '']] : []);
 
   const WEB_A = 'https://recomplauncher.com/achievements';
   const TYPES = { win: N_('Win'), progression: N_('Progression'), missable: N_('Missable') };
@@ -454,7 +456,9 @@ Your account's Terms and Privacy still apply.`;
   // -> { of, got, pct, points }
   const stripAsk = new Set();
   window.achStrip = (id) => {
-    if (!A.allowed) return null;
+    // The strip's Achievements box is the same server feature as the tab (net.rs): no box while
+    // the fork runs no server of its own yet.
+    if (!serverOn() || !A.allowed) return null;
     const d = A.games[id];
     if (!d) {
       if (!stripAsk.has(id)) {
@@ -991,6 +995,9 @@ Your account's Terms and Privacy still apply.`;
   }
 
   window.achPage = () => {
+    // The page is the website's (ach_status, profiles, leaderboards — net.rs), and the sidebar
+    // entry hides with it: nothing to show while the fork runs no server of its own yet.
+    if (!serverOn()) return '';
     if (!A.onPage) { A.onPage = true; loadStatus(true); }
     if (!A.status && !(S.account && S.account.signedIn)) A.status = { signed_in: false };
     if (A.status && A.status.tester && A.allowed) return pageTester();
@@ -1126,7 +1133,8 @@ Your account's Terms and Privacy still apply.`;
     return o || null;
   }
   window.openPlayer = (name) => {
-    if (!name) return;
+    // Profiles are the original project's servers (net.rs): no way to one while the fork runs none.
+    if (!name || !serverOn()) return;
     if (isMine(name)) { A.ptab = 'ov'; return go('achievements'); }
     loadOther(name);
     go('player', String(name));
@@ -1216,7 +1224,9 @@ Your account's Terms and Privacy still apply.`;
     isBonus,
     topOf,
     nameIn,
-    game(id) { if (!A.allowed) return null; if (A.games[id] === undefined) { A.games[id] = null; load(id, true); } const d = A.games[id]; if (d) { d.id = id; const b = d.list && Array.isArray(d.list.leaderboards) ? d.list.leaderboards : []; if (b.length && A.web[id] === undefined) { A.web[id] = null; loadWeb(id); } } return d; },
+    // The game page's Achievements block needs the website's lists and leaderboards (net.rs): with
+    // no server of its own yet the fork shows no block, so game() answers null.
+    game(id) { if (!serverOn() || !A.allowed) return null; if (A.games[id] === undefined) { A.games[id] = null; load(id, true); } const d = A.games[id]; if (d) { d.id = id; const b = d.list && Array.isArray(d.list.leaderboards) ? d.list.leaderboards : []; if (b.length && A.web[id] === undefined) { A.web[id] = null; loadWeb(id); } } return d; },
     page() { if (!A.tvAsked) { A.tvAsked = true; loadStatus(true); if (A.allowed) loadBoard('', 'points'); } return { status: A.status, tester: !!(A.status && A.status.tester && A.allowed), profile: A.profile, board: A.boards['|points'] || null, games: games() }; },
     left() { A.tvAsked = false; },
     // Another player's card for Big Picture and the phone layout: null while it's on its way.

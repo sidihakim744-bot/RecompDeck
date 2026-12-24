@@ -10,8 +10,11 @@ const same = (x) => x;
 // The switch reads cloudOn: the game's own setting, or what was picked for every game.
 const cloudOnSrc = app.match(/^const cloudOn = .*$/m)[0];
 const fileRows = (inst, signedIn, ui = {}) => {
-  const run = new Function('S', 't', 'esc', `${cloudOnSrc}; ${fn(app, 'manageFileRows')}; return manageFileRows;`);
-  return run({ account: { signedIn }, settings: { ui } }, same, same)('g', inst).join('');
+  // The Cloud saves switch is the original project's servers (net.rs), so the fork gates it behind
+  // get_state's "server". These tests run with a server present (the switch shows for a signed-in
+  // game, as it always did); the server-off "no switch" path is covered in server-off.test.cjs.
+  const run = new Function('S', 't', 'esc', 'serverOn', `${cloudOnSrc}; ${fn(app, 'manageFileRows')}; return manageFileRows;`);
+  return run({ account: { signedIn }, settings: { ui } }, same, same, () => true)('g', inst).join('');
 };
 // The rows of the Updates card, with the game's updates paused or not (and Settings → Update All
 // Games Automatically off).

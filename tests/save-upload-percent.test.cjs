@@ -41,6 +41,10 @@ function badgeFor({ phase, pct, ms }) {
   const S = { library: { g: {} }, saveStat: { g: { state: 'up-to-date', known: true, syncedAt: 1 } }, savePhase: { g: phase }, saveNext: {}, running: new Set() };
   const saveBadgeFor = runInNewContext(badgeSrc + '\nsaveBadgeFor', {
     S,
+    // The cloud status is the original project's servers (net.rs), so the fork gates the badge
+    // behind get_state's "server". These tests run with a server present (the badge works, as it
+    // always did); the server-off "no badge" path is covered in server-off.test.cjs.
+    serverOn: () => true,
     upProgress: phase === 'up' ? { g: { at: now - ms, pct } } : {},
     UP_PCT_AFTER: 1000,
     Date: { now: () => now },

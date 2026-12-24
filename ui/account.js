@@ -68,8 +68,9 @@ function renderAccountBits() {
   if (b) {
     const a = S.account || {};
     // No account is offered to a player who isn't signed in: the button only shows a session
-    // that already exists (and opens Settings, as before).
-    b.hidden = !a.signedIn;
+    // that already exists (and opens Settings, as before). Accounts are the original project's
+    // servers (net.rs), so the fork (no server of its own yet) hides the button whatever.
+    b.hidden = !a.signedIn || !serverOn();
     // With a gamer profile: their picture in their ring, and their level beside their name.
     const card = a.signedIn ? myCard() : null;
     const face = card ? pfAvatar(card.user, card.ring, card.level, 26) : avatar(a.user, 22);
@@ -769,6 +770,9 @@ const badgeTip = (b) => [b.head, b.text, ...b.rows.map(([k, v]) => `${k}: ${v}`)
 
 // The status for a game page id, or null while it's not known (or not installed).
 function saveBadgeFor(id) {
+  // The cloud is the original project's servers (net.rs): with no server of its own yet the fork
+  // has nothing to sync, so no status line above Play and none on the Saves tab or in Big Picture.
+  if (!serverOn()) return null;
   if (!S.library[parentId(id)]) return null;
   const sid = saveIdOf(id);
   const st = S.saveStat[sid];
@@ -798,6 +802,9 @@ function badgeInner(pageId) {
 
 // The status on a game page, above Play. It says changes out loud to a screen reader.
 function saveBadge(a) {
+  // The cloud is the original project's servers (net.rs): with no server of its own yet the fork
+  // has nothing to sync, so there's no status line above Play.
+  if (!serverOn()) return '';
   if (!S.library[parentId(a.id)]) return '';
   const sid = saveIdOf(a.id);
   return `<div class="sbadge" role="status" aria-label="${esc(t('Cloud saves'))}" data-save-badge="${esc(sid)}" data-page="${esc(a.id)}">${badgeInner(a.id)}</div>`;
@@ -878,14 +885,16 @@ function pageSaves() {
   const pcCard = `<div class="mc"><div class="mc-top"><span class="mc-ico">${CARD_ICON}</span><div><b>${esc(t('On this PC'))}</b><span>${esc(tn(withSaves.length, '1 game with saves', '{n} games with saves'))}</span></div><strong>${esc(fmtB(size) || '0 KB')}</strong></div>
       ${blocks(withSaves.length ? withSaves.length / Math.max(games.length, 1) : 0)}
       <p>${esc(tn(copies, '1 copy kept', '{n} copies kept'))} · ${esc(t('The newest ten of each game'))}</p></div>`;
-  const cloudCard = acc.signedIn
+  // The cloud card is the original project's servers (net.rs): the fork runs none of its own yet,
+  // so the Saves page shows only what's kept on this PC.
+  const cloudCard = !serverOn() ? '' : acc.signedIn
     ? `<div class="mc cloud"><div class="mc-top"><span class="mc-ico">${CLOUD_ICON}</span><div><b>${esc(t('Cloud saves'))}</b><span>${esc(tn(cloudGames, '1 game backs up to your account', '{n} games back up to your account'))}</span></div><strong>${esc(fmtB(used) || '0 KB')}</strong></div>
       ${blocks(used / quota)}
       <p>${esc(tf('{used} of {quota} used', { used: fmtB(used) || '0 KB', quota: fmtB(quota) }))}</p></div>`
     : `<div class="mc cloud off"><div class="mc-top"><span class="mc-ico">${CLOUD_ICON}</span><div><b>${esc(t('Cloud saves'))}</b><span>${esc(t('Sign in to keep your saves on any PC.'))}</span></div></div></div>`;
   const slot = (x, i) => {
     const a = x.a || { id: x.id, name: x.g.name }, n = x.newest;
-    const cloud = x.cloudOn === true ? (x.pending ? `<span class="tag wait">${esc(t('Going up'))}</span>` : `<span class="tag on">${esc(t('In the cloud'))}</span>`) : `<span class="tag">${esc(t('This PC'))}</span>`;
+    const cloud = serverOn() && x.cloudOn === true ? (x.pending ? `<span class="tag wait">${esc(t('Going up'))}</span>` : `<span class="tag on">${esc(t('In the cloud'))}</span>`) : `<span class="tag">${esc(t('This PC'))}</span>`;
     return `<div class="slot" style="--i:${i}"><button type="button" class="slot-main" data-act="saves-game" data-id="${esc(x.id)}"><span class="slot-art">${a.cover ? pic(a.cover) : ''}</span>
         <span class="slot-txt"><b>${esc(a.name)}</b><span title="${esc(whenText(n.when))}">${esc(tf('Last saved {when}', { when: ago(n.when) }))}${n.device ? ' · ' + esc(n.device) : ''}</span></span>
         <span class="slot-meta">${cloud}<span class="slot-n">${esc(tn(x.copies, '1 copy', '{n} copies'))}<small>${esc(fmtB(x.size))}</small></span></span></button>
@@ -970,6 +979,9 @@ async function pickCloudAll() {
 }
 
 async function askCloudAll() {
+  // Cloud saves are the original project's servers (net.rs): with no server of its own yet the
+  // fork has nothing to back up to, so it never asks (and saves_cloud_follow_all is never called).
+  if (!serverOn()) return;
   const ui = S.settings.ui || {};
   if (cloudAsked || ui.cloud_all != null || !S.settings.setup_done) return;
   // A phone's games are Android apps: their saves are their own, out of the launcher's reach.

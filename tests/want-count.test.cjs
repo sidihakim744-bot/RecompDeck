@@ -14,10 +14,13 @@ function want(answer) {
   const asked = [];
   const S = { view: 'discover' };
   const invoke = async (cmd, args) => { asked.push([cmd, args.id]); return answer(args.id); };
-  const run = new Function('invoke', 'S', 'refreshGame', 'window', 'document', 'esc', 'tf', 'fmtNum', `${part}; return { WANT, wantCount, wantTag, loadWant };`);
+  // The count is asked of the original project's servers (net.rs), so the fork gates it behind
+  // get_state's "server". These tests run with a server present (the count works, as it always
+  // did); the server-off "no count" path is covered in server-off.test.cjs.
+  const run = new Function('invoke', 'S', 'refreshGame', 'window', 'document', 'esc', 'tf', 'fmtNum', 'serverOn', `${part}; return { WANT, wantCount, wantTag, loadWant };`);
   const tf = (s, v) => s.replace('{n}', v.n);
   const fmt = (n) => Number(n).toLocaleString('en-US');
-  const api = run(invoke, S, () => {}, {}, { body: { classList: { contains: () => false } } }, same, tf, fmt);
+  const api = run(invoke, S, () => {}, {}, { body: { classList: { contains: () => false } } }, same, tf, fmt, () => true);
   return Object.assign(api, { asked });
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));

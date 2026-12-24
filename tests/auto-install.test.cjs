@@ -16,7 +16,10 @@ const presetsSrc = app.match(/^const DL_LIMIT_PRESETS = .*$/m)[0] + '\n' + fn(ap
 const doneHandler = app.slice(app.indexOf("onInstall(({ payload: p })"), app.indexOf("T.event.listen('game'"));
 
 function settingsContext(settings, setTab = 'updates') {
-  const c = vm.createContext({ sponsAccountOff: () => false,
+  const c = vm.createContext({
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+    // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true, sponsAccountOff: () => false,
     S: {
       os: 'windows', settings, libs: [], library: {}, owned: {},
       ids: { usage: 'usage-id', stats: 'stats-id' }, setTab, view: 'settings',

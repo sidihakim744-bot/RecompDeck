@@ -9,7 +9,10 @@ const tv = fs.readFileSync(path.join(__dirname, '../ui/tv.js'), 'utf8');
 const fn = (src, name, indent = '') => src.match(new RegExp(`^${indent}(?:async )?function ${name}\\([^]*?^${indent}}`, 'm'))[0];
 
 function settingsContext(os, on) {
-  return vm.createContext({ sponsAccountOff: () => false,
+  return vm.createContext({
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+    // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true, sponsAccountOff: () => false,
     S: {
       os, settings: { close_to_tray: on }, libs: [], library: {}, owned: {},
       ids: { usage: 'usage-id', stats: 'stats-id' }, setTab: 'general', view: 'settings',

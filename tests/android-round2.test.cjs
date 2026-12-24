@@ -42,8 +42,11 @@ test('the phone\'s Big Picture has every section of the big-screen one', () => {
   for (const k of ['home', 'library', 'catalog', 'downloads', 'ach', 'settings']) assert.match(tabs, new RegExp(`'${k}'`));
   const html = slice(phone, '  function bpHTML()', '  // The focused game\'s art fades in');
   for (const f of ['bpHome()', 'bpDownloads()', 'bpAch()', 'bpSettings()', 'bpGridHTML()', 'bpGameHTML(']) assert.ok(html.includes(f), f);
-  // LB and RB go round all six.
-  assert.match(phone, /bpTab\(\(bp\.tab \+ \(b === 'rb' \? 1 : BP_TABS\.length - 1\)\) % BP_TABS\.length\)/);
+  // LB and RB go round the tabs. Achievements is the original project's servers (net.rs), so the
+  // fork hides its button while it runs no server of its own: bpTabNext leaves it out of the round
+  // too (the server-off path is covered in server-off.test.cjs).
+  assert.match(phone, /bpTab\(bpTabNext\(b === 'rb' \? 1 : -1\)\)/);
+  assert.match(phone, /const list = BP_TABS\.map\(\(\[k\], i\) => \[k, i\]\)\.filter\(\(\[k\]\) => k !== 'ach' \|\| serverOn\(\)\);/);
 });
 
 test('a game\'s page in Big Picture has reviews, what it is, its README, notes, updates and more like it', () => {

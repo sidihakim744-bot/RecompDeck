@@ -88,6 +88,9 @@ function whatsNewCard(v, from) {
 
 // ---------- Get it on my PC ----------
 T.event.listen('inbox', async ({ payload }) => {
+  // The inbox is pushed by the original project's servers (net.rs): the fork runs none of its own
+  // yet, so nothing arrives — and if an old message ever did, it isn't acted on.
+  if (!serverOn()) return;
   for (const it of (payload && payload.items) || []) {
     const id = it.game, a = byId(id) || { name: it.name || id };
     let result = 'installing';
@@ -231,6 +234,9 @@ const setReviewAsk = (on) => saveUi({ review_ask: !!on }, true);
 const reviewedAlready = (id) => ((S.myReports && S.myReports.list) || []).some((x) => x.app === id);
 Object.assign(window, { reviewAskOn, setReviewAsk, VERDICT, VERDICT_SUB, needSignIn, deleteReview });
 async function askRun(id, secs, asked_for) {
+  // "How did it run?" sends the review to the original project's servers (run_report, net.rs):
+  // the fork runs none of its own yet, so it never asks (and the game page offers no review).
+  if (!serverOn()) return;
   const g = S.library[id];
   if (!g || g.local) return;
   // Asked after a long session until the game has a review: after the first long session of each

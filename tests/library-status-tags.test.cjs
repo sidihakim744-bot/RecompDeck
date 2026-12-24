@@ -72,6 +72,9 @@ test('home gets one row for the most used tag, and none for a tag on a single ga
 
 function menuCtx(s) {
   const c = vm.createContext({
+    // gameMenu gates its "Report to RecompDeck" entry behind get_state's "server" (net.rs); these
+    // tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true,
     S: s, t: (x) => x, esc, parentId,
     byId: () => null, status: () => 'installed', startWithItem: () => [], pins: () => [],
     isSaved: () => false, isHidden: () => false, projectItem: () => [], newPrepOpts: () => [],

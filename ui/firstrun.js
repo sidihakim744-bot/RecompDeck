@@ -9,7 +9,9 @@
   const STEPS = ['lang', 'welcome', 'games', 'library', 'appearance', 'sources', 'account', 'cloud', 'done'];
   // Cloud saves for every game is only a question once they're signed in, and no account (hence no
   // sign-in) is offered to a player who isn't: both steps are for a session that already exists.
-  const steps = () => STEPS.filter((k) => !['account', 'cloud'].includes(k) || (S.account && S.account.signedIn));
+  // Accounts and the cloud are the original project's servers (net.rs), and the fork runs none of
+  // its own yet: neither step is offered while server is false.
+  const steps = () => STEPS.filter((k) => !['account', 'cloud'].includes(k) || (serverOn() && S.account && S.account.signedIn));
   // Detected on this PC for the storage and sources steps and the review's environment line: undefined until asked,
   // null while asking, 'error' when the core has no answer (the step then says so and goes on).
   const O = { el: null, step: 0, scanning: false, scanned: false, dir: 1, storageInfo: undefined, storageDefaults: {}, srcData: undefined, srcSel: new Set(), srcImported: [], srcResult: null, srcProgress: null, runtime: undefined, importing: false, initialLibrary: '' };
@@ -251,11 +253,11 @@
             ${S.canStartAtLogin ? swOn('start_at_login', S.settings.start_at_login, t('Start with your PC'), loginNote) : ''}
             <div class="oob-row"><div class="k"><b>${esc(t('Speed Limit'))}</b><span>${esc(t('Keeps downloads under this speed, so the rest of your home\'s internet stays quick.'))}</span></div><select class="sel oob-sel" data-o="dl-limit" aria-label="${esc(t('Speed Limit'))}">${dlOpts}</select></div>
           </div>
-          <h2 class="oob-sub">${esc(t('Help Improve RecompDeck?'))}</h2><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
+          ${serverOn() ? `<h2 class="oob-sub">${esc(t('Help Improve RecompDeck?'))}</h2><p class="oob-lead">${esc(t('Both are off unless you turn them on. You can change this any time in Settings.'))}</p>
           <div class="oob-box rows">
             ${sw2('share_usage', t('Share usage and diagnostics'), t('Your PC\'s parts, which games you play and for how long, and what went wrong when one crashes or won\'t install. No names, no files.'))}
             ${sw2('share_stats', t('Share anonymous usage stats'), t('When the launcher is open and which recomps are being played, under a random ID that isn\'t linked to you or your account.'))}
-          </div><p class="oob-free"><a href="#" data-o="what">${esc(t('What\'s sent'))}</a></p><p class="oob-free">${esc(t('All of these are in Settings later.'))}</p>`;
+          </div><p class="oob-free"><a href="#" data-o="what">${esc(t('What\'s sent'))}</a></p><p class="oob-free">${esc(t('All of these are in Settings later.'))}</p>` : ''}`;
       }
       case 'sources': {
         if (O.srcData === undefined) loadSources();

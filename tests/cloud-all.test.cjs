@@ -23,6 +23,10 @@ function asker({ ui = {}, signedIn = true, setupDone = true, firstRun = false, a
   const ask = runInNewContext(askSrc + '\naskCloudAll', {
     S,
     cloudAsked: false,
+    // Cloud saves are the original project's servers (net.rs), so the fork gates the question
+    // behind get_state's "server". These tests run with a server present (the question is asked,
+    // as it always was); the server-off "never asked" path is covered in server-off.test.cjs.
+    serverOn: () => true,
     document: { body: { classList: { contains: (c) => c === 'first-run' && firstRun } } },
     noModal: async () => {},
     pickCloudAll: async () => { calls.push('asked'); return answer; },

@@ -28,6 +28,9 @@ const helpers = {
   tn: (n, one, many) => (n === 1 ? one : many.replace('{n}', n)),
   N_: (s) => s,
   esc: ESC,
+  // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs).
+  // These tests run with a server present; server-off hiding is in server-off.test.cjs.
+  serverOn: () => true,
 };
 
 const LIBS = [

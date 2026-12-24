@@ -104,6 +104,10 @@ function paletteContext() {
     },
   };
   ctx.window = { enterTV: rec('enterTV') };
+  // paletteItems gates its "Achievements" row behind get_state's "server" (net.rs). These tests
+  // run with a server present so the palette lists what it always did (server-off is in
+  // server-off.test.cjs).
+  ctx.serverOn = () => true;
   vm.createContext(ctx);
   // The real accent folding and the palette block itself, as shipped.
   vm.runInContext(app.slice(app.indexOf('const fold ='), app.indexOf('window.fold = fold;') + 'window.fold = fold;'.length), ctx);

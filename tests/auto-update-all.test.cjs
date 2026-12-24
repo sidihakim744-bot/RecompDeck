@@ -11,7 +11,10 @@ const helpersSrc = [/^const autoInstall = .*$/m, /^const autoUpdateAll = .*$/m, 
   .map((re) => app.match(re)[0]).join('\n') + '\n' + fn(app, 'dlLimitPreset') + '\n' + fn(app, 'autoUpdates') + '\n' + fn(app, 'toggleAutoUpdate');
 
 function settingsContext(settings) {
-  const c = vm.createContext({ sponsAccountOff: () => false,
+  const c = vm.createContext({
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+    // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true, sponsAccountOff: () => false,
     S: {
       os: 'windows', settings, libs: [], library: {}, owned: {},
       ids: { usage: 'usage-id', stats: 'stats-id' }, setTab: 'updates', view: 'settings',

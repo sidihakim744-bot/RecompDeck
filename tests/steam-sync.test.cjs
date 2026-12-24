@@ -119,7 +119,10 @@ test('in Big Picture, the launcher\'s own entry goes only with the third button'
 });
 
 test('Big Picture shows the setting, and Sync Now once it is on', () => {
-  const c = vm.createContext({ sponsAccountOff: () => false,
+  const c = vm.createContext({
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+    // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true, sponsAccountOff: () => false,
     S: { steam: true, settings: { steam_sync: false, ui: {} }, noSound: true },
     t: (s) => s, N_: (s) => s, tc: (s) => s, esc: String,
     tf: (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]),

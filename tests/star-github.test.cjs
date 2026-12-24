@@ -109,7 +109,10 @@ test('Settings > About always has the banner, and it opens the same window', asy
     const settings = { setup_done: true, library_dir: 'C:\\Recomp Library', ui };
     const { api } = load(settings);
     let opened = 0;
-    const c = vm.createContext({ sponsAccountOff: () => false,
+    const c = vm.createContext({
+      // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+      // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+      serverOn: () => true, sponsAccountOff: () => false,
       S: { os: 'windows', arch: 'x64', version: '1.0.0', settings, libs: [], library: {}, owned: {}, roms: [], ids: {}, setTab: 'about', view: 'settings' },
       t: (s) => s, N_: (s) => s, tc: (s) => s, esc: String,
       tf: (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]),
@@ -136,7 +139,10 @@ test('Settings > About always has the banner, and it opens the same window', asy
 test('Big Picture has Star on GitHub in Settings > About, reachable with the pad', async () => {
   const tv = read('tv.js');
   let opened = 0;
-  const c = vm.createContext({ sponsAccountOff: () => false,
+  const c = vm.createContext({
+    // The fork gates accounts/cloud/sharing/achievements behind get_state's "server" (net.rs);
+    // these tests run with a server present (server-off hiding is in server-off.test.cjs).
+    serverOn: () => true, sponsAccountOff: () => false,
     S: { os: 'windows', settings: {}, libs: [], library: {}, owned: {}, steam: false },
     TV: {}, t: (s) => s, N_: (s) => s, tc: (s) => s, esc: String,
     tf: (s, values) => s.replace(/\{(\w+)\}/g, (_, k) => values[k]),
