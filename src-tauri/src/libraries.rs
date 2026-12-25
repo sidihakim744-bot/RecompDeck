@@ -981,10 +981,23 @@ mod tests {
 
     // ---------- adding, renaming, turning off, removing ----------
 
+    /// A folder or share location the platform's validator accepts. Windows has no `/`-rooted
+    /// paths: `Path::is_absolute()` is false for `/games` there, so the same test path becomes
+    /// a drive-letter one (`C:\games`), which every system accepts.
+    #[cfg(not(windows))]
+    fn folder_loc(p: &str) -> String {
+        p.to_string()
+    }
+
+    #[cfg(windows)]
+    fn folder_loc(p: &str) -> String {
+        format!("C:{}", p.replace('/', "\\"))
+    }
+
     #[test]
     fn add_each_kind() {
         let dir = temp("add");
-        let a = add_library(dir.path(), "My games", "folder", "/games").unwrap();
+        let a = add_library(dir.path(), "My games", "folder", &folder_loc("/games")).unwrap();
         assert_eq!(a.kind, Kind::Folder);
         assert!(a.enabled);
         assert_eq!(a.id.len(), 32);
@@ -1007,7 +1020,7 @@ mod tests {
         let long = "x".repeat(61);
         assert_eq!(err_of(add_library(dir.path(), &long, "folder", "/g")), "lib-bad-name");
         let ok = "x".repeat(60);
-        assert!(add_library(dir.path(), &ok, "folder", "/g").is_ok());
+        assert!(add_library(dir.path(), &ok, "folder", &folder_loc("/g")).is_ok());
     }
 
     #[test]
@@ -1028,7 +1041,7 @@ mod tests {
         assert_eq!(err_of(add_library(dir.path(), "X", "server", "ftp://h/index.json")), "lib-bad-location");
         // The shapes a location takes.
         assert!(add_library(dir.path(), "UNC", "share", "\\\\unraid\\Games").is_ok());
-        assert!(add_library(dir.path(), "Mount", "folder", "/mnt/nas/Games").is_ok());
+        assert!(add_library(dir.path(), "Mount", "folder", &folder_loc("/mnt/nas/Games")).is_ok());
         assert!(add_library(dir.path(), "Drive", "share", "C:\\Games").is_ok());
         assert!(add_library(dir.path(), "Http", "server", "http://h/i.json").is_ok());
         assert!(add_library(dir.path(), "Https", "server", "https://h/i.json").is_ok());
@@ -1037,16 +1050,16 @@ mod tests {
     #[test]
     fn add_rejects_the_same_place_twice() {
         let dir = temp("dup");
-        add_library(dir.path(), "A", "folder", "/games").unwrap();
-        assert_eq!(err_of(add_library(dir.path(), "B", "folder", "/games")), "lib-duplicate");
+        add_library(dir.path(), "A", "folder", &folder_loc("/games")).unwrap();
+        assert_eq!(err_of(add_library(dir.path(), "B", "folder", &folder_loc("/games"))), "lib-duplicate");
         // The same place as another kind is a different library.
-        assert!(add_library(dir.path(), "B", "share", "/games").is_ok());
+        assert!(add_library(dir.path(), "B", "share", &folder_loc("/games")).is_ok());
     }
 
     #[test]
     fn rename_toggle_and_remove() {
         let dir = temp("crud");
-        let a = add_library(dir.path(), "Old name", "folder", "/games").unwrap();
+        let a = add_library(dir.path(), "Old name", "folder", &folder_loc("/games")).unwrap();
         let renamed = rename_library(dir.path(), &a.id, "New name").unwrap();
         assert_eq!(renamed.name, "New name");
         assert_eq!(renamed.id, a.id);
@@ -1065,7 +1078,7 @@ mod tests {
     #[test]
     fn changes_drop_the_scan_cache() {
         let dir = temp("cache");
-        let a = add_library(dir.path(), "A", "folder", "/games").unwrap();
+        let a = add_library(dir.path(), "A", "folder", &folder_loc("/games")).unwrap();
         save_scan(dir.path(), &ScanCache { when: 1, entries: vec![] }).unwrap();
         assert!(load_scan(dir.path()).is_some());
         set_enabled(dir.path(), &a.id, false).unwrap();

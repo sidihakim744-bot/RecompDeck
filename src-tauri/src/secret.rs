@@ -130,4 +130,16 @@ mod tests {
         assert_eq!(cred_target_for("account", "a-real-token"), None);
         assert_eq!(cred_target_for("debrid", ""), None);
     }
+
+    // Windows only: the store itself, sealed and read back whole. A slot no other test uses,
+    // so parallel tests can't clear it in between; if this fails, the round-trip is broken
+    // for real, not just contended.
+    #[cfg(windows)]
+    #[test]
+    fn a_sealed_secret_round_trips_through_the_store() {
+        let slot = format!("roundtrip-{}", std::process::id());
+        let sealed = seal_in(&slot, "a-key").expect("the credential store refused the write");
+        assert_eq!(open_in(&slot, &sealed).as_deref(), Some("a-key"));
+        forget_in(&slot);
+    }
 }

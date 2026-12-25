@@ -1438,25 +1438,31 @@ mod tests {
 
     #[test]
     fn a_declared_folder_that_is_not_there_is_a_warning() {
+        // The declared folder's name differs from the shipped "game" by more than case:
+        // Windows' filesystem ignores case, so "{install}/Game" would find the "game" file
+        // and never warn there.
         let d = release("folders", &serde_json::json!({
             "format": 1,
             "start": { "program": ["game"] },
-            "folders": { "game": [{ "path": "{install}/Game" }, { "path": "{data}/saves" }] }
+            "folders": { "game": [{ "path": "{install}/Assets" }, { "path": "{data}/saves" }] }
         }), &["game"]);
         let r = super::validate_dir(&d);
-        assert!(r.items.iter().any(|i| i.level == "warn" && i.text == "folders.game: {install}/Game isn't there yet"), "{:?}", r.items);
+        assert!(r.items.iter().any(|i| i.level == "warn" && i.text == "folders.game: {install}/Assets isn't there yet"), "{:?}", r.items);
         // {data} is made when the game runs: not the release's to ship.
         assert!(!r.items.iter().any(|i| i.text.contains("{data}/saves")), "{:?}", r.items);
     }
 
     #[test]
     fn a_declared_folder_that_is_there_is_fine() {
+        // "Assets", not "Game": on Windows' case-insensitive filesystem a created "Game"
+        // folder would collide with the shipped "game" file (error 183), and the declared
+        // folder would find it whether or not the test made it.
         let d = release("foldersthere", &serde_json::json!({
             "format": 1,
             "start": { "program": ["game"] },
-            "folders": { "game": [{ "path": "{install}/Game" }] }
+            "folders": { "game": [{ "path": "{install}/Assets" }] }
         }), &["game"]);
-        std::fs::create_dir(d.join("Game")).unwrap();
+        std::fs::create_dir(d.join("Assets")).unwrap();
         let r = super::validate_dir(&d);
         assert!(!r.items.iter().any(|i| i.text.contains("folders.game")), "{:?}", r.items);
     }
