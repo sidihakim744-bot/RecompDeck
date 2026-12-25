@@ -146,8 +146,11 @@ impl Server {
     fn shutdown(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // The accept is blocking; connecting to ourselves makes it return so the loop can see
-        // the stop flag. Nothing is sent on that socket.
-        let _ = TcpStream::connect(self.addr);
+        // the stop flag. Nothing is sent on that socket. Loopback on the bound port, not the
+        // bound address itself: the listener is on 0.0.0.0, which Windows refuses as a connect
+        // target, and the loopback interface reaches the same listener on every system.
+        let wake = SocketAddr::from(([127, 0, 0, 1], self.addr.port()));
+        let _ = TcpStream::connect(wake);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -604,9 +607,15 @@ mod tests {
         Server::start(host, 0, test_token()).expect("bind")
     }
 
+    /// Where tests connect: the server listens on 0.0.0.0, which Windows refuses as a connect
+    /// target, so tests always use loopback on the same port.
+    fn loopback(server: &Server) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], server.local_addr().port()))
+    }
+
     /// Send one raw request over a real socket, return (status, JSON body).
     fn request(server: &Server, raw: &str) -> (u16, Value) {
-        let mut stream = TcpStream::connect(server.local_addr()).expect("connect");
+        let mut stream = TcpStream::connect(loopback(server)).expect("connect");
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
         stream.write_all(raw.as_bytes()).expect("write");
         stream.flush().ok();
@@ -814,7 +823,7 @@ mod tests {
         // Send only the headers claiming a huge body, then stop writing: the server must refuse
         // (400) instead of buffering it.
         let server = start_server(MockHost::new());
-        let mut stream = TcpStream::connect(server.local_addr()).expect("connect");
+        let mut stream = TcpStream::connect(loopback(&server)).expect("connect");
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let raw = format!(
             "POST /v1/queue HTTP/1.1\r\nHost: test\r\nAuthorization: {}\r\nContent-Length: 70000\r\n\r\n",
@@ -840,7 +849,7 @@ mod tests {
     #[test]
     fn stop_ends_the_server() {
         let server = start_server(MockHost::new());
-        let addr = server.local_addr();
+        let addr = loopback(&server);
         server.stop();
         // After stop the port is no longer served: connecting is refused.
         assert!(TcpStream::connect(addr).is_err());

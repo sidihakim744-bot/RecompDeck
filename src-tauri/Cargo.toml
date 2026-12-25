@@ -1,6 +1,9 @@
 [package]
 name = "recompdeck"
 version = "1.0.24"
+# There are two bins (the app and the SDK CLI). Without this, tauri build cannot tell which
+# one is the app to package: "failed to find main binary".
+default-run = "recompdeck"
 description = "RecompDeck: recompiled and decompiled PC games"
 authors = ["Ripalda"]
 license = "GPL-3.0-or-later"
